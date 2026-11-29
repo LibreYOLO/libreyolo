@@ -207,7 +207,8 @@ def predict_cmd(
     ),
     stream_buffer: bool = typer.Option(
         False,
-        help="Buffer every live frame instead of keeping only the newest",
+        help="Buffer every live frame instead of keeping only the newest "
+        "(video files in a source list always keep every frame)",
     ),
     vid_stride: int = typer.Option(1, help="Process every N-th video/live frame"),
     show: bool = typer.Option(False, help="Display video/live results; q stops"),

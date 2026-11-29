@@ -8,6 +8,7 @@ from falling through to :class:`ImageLoader` as if they were file paths.
 from __future__ import annotations
 
 import io
+import math
 import re
 import sys
 import threading
@@ -358,7 +359,13 @@ def resolve_youtube_stream(source: str) -> str:
 
 
 class StreamSource:
-    """Read the latest frames from one webcam or network stream on a thread."""
+    """Read frames from one webcam, network stream, or video file on a thread.
+
+    Live sources keep only the newest frame unless ``buffer`` is set. Finite
+    sources (local video files, and HTTP(S) videos that report a frame count)
+    wait for the consumer instead, so every selected frame is kept with at
+    most one queued.
+    """
 
     total_frames = 0
 
@@ -387,6 +394,7 @@ class StreamSource:
         self._error: BaseException | None = None
         self._iterated = False
         self._next_frame_idx = 0
+        self._finite = False
         self.fps = 30.0
         self.width = 0
         self.height = 0
@@ -395,12 +403,40 @@ class StreamSource:
     def num_streams(self) -> int:
         return 1
 
+    def _local_file(self) -> Path | None:
+        if not isinstance(self.source, str):
+            return None
+        path = _existing_path(self.source)
+        return path if path is not None and path.is_file() else None
+
+    def _is_finite(self, cap) -> bool:
+        """Whether the opened source is a recording rather than a live feed."""
+        if self._local_file() is not None:
+            return True
+        parts = _url_parts(self.source)
+        if (
+            parts is None
+            or parts.scheme.lower() not in {"http", "https"}
+            or is_network_stream(self.source)
+            or is_youtube_url(self.source)
+        ):
+            return False
+        import cv2
+
+        # .ts/.flv/.mp4 URLs also serve live HTTP feeds, which report no count.
+        count = float(cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0.0)
+        return math.isfinite(count) and count > 0
+
     def _open_capture(self):
         import cv2
 
         capture_source: int | str = self.source
         if isinstance(capture_source, str) and is_youtube_url(capture_source):
             capture_source = resolve_youtube_stream(capture_source)
+        local_file = self._local_file()
+        if local_file is not None:
+            # An absolute path keeps a file named e.g. "0" from reaching a camera.
+            capture_source = str(local_file.absolute())
 
         if isinstance(capture_source, int) and sys.platform.startswith("win"):
             backend = getattr(cv2, "CAP_DSHOW", None)
@@ -427,9 +463,10 @@ class StreamSource:
             raise ConnectionError(f"Cannot open live stream: {self.source_label}")
 
         fps = float(cap.get(cv2.CAP_PROP_FPS) or 0.0)
-        self.fps = fps if fps > 0 else 30.0
+        self.fps = fps if math.isfinite(fps) and fps > 0 else 30.0
         self.width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 0)
         self.height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT) or 0)
+        self._finite = self._is_finite(cap)
         ok, frame = cap.read()
         if not ok or frame is None:
             cap.release()
@@ -449,9 +486,18 @@ class StreamSource:
             frame_idx=frame_idx,
             source_index=self.source_index,
             source_label=self.source_label,
-            fps=self.fps,
+            # Only every vid_stride-th frame is kept, so playback slows to match.
+            fps=self.fps / self._vid_stride,
         )
         with self._condition:
+            if self._finite:
+                # A recording waits for the consumer instead of overwriting
+                # frames it has not taken yet, whatever ``buffer`` says.
+                self._condition.wait_for(
+                    lambda: not self._queue or self._stop.is_set()
+                )
+                if self._stop.is_set():
+                    return
             self._queue.append(packet)
             self._condition.notify_all()
         if self._ready_event is not None:
@@ -509,6 +555,8 @@ class StreamSource:
     def _take_nowait(self) -> tuple[StreamFrame | None, bool, BaseException | None]:
         with self._condition:
             packet = self._queue.popleft() if self._queue else None
+            if packet is not None:
+                self._condition.notify_all()  # wake a waiting finite reader
             return packet, self._terminal and not self._queue, self._error
 
     def __iter__(self) -> Iterator[StreamFrame]:
@@ -520,6 +568,7 @@ class StreamSource:
                 self._condition.wait_for(lambda: self._queue or self._terminal)
                 if self._queue:
                     packet = self._queue.popleft()
+                    self._condition.notify_all()  # wake a waiting finite reader
                 elif self._error is not None:
                     raise self._error
                 else:
