@@ -551,7 +551,9 @@ def test_invalid_capture_fps_falls_back_to_30(monkeypatch, fps):
         (0, None, 120, False),
     ],
 )
-def test_only_recordings_are_finite(monkeypatch, source, opened_as, frame_count, finite):
+def test_only_recordings_are_finite(
+    monkeypatch, source, opened_as, frame_count, finite
+):
     import cv2
 
     opened_as = source if opened_as is None else opened_as

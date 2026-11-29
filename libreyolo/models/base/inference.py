@@ -365,9 +365,9 @@ class InferenceRunner:
             stream_buffer: Keep every captured live frame instead of retaining
                 only the newest frame per camera. Buffering preserves frames but
                 can increase latency when inference is slower than capture.
-                Video files in a source list or ``.streams`` file, and HTTP(S)
+                In a source list or ``.streams`` file, video files and HTTP(S)
                 video URLs other than HLS and YouTube that report a frame
-                count, always keep every selected frame: their reader waits
+                count always keep every selected frame: their reader waits
                 for inference, so this has no effect on them.
             vid_stride: Process every N-th video or screen frame (default: 1).
             show: If True, display annotated frames in a window (video and

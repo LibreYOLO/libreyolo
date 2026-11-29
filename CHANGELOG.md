@@ -225,6 +225,7 @@ before 1.4.0 are documented in the
 
 - **`DepthMap` can carry camera geometry.** New optional keyword-only fields `metric`, `point_map`, `intrinsics`, and `valid_mask` (ADR 0006 amendment). Existing depth families are unchanged.
 - **MoGe-2 no longer claims MoGe-3 checkpoints**, which share its encoder, neck, and head names.
+
 - **Videos saved from a live source with `vid_stride > 1` are written at `fps / vid_stride`. (#1084)**
   Webcams and network streams reported their capture rate for every kept frame, so a saved video with `vid_stride=5` played five times too fast. The rate now drops with the stride, as for a single video file; optical flow on a live source does the same. `StreamSource.fps` still reports the capture rate.
 

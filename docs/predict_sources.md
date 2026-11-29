@@ -54,9 +54,10 @@ By default each live capture thread keeps only its newest frame. This bounds
 memory and latency when inference is slower than capture. Set
 `stream_buffer=True` to preserve every captured frame at the cost of a growing
 queue and increasing latency. This applies to webcams, RTSP/RTMP/TCP/UDP, HLS
-(`.m3u8`), YouTube, and HTTP(S) videos that report no frame count. Recorded YouTube videos and HLS playlists are read
-with the same policy, so they can still drop frames unless
-`stream_buffer=True`. Video files in a source list are read differently; see
+(`.m3u8`), and YouTube, and to HTTP(S) videos in a source list that report no
+frame count. Recorded YouTube videos and HLS playlists are read with the same
+policy, so they can still drop frames unless `stream_buffer=True`. Video files
+in a source list are read differently; see
 [Multiple cameras](#multiple-cameras).
 
 ## Multiple cameras
