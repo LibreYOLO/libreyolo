@@ -313,12 +313,60 @@ def test_write_label_rejects_unsupported_file(tmp_path):
         ds.write_label(0, [{"type": "box", "cls": 0, "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}])
 
 
-def test_images_substring_ancestor_is_read_only(tmp_path):
-    # Codex round 2: an ancestor like "images_2026" mis-derives the label path.
+@pytest.mark.parametrize(
+    "root_rel, train, image_rel, label_rel",
+    [
+        # file name starting with "images"
+        (".", "images/train", "images/train/images_0001.jpg", "labels/train/images_0001.txt"),
+        # split folder starting with "images": no whole "images" component, label sits next to it
+        (".", "images_v2/train", "images_v2/train/a.jpg", "images_v2/train/a.txt"),
+        # ancestor starting with "images"
+        ("images_2026/proj", "images/train", "images/train/a.jpg", "labels/train/a.txt"),
+    ],
+)
+def test_images_prefixed_component_is_writable(tmp_path, root_rel, train, image_rel, label_rel):
+    # #1085: img2label_paths rewrites only whole "images" components (#490), so a
+    # component that merely starts with "images" derives the label path training reads.
+    from PIL import Image
+
+    from libreyolo.data.utils import img2label_paths
     from libreyolo.label.dataset import DatasetSession
 
-    ds = DatasetSession(str(_make_split_dataset(tmp_path / "images_2026" / "proj")))
+    root = tmp_path / root_rel
+    img = root / image_rel
+    img.parent.mkdir(parents=True)
+    Image.new("RGB", (40, 30)).save(img)
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: {train}\nnc: 2\nnames:\n  0: cat\n  1: dog\n",
+        encoding="utf-8")
+    ds = DatasetSession(str(root / "data.yaml"))
+    assert ds.writable is True, ds.reason
+
+    box = {"type": "box", "cls": 1, "cx": 0.5, "cy": 0.5, "w": 0.25, "h": 0.5}
+    assert ds.write_label(0, [box]) == 1
+    expected = root / label_rel
+    assert expected.is_file()
+    assert img2label_paths([img])[0] == expected
+    back, editable = ds.read_label(0)
+    assert editable is True and back[0]["cls"] == 1
+
+
+def test_flat_folder_under_images_is_read_only(tmp_path):
+    # An "images" ancestor above the root is rewritten too, so labels would land
+    # outside the dataset: the inside-root check keeps the session read-only.
+    from PIL import Image
+
+    from libreyolo.label.dataset import DatasetSession
+
+    root = tmp_path / "images" / "cats"
+    root.mkdir(parents=True)
+    Image.new("RGB", (40, 30)).save(root / "a.jpg")
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: .\nnc: 1\nnames:\n  0: cat\n", encoding="utf-8")
+    ds = DatasetSession(str(root / "data.yaml"))
     assert ds.writable is False
+    with pytest.raises(RuntimeError):
+        ds.write_label(0, [{"type": "box", "cls": 0, "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}])
 
 
 def test_mask_dataset_is_view_only(tmp_path):
@@ -371,7 +419,7 @@ def test_fractional_class_id_is_unsupported():
 
 
 def test_my_images_ancestor_stays_writable(tmp_path):
-    # Codex round 3: a "my_images" ancestor doesn't start with "images", so
+    # Codex round 3: a "my_images" ancestor is not a whole "images" component, so
     # img2label_paths leaves it alone -> the dataset must stay writable.
     from libreyolo.label.dataset import DatasetSession
 
