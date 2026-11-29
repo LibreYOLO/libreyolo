@@ -364,7 +364,11 @@ def test_live_vid_stride_scales_the_saved_video_fps(monkeypatch, tmp_path):
     monkeypatch.setattr(inference_module, "VideoWriter", FakeWriter)
     results = list(
         InferenceRunner(_StubFlowModel())(
-            0, stream=True, vid_stride=3, save=True, output_path=str(tmp_path / "live.mp4")
+            0,
+            stream=True,
+            vid_stride=3,
+            save=True,
+            output_path=str(tmp_path / "live.mp4"),
         )
     )
 

@@ -54,18 +54,10 @@ By default each live capture thread keeps only its newest frame. This bounds
 memory and latency when inference is slower than capture. Set
 `stream_buffer=True` to preserve every captured frame at the cost of a growing
 queue and increasing latency. This applies to webcams, RTSP/RTMP/TCP/UDP, HLS
-(`.m3u8`), and YouTube. Recorded YouTube videos and HLS playlists are read
+(`.m3u8`), YouTube, and HTTP(S) videos that report no frame count. Recorded YouTube videos and HLS playlists are read
 with the same policy, so they can still drop frames unless
-`stream_buffer=True`.
-
-A local video file in a source list or `.streams` file is a recording, not a
-live feed: its reader waits until inference takes the previous frame, so every
-frame selected by `vid_stride` is kept with at most one queued, with or
-without `stream_buffer`. An HTTP(S) video URL in a list is treated the same way
-when OpenCV reports a frame count for it; otherwise it is read as a live feed.
-A waiting reader keeps its file open until the source is released, so when
-stopping early use the source in a `with` block or call `release()`; for
-`model(..., stream=True)`, close the results generator.
+`stream_buffer=True`. Video files in a source list are read differently; see
+[Multiple cameras](#multiple-cameras).
 
 ## Multiple cameras
 
@@ -96,6 +88,15 @@ for result in model("cameras.streams", stream=True):
 Capture is concurrent, while inference and result delivery remain ordered by
 availability. Each result carries a per-source `frame_idx`. Credentials in a
 stream URL are redacted from `result.path`.
+
+A local video file in a source list or `.streams` file is a recording, not a
+live feed: its reader waits until inference takes the previous frame, so every
+frame selected by `vid_stride` is kept with at most one queued, with or
+without `stream_buffer`. An HTTP(S) video URL other than HLS or YouTube is
+treated the same way when OpenCV reports a frame count for it; otherwise it is
+read as a live feed. A waiting reader keeps its file open until the source is
+released, so when stopping early use the source in a `with` block or call
+`release()`; for `model(..., stream=True)`, close the results generator.
 
 ## CLI
 

@@ -225,11 +225,13 @@ before 1.4.0 are documented in the
 
 - **`DepthMap` can carry camera geometry.** New optional keyword-only fields `metric`, `point_map`, `intrinsics`, and `valid_mask` (ADR 0006 amendment). Existing depth families are unchanged.
 - **MoGe-2 no longer claims MoGe-3 checkpoints**, which share its encoder, neck, and head names.
+- **Videos saved from a live source with `vid_stride > 1` are written at `fps / vid_stride`. (#1084)**
+  Webcams and network streams reported their capture rate for every kept frame, so a saved video with `vid_stride=5` played five times too fast. The rate now drops with the stride, as for a single video file; optical flow on a live source does the same. `StreamSource.fps` still reports the capture rate.
 
 ### Fixed
 
 - **Video files in a source list or `.streams` file keep every frame. (#1084)**
-  Each list item is read on its own thread, and a video file's reader overwrote every frame inference had not taken yet: with a model slower than decoding, `model(["clip.mp4"], stream=True)` returned a few frames of a 300-frame clip, without a warning. A local video file, or an HTTP(S) video that reports a frame count, now waits for inference, so every frame selected by `vid_stride` is kept with at most one queued, with or without `stream_buffer`. Webcams, RTSP/RTMP/TCP/UDP, HLS and YouTube keep the newest-frame policy. A video saved from a live or list source with `vid_stride > 1` is now written at `fps / vid_stride`, as for a single video, so it plays at the original speed; optical flow on a live source does the same. Local files in a list are opened by absolute path, so a file named `0` never reaches a camera.
+  Each list item is read on its own thread, and a video file's reader overwrote every frame inference had not taken yet: with a model slower than decoding, `model(["clip.mp4"], stream=True)` returned a few frames of a 300-frame clip, without a warning. A local video file, or an HTTP(S) video URL other than HLS and YouTube that reports a frame count, now waits for inference, so every frame selected by `vid_stride` is kept with at most one queued, with or without `stream_buffer`, and a saved video plays at the original speed. Webcams, RTSP/RTMP/TCP/UDP, HLS, YouTube and HTTP(S) videos without a frame count keep the newest-frame policy. Local files in a list are opened by absolute path, so a file named `0` never reaches a camera.
 
 ## [1.7.4] - 2026-11-07
 

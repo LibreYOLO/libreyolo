@@ -326,6 +326,11 @@ def test_shared_video_loop_preserves_per_camera_path_and_frame_index():
 # --- Finite sources in a stream list (#1084) ---------------------------------
 
 
+# A lost wakeup would block these tests forever: fail them instead (unit runs
+# set no global timeout).
+_THREADED = pytest.mark.timeout(30)
+
+
 def _wait_until(predicate, timeout=5.0):
     deadline = time.monotonic() + timeout
     while not predicate():
@@ -367,6 +372,7 @@ def _assert_reader_bounded(capture, taken, total):
     assert capture.read_count <= taken + 2
 
 
+@_THREADED
 @pytest.mark.parametrize("buffer", [False, True])
 def test_video_file_waits_for_a_slow_consumer(tmp_path, monkeypatch, buffer):
     path = _video_file(tmp_path, "clip.mp4")
@@ -383,6 +389,7 @@ def test_video_file_waits_for_a_slow_consumer(tmp_path, monkeypatch, buffer):
     assert captures[path].released is True
 
 
+@_THREADED
 def test_vid_stride_scales_frame_fps_and_keeps_source_fps_raw(tmp_path, monkeypatch):
     path = _video_file(tmp_path, "clip.mp4")
     _fake_captures(monkeypatch, {path: _frames(0, 10), 0: _frames(1, 4)})
@@ -400,6 +407,7 @@ def test_vid_stride_scales_frame_fps_and_keeps_source_fps_raw(tmp_path, monkeypa
     assert all(packet.fps == pytest.approx(12.5) for packet in live)
 
 
+@_THREADED
 def test_two_video_files_of_different_lengths_keep_every_frame(tmp_path, monkeypatch):
     short = _video_file(tmp_path, "short.mp4")
     long = _video_file(tmp_path, "long.mp4")
@@ -417,6 +425,7 @@ def test_two_video_files_of_different_lengths_keep_every_frame(tmp_path, monkeyp
     assert all(capture.released for capture in captures.values())
 
 
+@_THREADED
 def test_camera_keeps_its_newest_frame_while_a_listed_file_keeps_every_frame(
     tmp_path, monkeypatch
 ):
@@ -447,6 +456,7 @@ def _assert_stopped(stream, capture):
     assert capture.read_count <= 3
 
 
+@_THREADED
 def test_break_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     stream, captures, path = _waiting_file_stream(tmp_path, monkeypatch)
     with stream:
@@ -457,6 +467,7 @@ def test_break_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     _assert_stopped(stream, captures[path])
 
 
+@_THREADED
 def test_consumer_exception_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     stream, captures, path = _waiting_file_stream(tmp_path, monkeypatch)
     with pytest.raises(RuntimeError, match="consumer failed"), stream:
@@ -466,6 +477,7 @@ def test_consumer_exception_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     _assert_stopped(stream, captures[path])
 
 
+@_THREADED
 def test_release_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     stream, captures, path = _waiting_file_stream(tmp_path, monkeypatch)
     stream.__enter__()
@@ -476,6 +488,7 @@ def test_release_stops_a_waiting_file_reader(tmp_path, monkeypatch):
     assert [packet.frame_idx for packet in stream._queue] == [0]
 
 
+@_THREADED
 def test_closing_the_results_generator_releases_a_waiting_file_reader(
     tmp_path, monkeypatch
 ):
@@ -496,6 +509,7 @@ def test_closing_the_results_generator_releases_a_waiting_file_reader(
     _assert_stopped(stream, captures[path])
 
 
+@_THREADED
 def test_local_file_named_like_a_camera_opens_by_absolute_path(tmp_path, monkeypatch):
     (tmp_path / "0").write_bytes(b"")
     monkeypatch.chdir(tmp_path)
@@ -510,6 +524,7 @@ def test_local_file_named_like_a_camera_opens_by_absolute_path(tmp_path, monkeyp
     assert [packet.frame_idx for packet in packets] == [0, 1]
 
 
+@_THREADED
 @pytest.mark.parametrize("fps", [float("nan"), float("inf"), 0.0])
 def test_invalid_capture_fps_falls_back_to_30(monkeypatch, fps):
     import cv2
@@ -522,29 +537,31 @@ def test_invalid_capture_fps_falls_back_to_30(monkeypatch, fps):
     assert packets[0].fps == 30.0
 
 
+@_THREADED
 @pytest.mark.parametrize(
-    "url, opened_as, frame_count, finite",
+    "source, opened_as, frame_count, finite",
     [
         ("http://media.test/clip.mp4", None, 120, True),
         ("https://media.test/clip.mp4", None, 120, True),
         ("https://media.test/live.ts", None, 0, False),
+        ("https://media.test/live.ts", None, float("inf"), False),
         ("https://media.test/live.m3u8", None, 120, False),
         ("rtsp://media.test/camera", None, 120, False),
         ("https://youtu.be/example", "https://media.test/direct.mp4", 120, False),
         (0, None, 120, False),
     ],
 )
-def test_only_recordings_are_finite(monkeypatch, url, opened_as, frame_count, finite):
+def test_only_recordings_are_finite(monkeypatch, source, opened_as, frame_count, finite):
     import cv2
 
-    opened_as = url if opened_as is None else opened_as
+    opened_as = source if opened_as is None else opened_as
     monkeypatch.setattr(source_module, "resolve_youtube_stream", lambda _url: opened_as)
     _fake_captures(
         monkeypatch,
         {opened_as: _frames(0, 1)},
         {opened_as: {cv2.CAP_PROP_FRAME_COUNT: frame_count}},
     )
-    with StreamSource(url) as stream:
+    with StreamSource(source) as stream:
         list(stream)
 
     assert stream._finite is finite

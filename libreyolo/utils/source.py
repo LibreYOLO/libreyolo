@@ -71,7 +71,11 @@ class SourceSpec:
 
 @dataclass(frozen=True)
 class StreamFrame:
-    """One frame from a live source, including per-camera identity."""
+    """One frame from a live source, including per-camera identity.
+
+    ``fps`` is the rate of the frames actually kept: the source rate divided
+    by ``vid_stride``.
+    """
 
     frame_bgr: np.ndarray
     frame_idx: int
@@ -362,9 +366,9 @@ class StreamSource:
     """Read frames from one webcam, network stream, or video file on a thread.
 
     Live sources keep only the newest frame unless ``buffer`` is set. Finite
-    sources (local video files, and HTTP(S) videos that report a frame count)
-    wait for the consumer instead, so every selected frame is kept with at
-    most one queued.
+    sources (local video files, and HTTP(S) video URLs other than HLS and
+    YouTube that report a frame count) wait for the consumer instead, so every
+    selected frame is kept with at most one queued.
     """
 
     total_frames = 0
@@ -486,16 +490,15 @@ class StreamSource:
             frame_idx=frame_idx,
             source_index=self.source_index,
             source_label=self.source_label,
-            # Only every vid_stride-th frame is kept, so playback slows to match.
+            # Only every vid_stride-th frame is kept, so the reported rate drops
+            # to match.
             fps=self.fps / self._vid_stride,
         )
         with self._condition:
             if self._finite:
                 # A recording waits for the consumer instead of overwriting
                 # frames it has not taken yet, whatever ``buffer`` says.
-                self._condition.wait_for(
-                    lambda: not self._queue or self._stop.is_set()
-                )
+                self._condition.wait_for(lambda: not self._queue or self._stop.is_set())
                 if self._stop.is_set():
                     return
             self._queue.append(packet)
