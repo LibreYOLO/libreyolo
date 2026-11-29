@@ -391,6 +391,34 @@ def test_nested_images_split_outside_root_is_read_only(tmp_path):
     assert ds.writable is False and "Ambiguous dataset layout" in ds.reason
 
 
+def test_images_prefixed_split_outside_root_is_writable(tmp_path):
+    # An "images_v2" split outside the root has no whole "images" component, so
+    # the label is saved next to the image, where img2label_paths puts it.
+    from PIL import Image
+
+    from libreyolo.data.utils import img2label_paths
+    from libreyolo.label.dataset import DatasetSession
+
+    split = tmp_path / "ext" / "images_v2" / "train"
+    split.mkdir(parents=True)
+    img = split / "a.jpg"
+    Image.new("RGB", (40, 30)).save(img)
+    root = tmp_path / "ds"
+    root.mkdir()
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: {split.as_posix()}\nnc: 1\nnames:\n  0: cat\n",
+        encoding="utf-8")
+    ds = DatasetSession(str(root / "data.yaml"))
+    assert len(ds) == 1
+    assert ds.writable is True, ds.reason
+
+    box = {"type": "box", "cls": 0, "cx": 0.5, "cy": 0.5, "w": 0.25, "h": 0.5}
+    assert ds.write_label(0, [box]) == 1
+    expected = split / "a.txt"
+    assert expected.is_file()
+    assert img2label_paths([img])[0] == expected
+
+
 def test_nested_images_inside_root_is_read_only(tmp_path):
     # Two whole "images" components inside the root derive labels/x/labels/train,
     # which stays inside the root; the session is still kept read-only by policy (#1085).
