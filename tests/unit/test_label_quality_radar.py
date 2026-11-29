@@ -322,6 +322,8 @@ def test_write_label_rejects_unsupported_file(tmp_path):
         (".", "images_v2/train", "images_v2/train/a.jpg", "images_v2/train/a.txt"),
         # ancestor starting with "images"
         ("images_2026/proj", "images/train", "images/train/a.jpg", "labels/train/a.txt"),
+        # the match is case-sensitive, as in img2label_paths: "Images" is not rewritten
+        (".", "Images/x/images/train", "Images/x/images/train/a.jpg", "Images/x/labels/train/a.txt"),
     ],
 )
 def test_images_prefixed_component_is_writable(tmp_path, root_rel, train, image_rel, label_rel):
@@ -385,6 +387,24 @@ def test_nested_images_split_outside_root_is_read_only(tmp_path):
         f"path: {root.as_posix()}\ntrain: {split.as_posix()}\nnc: 1\nnames:\n  0: cat\n",
         encoding="utf-8")
     ds = DatasetSession(str(root / "data.yaml"))
+    assert len(ds) == 1
+    assert ds.writable is False and "Ambiguous dataset layout" in ds.reason
+
+
+def test_nested_images_inside_root_is_read_only(tmp_path):
+    # Two whole "images" components inside the root derive labels/x/labels/train,
+    # which stays inside the root; the session is still kept read-only by policy (#1085).
+    from PIL import Image
+
+    from libreyolo.label.dataset import DatasetSession
+
+    split = tmp_path / "images" / "x" / "images" / "train"
+    split.mkdir(parents=True)
+    Image.new("RGB", (40, 30)).save(split / "a.jpg")
+    (tmp_path / "data.yaml").write_text(
+        f"path: {tmp_path.as_posix()}\ntrain: images/x/images/train\nnc: 1\nnames:\n  0: cat\n",
+        encoding="utf-8")
+    ds = DatasetSession(str(tmp_path / "data.yaml"))
     assert len(ds) == 1
     assert ds.writable is False and "Ambiguous dataset layout" in ds.reason
 

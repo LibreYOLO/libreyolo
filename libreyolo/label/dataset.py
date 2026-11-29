@@ -472,7 +472,8 @@ class DatasetSession:
         for ip, lp, _ in self._items:
             # img2label_paths rewrites only whole "images" directory components
             # (e.g. "images_2026" or "images_0001.jpg" stay as they are). More than
-            # one such component makes the images<->labels mapping ambiguous.
+            # one is kept read-only as a conservative policy, even inside the root:
+            # it is the only guard for splits outside the root.
             risky = [p for p in ip.parts[:-1] if p == "images"]
             if len(risky) > 1:
                 return (
