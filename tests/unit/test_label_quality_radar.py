@@ -364,9 +364,29 @@ def test_flat_folder_under_images_is_read_only(tmp_path):
     (root / "data.yaml").write_text(
         f"path: {root.as_posix()}\ntrain: .\nnc: 1\nnames:\n  0: cat\n", encoding="utf-8")
     ds = DatasetSession(str(root / "data.yaml"))
-    assert ds.writable is False
+    assert ds.writable is False and "outside the dataset" in ds.reason
     with pytest.raises(RuntimeError):
         ds.write_label(0, [{"type": "box", "cls": 0, "cx": 0.5, "cy": 0.5, "w": 0.2, "h": 0.2}])
+
+
+def test_nested_images_split_outside_root_is_read_only(tmp_path):
+    # A split outside the root skips the inside-root check, so two whole "images"
+    # components are caught only by the ambiguity guard.
+    from PIL import Image
+
+    from libreyolo.label.dataset import DatasetSession
+
+    split = tmp_path / "ext" / "images" / "x" / "images" / "train"
+    split.mkdir(parents=True)
+    Image.new("RGB", (40, 30)).save(split / "a.jpg")
+    root = tmp_path / "ds"
+    root.mkdir()
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: {split.as_posix()}\nnc: 1\nnames:\n  0: cat\n",
+        encoding="utf-8")
+    ds = DatasetSession(str(root / "data.yaml"))
+    assert len(ds) == 1
+    assert ds.writable is False and "Ambiguous dataset layout" in ds.reason
 
 
 def test_mask_dataset_is_view_only(tmp_path):
