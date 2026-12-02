@@ -452,12 +452,14 @@ class DatasetSession:
 
     # -- safety ------------------------------------------------------------
     def _check_writable(self) -> Tuple[bool, str]:
-        """Guard against the greedy ``images``->``labels`` substring swap.
+        """Guard against label paths that ``img2label_paths`` mis-derives.
 
-        ``img2label_paths`` replaces *every* ``images`` path segment, so a root
-        that itself contains ``images`` (e.g. ``my/images/proj/images/train``)
-        derives a wrong label path and would silently corrupt the dataset.
-        Detect the ambiguity up front and make the session read-only.
+        ``img2label_paths`` rewrites every whole ``images`` directory component
+        to ``labels``, so a root that itself sits under ``images`` (e.g.
+        ``my/images/proj/images/train``) derives a wrong label path and would
+        silently corrupt the dataset. Detect that up front and make the session
+        read-only. Components that only start with ``images`` (``images_v2``,
+        ``images_0001.jpg``) are left alone by the rewrite and are safe.
         """
         if self.linked:
             return True, ""   # labels live in the managed dir; no derivation traps apply
@@ -468,17 +470,18 @@ class DatasetSession:
             except Exception:  # noqa: BLE001
                 root = None
         for ip, lp, _ in self._items:
-            # img2label_paths rewrites every "<sep>images" prefix, so a component that
-            # *starts with* "images" (e.g. "images_2026" -> "labels_2026") mis-derives
-            # the label path. A component that merely *contains* "images" but doesn't
-            # start with it (e.g. "my_images") is NOT rewritten -> still writable.
-            risky = [p for p in ip.parts if p.startswith("images")]
-            if len(risky) > 1 or (len(risky) == 1 and risky[0] != "images"):
+            # img2label_paths rewrites only whole "images" directory components
+            # (e.g. "images_2026" or "images_0001.jpg" stay as they are). More than
+            # one is kept read-only as a conservative policy, even inside the root:
+            # it is the only guard for splits outside the root.
+            risky = [p for p in ip.parts[:-1] if p == "images"]
+            if len(risky) > 1:
                 return (
                     False,
-                    "Ambiguous dataset layout: a path segment contains 'images' in a "
-                    "way that makes the label path ambiguous, so saving could write "
-                    "outside the dataset. Rename the ancestor (e.g. to 'imgs/') and reopen.",
+                    "Ambiguous dataset layout: the image path has more than one 'images' "
+                    "folder, and every one of them is rewritten to 'labels', so saving "
+                    "could write labels to the wrong place. Rename the outer 'images' "
+                    "folder (e.g. to 'imgs/') and reopen.",
                 )
             if lp == ip:
                 return False, f"Could not derive a label path for {ip}."
