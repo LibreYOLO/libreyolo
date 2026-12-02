@@ -525,6 +525,31 @@ def test_local_file_named_like_a_camera_opens_by_absolute_path(tmp_path, monkeyp
 
 
 @_THREADED
+def test_file_removed_after_opening_still_keeps_every_frame(tmp_path, monkeypatch):
+    import cv2
+
+    path = _video_file(tmp_path, "clip.mp4")
+    captures = _fake_captures(monkeypatch, {path: _frames(0, 12)})
+    open_fake = cv2.VideoCapture
+
+    def open_then_remove(source, *args):
+        capture = open_fake(source, *args)
+        Path(path).unlink()  # the open handle stays valid, the path does not
+        return capture
+
+    monkeypatch.setattr(cv2, "VideoCapture", open_then_remove)
+
+    packets = []
+    with StreamSource(path) as stream:
+        for packet in stream:
+            packets.append(packet)
+            _assert_reader_bounded(captures[path], len(packets), 12)
+
+    assert stream._finite is True
+    assert [packet.frame_idx for packet in packets] == list(range(12))
+
+
+@_THREADED
 @pytest.mark.parametrize("fps", [float("nan"), float("inf"), 0.0])
 def test_invalid_capture_fps_falls_back_to_30(monkeypatch, fps):
     import cv2

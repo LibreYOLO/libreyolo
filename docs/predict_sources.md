@@ -95,7 +95,9 @@ live feed: its reader waits until inference takes the previous frame, so every
 frame selected by `vid_stride` is kept with at most one queued, with or
 without `stream_buffer`. An HTTP(S) video URL other than HLS or YouTube is
 treated the same way when OpenCV reports a frame count for it; otherwise it is
-read as a live feed. A waiting reader keeps its file open until the source is
+read as a live feed. The URL has to end in a video extension to be accepted in
+a source list, so a signed URL with a query string after the extension
+(`clip.mp4?sig=...`) is not recognized as a video there. A waiting reader keeps its file open until the source is
 released, so when stopping early use the source in a `with` block or call
 `release()`; for `model(..., stream=True)`, close the results generator.
 

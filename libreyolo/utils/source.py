@@ -399,6 +399,7 @@ class StreamSource:
         self._iterated = False
         self._next_frame_idx = 0
         self._finite = False
+        self._opened_local_file = False
         self.fps = 30.0
         self.width = 0
         self.height = 0
@@ -415,7 +416,9 @@ class StreamSource:
 
     def _is_finite(self, cap) -> bool:
         """Whether the opened source is a recording rather than a live feed."""
-        if self._local_file() is not None:
+        # Decided once, when the capture was opened: asking the filesystem again
+        # would turn a file renamed or removed since then into a live feed.
+        if self._opened_local_file:
             return True
         parts = _url_parts(self.source)
         if (
@@ -438,6 +441,7 @@ class StreamSource:
         if isinstance(capture_source, str) and is_youtube_url(capture_source):
             capture_source = resolve_youtube_stream(capture_source)
         local_file = self._local_file()
+        self._opened_local_file = local_file is not None
         if local_file is not None:
             # An absolute path keeps a file named e.g. "0" from reaching a camera.
             capture_source = str(local_file.absolute())
