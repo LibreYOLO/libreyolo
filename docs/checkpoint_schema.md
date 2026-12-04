@@ -400,6 +400,23 @@ weight scale is tensorwise rather than per-output-channel. Loaders that see
   finalizing device. This layout is the stable contract for external
   exporters and runtimes.
 
+## Loading Safety
+
+LibreYOLO opens every `.pt` file with PyTorch's safe loader
+(`torch.load(..., weights_only=True)`), through
+`libreyolo.utils.serialization.load_untrusted_torch_file`. That covers the
+`LibreYOLO()` factory, every model-family class, `train(resume=...)` and its
+`best.pt`/`last.pt` reads, the Hugging Face loader and the backbone loaders.
+A file can only hold tensors, plain containers and numbers, plus two inert
+types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
+`pathlib` paths (training checkpoints written before paths were saved as
+text). Anything else is refused with `CheckpointLoadError`, so opening a file
+never runs code from it. Checkpoints write paths in their config as text.
+
+A unit test opens a file that would run code when unpickled through every
+model-family class, and an AST check fails CI on any `torch.load` or
+`load_state_dict_from_url` call without `weights_only=True`.
+
 ## Training Checkpoints
 
 Trainer checkpoints use the same required metadata core and may also contain

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+import pickle
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -47,6 +48,48 @@ def get_libreyolo_version() -> str:
         return "0.0.0.dev0"
 
 
+# Non-tensor types that real LibreYOLO-loadable checkpoints carry, allowed on
+# every load: upstream RF-DETR weights store their training ``args`` as an
+# ``argparse.Namespace``, and training checkpoints written before paths were
+# saved as text hold ``pathlib`` paths in their config. Both rebuild as inert
+# data (no code runs), unlike arbitrary pickled objects.
+_PATH_TYPE_NAMES = (
+    "PurePath",
+    "PurePosixPath",
+    "PureWindowsPath",
+    "Path",
+    "PosixPath",
+    "WindowsPath",
+)
+
+
+def _torch_version() -> tuple[int, int]:
+    try:
+        major, minor = str(torch.__version__).split("+")[0].split(".")[:2]
+        return int(major), int(minor)
+    except (AttributeError, ValueError):
+        return (0, 0)
+
+
+def checkpoint_safe_globals() -> list[Any]:
+    """Types every LibreYOLO checkpoint load allows besides tensors and containers."""
+    import argparse
+    import pathlib
+
+    path_types = [getattr(pathlib, name) for name in _PATH_TYPE_NAMES]
+    entries: list[Any] = [argparse.Namespace, *path_types]
+    if _torch_version() >= (2, 6):
+        # Python 3.13 moved the path classes to ``pathlib._local``, so a file
+        # written on one side of 3.13 names them differently from the other.
+        # torch >= 2.6 accepts (class, "module.name") aliases for that.
+        for name, cls in zip(_PATH_TYPE_NAMES, path_types):
+            for module in ("pathlib", "pathlib._local"):
+                alias = f"{module}.{name}"
+                if alias != f"{cls.__module__}.{cls.__qualname__}":
+                    entries.append((cls, alias))
+    return entries
+
+
 def _supports_weights_only() -> bool:
     """Return whether the installed torch.load supports ``weights_only``."""
     try:
@@ -60,37 +103,54 @@ def _torch_load(
     path: str | Path,
     *,
     map_location: Any,
-    weights_only: bool,
     context: str,
     safe_globals: list[Any] | tuple[Any, ...] | None = None,
 ):
-    load_kwargs = {"map_location": map_location}
-
-    if _supports_weights_only():
-        load_kwargs["weights_only"] = weights_only
-        if weights_only and safe_globals:
-            safe_globals_context = getattr(
-                getattr(torch, "serialization", None),
-                "safe_globals",
-                None,
-            )
-            if safe_globals_context is None:
-                raise RuntimeError(
-                    f"Safe loading for {context} requires a PyTorch build that "
-                    "supports torch.serialization.safe_globals(...)."
-                )
-            with safe_globals_context(list(safe_globals)):
-                return torch.load(path, **load_kwargs)
-        return torch.load(path, **load_kwargs)
-
-    if weights_only:
+    if not _supports_weights_only():
         raise RuntimeError(
             f"Safe loading for {context} requires a PyTorch build that supports "
-            "torch.load(..., weights_only=...). Upgrade PyTorch or use a trusted "
-            "checkpoint workflow."
+            "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
+    allowed = checkpoint_safe_globals() + list(safe_globals or ())
+    serialization = getattr(torch, "serialization", None)
+    safe_globals_context = getattr(serialization, "safe_globals", None)
+    try:
+        if safe_globals_context is not None:
+            with safe_globals_context(allowed):
+                return torch.load(path, map_location=map_location, weights_only=True)
+        # torch 2.4 has no scoped context: register the allowed types for the
+        # process instead (they are inert data types, so this widens nothing
+        # that can run code).
+        add_safe_globals = getattr(serialization, "add_safe_globals", None)
+        if add_safe_globals is not None:
+            add_safe_globals([entry for entry in allowed if not isinstance(entry, tuple)])
+        return torch.load(path, map_location=map_location, weights_only=True)
+    except Exception as exc:
+        if not _is_weights_only_refusal(exc):
+            raise
+        raise CheckpointLoadError(
+            f"Refused to load {context} from {path}: it contains Python objects "
+            "that LibreYOLO does not unpickle, because unpickling arbitrary "
+            "objects can run code from the file. Checkpoints written by "
+            "LibreYOLO and the official weights do not need this. If you "
+            "trust this file and know which types it needs, register them with "
+            "torch.serialization.add_safe_globals([...]) before loading.\n"
+            f"PyTorch said: {exc}"
+        ) from exc
 
-    return torch.load(path, **load_kwargs)
+
+class CheckpointLoadError(pickle.UnpicklingError):
+    """Raised when a checkpoint holds objects the safe loader refuses.
+
+    An ``UnpicklingError`` like the torch error it wraps, so callers that
+    catch that keep working.
+    """
+
+
+def _is_weights_only_refusal(exc: BaseException) -> bool:
+    if isinstance(exc, pickle.UnpicklingError):
+        return True
+    return "weights_only" in str(exc) or "Weights only load failed" in str(exc)
 
 
 def load_untrusted_torch_file(
@@ -100,28 +160,17 @@ def load_untrusted_torch_file(
     context: str = "model weights",
     safe_globals: list[Any] | tuple[Any, ...] | None = None,
 ):
-    """Safely load a user-supplied torch file."""
+    """Load a torch file without running code from it (``weights_only=True``).
+
+    Every checkpoint LibreYOLO reads goes through here, including its own
+    training checkpoints: a file on disk can have been swapped or downloaded,
+    so none is trusted to carry code.
+    """
     return _torch_load(
         path,
         map_location=map_location,
-        weights_only=True,
         context=context,
         safe_globals=safe_globals,
-    )
-
-
-def load_trusted_torch_file(
-    path: str | Path,
-    *,
-    map_location: Any = "cpu",
-    context: str = "trusted checkpoint",
-):
-    """Load a trusted internal torch checkpoint with full metadata."""
-    return _torch_load(
-        path,
-        map_location=map_location,
-        weights_only=False,
-        context=context,
     )
 
 

@@ -5,7 +5,7 @@ import math
 import warnings
 from dataclasses import asdict, dataclass, fields
 from numbers import Real
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import List, Optional, Tuple, Union
 import yaml
 
@@ -420,6 +420,9 @@ class TrainConfig:
         for k, v in d.items():
             if isinstance(v, tuple):
                 d[k] = list(v)
+            elif isinstance(v, PurePath):
+                # Text, not a pickled path object: checkpoints stay plain data.
+                d[k] = str(v)
         return d
 
     def to_yaml(self, path) -> None:

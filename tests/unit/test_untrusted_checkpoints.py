@@ -1,0 +1,210 @@
+"""No checkpoint load runs code from the file (issue #1088).
+
+A pickle can carry instructions that call any importable function while the
+file is opened. Every place LibreYOLO opens a ``.pt`` file must refuse that,
+including the model-family classes, training resume and the backbone loaders.
+"""
+
+from __future__ import annotations
+
+import argparse
+import ast
+import importlib
+import pickle
+from pathlib import Path, PurePosixPath
+
+import pytest
+import torch
+
+from libreyolo.utils import serialization
+from libreyolo.utils.serialization import CheckpointLoadError, load_untrusted_torch_file
+
+pytestmark = pytest.mark.unit
+
+LIBREYOLO_ROOT = Path(__file__).resolve().parents[2] / "libreyolo"
+
+
+class _Gadget:
+    """Unpickling this calls ``open(marker, "w")``: creates the marker file."""
+
+    def __init__(self, marker: Path):
+        self.marker = str(marker)
+
+    def __reduce__(self):
+        return (open, (self.marker, "w"))
+
+
+def _poisoned(tmp_path: Path) -> tuple[Path, Path]:
+    marker = tmp_path / "code-ran"
+    path = tmp_path / "evil.pt"
+    torch.save({"model": {"w": torch.zeros(1)}, "payload": _Gadget(marker)}, path)
+    assert not marker.exists()
+    return path, marker
+
+
+def _refused(exc: BaseException) -> bool:
+    while exc is not None:
+        if isinstance(exc, (CheckpointLoadError, pickle.UnpicklingError)):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
+# The loader itself
+
+
+def test_loader_refuses_code_and_names_the_file(tmp_path):
+    path, marker = _poisoned(tmp_path)
+    with pytest.raises(CheckpointLoadError) as info:
+        load_untrusted_torch_file(path, context="test weights")
+    assert not marker.exists()
+    assert str(path) in str(info.value)
+    assert isinstance(info.value, pickle.UnpicklingError)
+
+
+def test_loader_accepts_namespace_and_paths(tmp_path):
+    path = tmp_path / "ok.pt"
+    blob = {
+        "model": {"w": torch.ones(2)},
+        "args": argparse.Namespace(resolution=560, lr=1e-4),
+        "config": {"project": Path("runs"), "pure": PurePosixPath("a/b")},
+    }
+    torch.save(blob, path)
+    loaded = load_untrusted_torch_file(path)
+    assert loaded["args"].resolution == 560
+    assert loaded["config"]["project"] == Path("runs")
+    assert torch.equal(loaded["model"]["w"], torch.ones(2))
+
+
+def test_loader_falls_back_to_add_safe_globals_without_scoped_context(monkeypatch):
+    calls = {}
+
+    class Serialization:
+        @staticmethod
+        def add_safe_globals(entries):
+            calls["registered"] = entries
+
+    def fake_load(path, **kwargs):
+        calls["kwargs"] = kwargs
+        return {"ok": True}
+
+    monkeypatch.setattr(serialization.torch, "serialization", Serialization)
+    monkeypatch.setattr(serialization.torch, "load", fake_load)
+    monkeypatch.setattr(serialization, "_torch_version", lambda: (2, 4))
+    monkeypatch.setattr(serialization, "_supports_weights_only", lambda: True)
+    assert load_untrusted_torch_file("model.pt") == {"ok": True}
+    assert argparse.Namespace in calls["registered"]
+    assert calls["kwargs"]["weights_only"] is True
+
+
+def test_trusted_loader_is_gone():
+    assert not hasattr(serialization, "load_trusted_torch_file")
+
+
+def test_train_config_saves_paths_as_text():
+    from libreyolo.training.config import TrainConfig
+
+    config = TrainConfig.from_kwargs(project=Path("runs/x"))
+    assert config.to_dict()["project"] == "runs/x"
+
+
+# Every family class that opens a user file
+
+
+_FAMILY_CLASSES = [
+    ("libreyolo.models.unet.model", "LibreUNet"),
+    ("libreyolo.models.segformer.model", "LibreSegformer"),
+    ("libreyolo.models.siglip2.model", "LibreSigLIP2"),
+    ("libreyolo.models.ppliteseg.model", "LibrePPLiteSeg"),
+    ("libreyolo.models.vjepa2.model", "LibreVJEPA2"),
+    ("libreyolo.models.rfdetr.model", "LibreRFDETR"),
+    ("libreyolo.models.pe.model", "LibrePE"),
+    ("libreyolo.models.lingbotvision.model", "LibreLingBotVision"),
+    ("libreyolo.models.dinov2.model", "LibreDINOv2"),
+    ("libreyolo.models.clip.model", "LibreCLIP"),
+    ("libreyolo.models.yolonas.model", "LibreYOLONAS"),
+    ("libreyolo.models.dfine.model", "LibreDFINE"),
+    ("libreyolo.models.deim.model", "LibreDEIM"),
+    ("libreyolo.models.ec.model", "LibreEC"),
+]
+
+
+# Families whose constructor requires a size.
+_SIZE = {"LibreYOLONAS": "s", "LibreDFINE": "n", "LibreDEIM": "n", "LibreEC": "s"}
+
+
+@pytest.mark.parametrize(
+    "module, name", _FAMILY_CLASSES, ids=[n for _, n in _FAMILY_CLASSES]
+)
+def test_family_class_refuses_poisoned_checkpoint(tmp_path, module, name):
+    try:
+        cls = getattr(importlib.import_module(module), name)
+    except ImportError as exc:  # optional extras (e.g. RF-DETR)
+        pytest.skip(f"{name} needs optional dependencies: {exc}")
+    path, marker = _poisoned(tmp_path)
+    kwargs = {"device": "cpu"}
+    if name in _SIZE:
+        kwargs["size"] = _SIZE[name]
+    with pytest.raises(Exception) as info:
+        cls(model_path=str(path), **kwargs)
+    assert not marker.exists(), f"{name} ran code from the checkpoint"
+    if isinstance(info.value, ImportError):
+        pytest.skip(f"{name} needs optional dependencies: {info.value}")
+    assert _refused(info.value), (
+        f"{name} failed for another reason before the safe load refused the "
+        f"file: {info.value!r}"
+    )
+
+
+def test_factory_refuses_poisoned_checkpoint(tmp_path):
+    from libreyolo import LibreYOLO
+
+    path, marker = _poisoned(tmp_path)
+    with pytest.raises(Exception) as info:
+        LibreYOLO(str(path), device="cpu")
+    assert not marker.exists()
+    assert _refused(info.value)
+
+
+# Guard: no new unsafe load can be added
+
+
+def _keyword(call: ast.Call, name: str):
+    for kw in call.keywords:
+        if kw.arg == name:
+            return kw.value
+    return None
+
+
+def _callee(call: ast.Call) -> str:
+    func = call.func
+    parts = []
+    while isinstance(func, ast.Attribute):
+        parts.append(func.attr)
+        func = func.value
+    if isinstance(func, ast.Name):
+        parts.append(func.id)
+    return ".".join(reversed(parts))
+
+
+def test_every_torch_load_in_the_library_is_weights_only():
+    offenders = []
+    for path in sorted(LIBREYOLO_ROOT.rglob("*.py")):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            callee = _callee(node)
+            where = f"{path.relative_to(LIBREYOLO_ROOT.parent)}:{node.lineno}"
+            if "load_trusted_torch_file" in callee:
+                offenders.append(where)
+                continue
+            if callee.endswith(("torch.load", "load_state_dict_from_url")):
+                flag = _keyword(node, "weights_only")
+                if not (isinstance(flag, ast.Constant) and flag.value is True):
+                    offenders.append(where)
+    assert offenders == [], (
+        "torch.load / load_state_dict_from_url without weights_only=True. Use "
+        "libreyolo.utils.serialization.load_untrusted_torch_file instead:\n"
+        + "\n".join(offenders)
+    )
