@@ -584,7 +584,7 @@ class YOLODataset(ImageCacheMixin, Dataset):
         label, origin_image_size, _, _ = self.annotations[index]
         segments = self._load_segments(index)
         if getattr(self.preproc, "wants_unresized_image", False):
-            img = self.load_image(index)
+            img = self._apply_custom_augmentations(self.load_image(index))
             label = copy.deepcopy(label)
             if label.shape[0] > 0:
                 target_h, target_w = self.img_size
@@ -594,7 +594,7 @@ class YOLODataset(ImageCacheMixin, Dataset):
             if self.load_segments:
                 return img, label, origin_image_size, index, segments
             return img, label, origin_image_size, index
-        img = self.load_resized_img(index)
+        img = self._apply_custom_augmentations(self.load_resized_img(index))
         if self.load_segments:
             if segments:
                 # Boxes were scaled by ``r`` at load time to match the resized
@@ -985,7 +985,7 @@ class COCODataset(ImageCacheMixin, Dataset):
             # scaled by the dataset's letterbox ratio; we undo that here so
             # the preprocessor sees them in original-image coords matching
             # the original-image pixels we hand over.
-            img = self.load_image(index)
+            img = self._apply_custom_augmentations(self.load_image(index))
             label = copy.deepcopy(label)
             if label.shape[0] > 0:
                 target_h, target_w = self.img_size
@@ -995,7 +995,7 @@ class COCODataset(ImageCacheMixin, Dataset):
             if self.load_segments:
                 return img, label, origin_image_size, id_, segments
             return img, label, origin_image_size, id_
-        img = self.load_resized_img(index)
+        img = self._apply_custom_augmentations(self.load_resized_img(index))
         if self.load_segments:
             return img, copy.deepcopy(label), origin_image_size, id_, segments
         return img, copy.deepcopy(label), origin_image_size, id_

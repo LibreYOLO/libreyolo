@@ -6,7 +6,7 @@ import warnings
 from dataclasses import asdict, dataclass, fields
 from numbers import Real
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import Any, List, Optional, Tuple, Union
 import yaml
 
 from libreyolo.data.utils import normalize_classes_field
@@ -173,6 +173,14 @@ class TrainConfig:
     # Vertical-flip probability (top-to-bottom). Off by default; useful for
     # datasets without a fixed up/down orientation (e.g. aerial imagery).
     flipud: float = 0.0
+    # User pixel augmentations: a list of callables that take an RGB uint8
+    # image and return it changed (blur, noise, contrast...), e.g.
+    # [Blur(p=0.1)] or Albumentations pixel transforms. They run on each
+    # training image as it is loaded, before the family's own augmentations.
+    # Transforms that move pixels are refused: labels are not passed to them.
+    # Python API only; not restored on resume (pass it again). None = off.
+    # See libreyolo/data/augment/custom.py and docs/custom_augmentations.md.
+    augmentations: Optional[List[Any]] = None
 
     # Classification augmentation pack. These drive the classification
     # ImageFolder pipeline only (detection families ignore them) and all
@@ -416,7 +424,17 @@ class TrainConfig:
 
     def to_dict(self) -> dict:
         """Convert to dict with tuples converted to lists for YAML/checkpoint."""
-        d = asdict(self)
+        augmentations = self.augmentations
+        self.augmentations = None
+        try:
+            d = asdict(self)
+        finally:
+            self.augmentations = augmentations
+        # Callables cannot go into YAML or a safe-loadable checkpoint: record
+        # what was used, as text.
+        d["augmentations"] = (
+            [repr(entry) for entry in augmentations] if augmentations else None
+        )
         for k, v in d.items():
             if isinstance(v, tuple):
                 d[k] = list(v)

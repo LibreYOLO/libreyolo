@@ -914,6 +914,36 @@ class BaseTrainer(ABC):
         """Family-specific loader settings; other families keep their defaults."""
         return {}
 
+    def _attach_custom_augmentations(self) -> None:
+        """Hand ``config.augmentations`` to the train dataset's image loader.
+
+        The hook lives in the shared loaders (``YOLODataset``/``COCODataset``
+        ``pull_item`` and ``YOLOPoseDataset``), which the family pipelines wrap.
+        A family whose train pipeline does not go through one of them cannot
+        honor the option, so it is refused instead of silently ignored.
+        """
+        from ..data.augment.custom import validate_augmentations
+
+        entries = validate_augmentations(getattr(self.config, "augmentations", None))
+        if not entries:
+            return
+        targets = _custom_augmentation_targets(
+            getattr(getattr(self, "train_loader", None), "dataset", None)
+        )
+        if not targets:
+            family = getattr(getattr(self, "wrapper_model", None), "FAMILY", None)
+            raise ValueError(
+                f"augmentations is not supported for "
+                f"{family or type(self).__name__} training yet: its train "
+                "pipeline does not load images through the shared dataset hook."
+            )
+        for dataset in targets:
+            dataset.custom_augmentations = tuple(entries)
+        if is_main_process():
+            logger.info(
+                "Custom augmentations: %s", ", ".join(repr(e) for e in entries)
+            )
+
     def _setup_data(self):
         wrapper_task = getattr(getattr(self, "wrapper_model", None), "task", "detect")
         if wrapper_task == "classify":
@@ -1891,6 +1921,7 @@ class BaseTrainer(ABC):
         with dataset_input_channels(model_channels(self.wrapper_model)):
             self._setup_data()
         self._assert_class_balanced_honored()
+        self._attach_custom_augmentations()
 
         # DDP loader invariant: trainers that own their data pipeline must
         # shard like BaseTrainer._setup_data does (issue #484: three trainers
@@ -4479,3 +4510,22 @@ class BaseTrainer(ABC):
         # idempotent and fast-forwards to the correct schedule position.
         if self.lr_scheduler is not None and self.train_loader is not None:
             self._initialize_scheduler_lr()
+
+
+def _custom_augmentation_targets(dataset, _depth: int = 0) -> list:
+    """Shared-loader datasets under ``dataset`` (through wrappers and subsets)."""
+    from ..data.cache import ImageCacheMixin
+    from ..data.pose_dataset import YOLOPoseDataset
+
+    if dataset is None or _depth > 8:
+        return []
+    if isinstance(dataset, (ImageCacheMixin, YOLOPoseDataset)):
+        return [dataset]
+    found = []
+    for child in getattr(dataset, "datasets", None) or ():
+        found += _custom_augmentation_targets(child, _depth + 1)
+    for attr in ("dataset", "_dataset", "base_dataset"):
+        child = getattr(dataset, attr, None)
+        if child is not None and child is not dataset:
+            found += _custom_augmentation_targets(child, _depth + 1)
+    return found

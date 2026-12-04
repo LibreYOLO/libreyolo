@@ -84,6 +84,8 @@ _WRAPPER_OWNED_CFG_KEYS = frozenset({"size", "num_classes"})
 # checkpoint path, and a checkpoint must not opt a call into running dataset
 # download scripts.
 _RESUME_UNRESTORED_KEYS = _WRAPPER_OWNED_CFG_KEYS | {
+    # Saved as text only (callables are not stored); pass them again.
+    "augmentations",
     "num_keypoints",
     "keypoint_dim",
     "resume",
