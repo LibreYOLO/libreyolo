@@ -173,6 +173,29 @@ def test_numpy_hyperparameters_are_saved_as_plain_numbers(tmp_path):
         assert load_untrusted_torch_file(path)["config"]["lr0"] == 0.001
 
 
+def test_numpy_arrays_and_namedtuples_as_hyperparameters(tmp_path):
+    import collections
+
+    import numpy as np
+
+    from libreyolo.models.rtdetr.config import RTDETRConfig
+    from libreyolo.training.config import TrainConfig
+
+    config = RTDETRConfig.from_kwargs(lr0=np.array(1e-3), betas=np.array([0.9, 0.999]))
+    assert type(config.lr0) is float and config.betas == [0.9, 0.999]
+    optimizer = torch.optim.AdamW(
+        [torch.nn.Parameter(torch.zeros(1))], lr=config.lr0, betas=config.betas
+    )
+    path = tmp_path / "arrays.pt"
+    torch.save({"config": config.to_dict(), "optimizer": optimizer.state_dict()}, path)
+    load_untrusted_torch_file(path)
+
+    Scale = collections.namedtuple("Scale", ["low", "high"])
+    config = TrainConfig.from_kwargs(mosaic_scale=Scale(np.float64(0.1), 2.0))
+    assert config.mosaic_scale == Scale(0.1, 2.0)
+    assert config.to_dict()["mosaic_scale"] == [0.1, 2.0]
+
+
 def test_config_values_changed_after_creation_are_still_saved_plain(tmp_path):
     import numpy as np
 

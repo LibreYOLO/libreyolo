@@ -93,20 +93,22 @@ def load_train_cfg(path) -> dict:
 
 
 def _plain(value, *, saving: bool = False):
-    """``value`` with NumPy numbers as Python numbers, inside lists and tuples too.
+    """``value`` with NumPy numbers and arrays as Python numbers and lists.
 
-    With ``saving``, arrays also become lists, paths become text and dicts are
-    walked: the form written to YAML and checkpoints, which the safe
+    Lists and tuples are walked. With ``saving``, paths also become text and
+    dicts are walked: the form written to YAML and checkpoints, which the safe
     checkpoint loader can read back.
     """
-    if isinstance(value, np.generic):
-        return value.item()
-    if isinstance(value, (list, tuple)):
-        return type(value)(_plain(item, saving=saving) for item in value)
-    if saving and isinstance(value, dict):
-        return {_plain(k): _plain(v, saving=True) for k, v in value.items()}
-    if saving and isinstance(value, np.ndarray):
+    if isinstance(value, (np.generic, np.ndarray)):
         return value.tolist()
+    if isinstance(value, (list, tuple)):
+        items = [_plain(item, saving=saving) for item in value]
+        # A namedtuple takes its fields as separate arguments.
+        return type(value)(*items) if hasattr(value, "_fields") else type(value)(items)
+    if saving and isinstance(value, dict):
+        return {
+            _plain(k, saving=True): _plain(v, saving=True) for k, v in value.items()
+        }
     if saving and isinstance(value, PurePath):
         return str(value)
     return value
@@ -430,9 +432,10 @@ class TrainConfig:
                 + _typo_hint(unknown, valid),
                 stacklevel=2,
             )
-        # NumPy numbers (``lr0=np.float64(0.001)`` from a sweep) become plain
-        # ones here: the checkpoint stores this config and the optimizer built
-        # from it, and the safe loader does not unpickle NumPy objects.
+        # NumPy numbers and arrays (``lr0=np.float64(0.001)`` from a sweep)
+        # become plain ones here: the checkpoint stores this config and the
+        # optimizer built from it, and the safe loader does not unpickle NumPy
+        # objects.
         filtered = {k: _plain(v) for k, v in kwargs.items() if k in valid}
         config = cls(**filtered)
         if not val:
