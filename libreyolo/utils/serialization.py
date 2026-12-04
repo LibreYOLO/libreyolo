@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import inspect
 import pickle
+import threading
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -99,6 +100,36 @@ def _supports_weights_only() -> bool:
     return "weights_only" in signature.parameters
 
 
+# One load at a time: the allowed types are registered for the duration of a
+# load, and a second thread finishing first must not unregister them.
+_LOAD_LOCK = threading.Lock()
+_warned_vulnerable_torch = False
+
+
+def _warn_if_torch_is_vulnerable() -> None:
+    """Say once when this PyTorch has known holes in ``weights_only`` loading.
+
+    PyTorch before 2.10 can be made to run code from a crafted file even with
+    ``weights_only=True`` (CVE-2025-32434, CVE-2026-24747), and 2.14 can be made
+    to read local files (GHSA-v32g-mr63-3j83, fixed in 2.15).
+    """
+    global _warned_vulnerable_torch
+    version = _torch_version()
+    if _warned_vulnerable_torch or version == (0, 0):
+        return
+    if version >= (2, 10) and version != (2, 14):
+        return
+    _warned_vulnerable_torch = True
+    warnings.warn(
+        f"PyTorch {torch.__version__} has known security bugs in safe checkpoint "
+        "loading (weights_only=True): a crafted file can still run code or read "
+        "local files. Upgrade to PyTorch 2.15 or newer before opening "
+        "checkpoints you do not trust.",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+
+
 def _torch_load(
     path: str | Path,
     *,
@@ -111,23 +142,39 @@ def _torch_load(
             f"Safe loading for {context} requires a PyTorch build that supports "
             "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
-    allowed = checkpoint_safe_globals() + list(safe_globals or ())
-    serialization = getattr(torch, "serialization", None)
-    safe_globals_context = getattr(serialization, "safe_globals", None)
+    _warn_if_torch_is_vulnerable()
+    serialization = torch.serialization
     try:
-        if safe_globals_context is not None:
-            with safe_globals_context(allowed):
+        with _LOAD_LOCK:
+            # Register only what the caller has not already allowed, so leaving
+            # this load never removes a type they registered themselves.
+            registered = list(serialization.get_safe_globals())
+            missing = [
+                entry
+                for entry in checkpoint_safe_globals() + list(safe_globals or ())
+                if entry not in registered
+            ]
+            if hasattr(serialization, "safe_globals"):
+                with serialization.safe_globals(missing):
+                    return torch.load(
+                        path, map_location=map_location, weights_only=True
+                    )
+            # torch 2.4 has no scoped context: register, then put the caller's
+            # own list back.
+            serialization.add_safe_globals(missing)
+            try:
                 return torch.load(path, map_location=map_location, weights_only=True)
-        # torch 2.4 has no scoped context: register the allowed types for the
-        # process instead (they are inert data types, so this widens nothing
-        # that can run code).
-        add_safe_globals = getattr(serialization, "add_safe_globals", None)
-        if add_safe_globals is not None:
-            add_safe_globals([entry for entry in allowed if not isinstance(entry, tuple)])
-        return torch.load(path, map_location=map_location, weights_only=True)
-    except Exception as exc:
-        if not _is_weights_only_refusal(exc):
-            raise
+            finally:
+                serialization.clear_safe_globals()
+                serialization.add_safe_globals(registered)
+    except pickle.UnpicklingError as exc:
+        if "global" not in str(exc).lower():
+            raise CheckpointLoadError(
+                f"Could not read {context} from {path}. The file may not be a "
+                "PyTorch checkpoint (an incomplete download or a Git LFS "
+                "pointer), or it holds data this PyTorch version does not load "
+                f"safely.\nPyTorch said: {exc}"
+            ) from exc
         raise CheckpointLoadError(
             f"Refused to load {context} from {path}: it contains Python objects "
             "that LibreYOLO does not unpickle, because unpickling arbitrary "
@@ -140,17 +187,11 @@ def _torch_load(
 
 
 class CheckpointLoadError(pickle.UnpicklingError):
-    """Raised when a checkpoint holds objects the safe loader refuses.
+    """Raised when the safe loader cannot or will not read a checkpoint.
 
     An ``UnpicklingError`` like the torch error it wraps, so callers that
     catch that keep working.
     """
-
-
-def _is_weights_only_refusal(exc: BaseException) -> bool:
-    if isinstance(exc, pickle.UnpicklingError):
-        return True
-    return "weights_only" in str(exc) or "Weights only load failed" in str(exc)
 
 
 def load_untrusted_torch_file(

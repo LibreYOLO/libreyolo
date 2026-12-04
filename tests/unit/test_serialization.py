@@ -43,6 +43,10 @@ def test_untrusted_load_uses_explicit_safe_globals(monkeypatch):
 
     class SerializationNamespace:
         @staticmethod
+        def get_safe_globals():
+            return []
+
+        @staticmethod
         def safe_globals(safe_globals):
             return SafeGlobalsContext(safe_globals)
 

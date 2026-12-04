@@ -410,8 +410,23 @@ LibreYOLO opens every `.pt` file with PyTorch's safe loader
 A file can only hold tensors, plain containers and numbers, plus two inert
 types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
 `pathlib` paths (training checkpoints written before paths were saved as
-text). Anything else is refused with `CheckpointLoadError`, so opening a file
-never runs code from it. Checkpoints write paths in their config as text.
+text). Anything else is refused, so opening a file does not unpickle arbitrary
+objects from it. Checkpoints write their config as plain data: paths as text
+and NumPy numbers as Python numbers.
+
+The loader raises `CheckpointLoadError` (a `pickle.UnpicklingError`). Callers
+above it, such as the `LibreYOLO()` factory, may wrap it in a `RuntimeError`
+that keeps it as the cause.
+
+Limits:
+
+- The protection is PyTorch's. PyTorch before 2.10, and 2.14, have known bugs
+  that let a crafted file run code or read local files even in this mode
+  (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83). LibreYOLO warns once
+  per process when it loads a checkpoint on one of those versions. Use PyTorch
+  2.15 or newer for files you do not trust.
+- A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
+  runs, and it has no safe mode. Only open TorchScript files you trust.
 
 A unit test opens a file that would run code when unpickled through every
 model-family class, and an AST check fails CI on any `torch.load` or

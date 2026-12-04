@@ -11,6 +11,7 @@ import argparse
 import ast
 import importlib
 import pickle
+import warnings
 from pathlib import Path, PurePosixPath
 
 import pytest
@@ -76,25 +77,89 @@ def test_loader_accepts_namespace_and_paths(tmp_path):
     assert torch.equal(loaded["model"]["w"], torch.ones(2))
 
 
-def test_loader_falls_back_to_add_safe_globals_without_scoped_context(monkeypatch):
-    calls = {}
+def test_loader_restores_the_callers_safe_types_without_scoped_context(monkeypatch):
+    """torch 2.4: no ``safe_globals`` context, so the loader restores by hand."""
+    registry = [dict]
+    seen = {}
 
     class Serialization:
-        @staticmethod
-        def add_safe_globals(entries):
-            calls["registered"] = entries
+        get_safe_globals = staticmethod(lambda: registry)
+        add_safe_globals = staticmethod(lambda entries: registry.extend(entries))
+        clear_safe_globals = staticmethod(lambda: registry.clear())
 
     def fake_load(path, **kwargs):
-        calls["kwargs"] = kwargs
+        seen.update(kwargs, registered=list(registry))
         return {"ok": True}
 
     monkeypatch.setattr(serialization.torch, "serialization", Serialization)
     monkeypatch.setattr(serialization.torch, "load", fake_load)
     monkeypatch.setattr(serialization, "_torch_version", lambda: (2, 4))
     monkeypatch.setattr(serialization, "_supports_weights_only", lambda: True)
+    monkeypatch.setattr(serialization, "_warned_vulnerable_torch", True)
     assert load_untrusted_torch_file("model.pt") == {"ok": True}
-    assert argparse.Namespace in calls["registered"]
-    assert calls["kwargs"]["weights_only"] is True
+    assert seen["weights_only"] is True
+    assert argparse.Namespace in seen["registered"]
+    assert registry == [dict]
+
+
+def test_loader_leaves_the_callers_safe_types_registered(tmp_path):
+    path = tmp_path / "ok.pt"
+    torch.save({"args": argparse.Namespace(a=1)}, path)
+    with torch.serialization.safe_globals([argparse.Namespace]):
+        before = set(torch.serialization.get_safe_globals())
+        load_untrusted_torch_file(path)
+        assert set(torch.serialization.get_safe_globals()) == before
+        assert argparse.Namespace in before
+    assert argparse.Namespace not in torch.serialization.get_safe_globals()
+
+
+def test_missing_file_is_reported_as_missing(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        load_untrusted_torch_file(tmp_path / "weights_only_missing.pt")
+
+
+def test_non_checkpoint_file_gets_no_allowlist_advice(tmp_path):
+    path = tmp_path / "pointer.pt"
+    path.write_text("version https://git-lfs.github.com/spec/v1\noid sha256:0\n")
+    with pytest.raises(CheckpointLoadError) as info:
+        load_untrusted_torch_file(path)
+    assert "Git LFS pointer" in str(info.value)
+    assert "add_safe_globals([...])" not in str(info.value).split("PyTorch said")[0]
+
+
+@pytest.mark.parametrize(
+    "version, warns",
+    [
+        ((2, 4), True),
+        ((2, 9), True),
+        ((2, 10), False),
+        ((2, 14), True),
+        ((2, 15), False),
+    ],
+)
+def test_vulnerable_pytorch_is_named_once(tmp_path, monkeypatch, version, warns):
+    path = tmp_path / "ok.pt"
+    torch.save({"w": torch.zeros(1)}, path)
+    monkeypatch.setattr(serialization, "_warned_vulnerable_torch", False)
+    monkeypatch.setattr(serialization, "_torch_version", lambda: version)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        load_untrusted_torch_file(path)
+        load_untrusted_torch_file(path)
+    messages = [str(w.message) for w in caught if "security bugs" in str(w.message)]
+    assert len(messages) == (1 if warns else 0)
+
+
+def test_numpy_hyperparameters_are_saved_as_plain_numbers(tmp_path):
+    import numpy as np
+
+    from libreyolo.training.config import TrainConfig
+
+    config = TrainConfig.from_kwargs(lr0=np.float64(0.001), epochs=np.int64(3))
+    assert type(config.lr0) is float and type(config.epochs) is int
+    path = tmp_path / "config.pt"
+    torch.save({"config": config.to_dict()}, path)
+    assert load_untrusted_torch_file(path)["config"]["lr0"] == 0.001
 
 
 def test_trusted_loader_is_gone():
