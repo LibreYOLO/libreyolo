@@ -250,3 +250,88 @@ def test_resume_does_not_restore_saved_augmentation_text():
 
     assert "augmentations" in _RESUME_UNRESTORED_KEYS
     assert "augmentations" in LibreGTR._RESUME_UNRESTORED
+
+
+# Review follow-ups
+
+
+def test_single_channel_runs_see_the_luma_plane():
+    gray3 = np.repeat(np.arange(30, dtype=np.uint8).reshape(5, 6, 1), 3, axis=2)
+    seen = []
+
+    def equalize(image):
+        seen.append(image.shape)
+        import cv2
+
+        return cv2.equalizeHist(image)
+
+    out = apply_augmentations(gray3, [equalize], single_channel=True)
+    assert seen == [(5, 6)]
+    assert out.shape == gray3.shape
+    assert np.array_equal(out[..., 0], out[..., 1])
+    assert np.array_equal(out[..., 1], out[..., 2])
+
+
+def test_albumentations_subclass_uses_keyword_call():
+    base = _fake_albumentations("Blur", image_only=True)
+    subclass = type("MyBlur", (type(base),), {})
+    subclass.__module__ = "user_code"
+    img = _noisy()
+    out = apply_augmentations(img, [subclass()])
+    np.testing.assert_array_equal(out, 255 - img)
+
+
+def test_saved_train_config_text_is_dropped(tmp_path):
+    from libreyolo.training.config import load_train_cfg
+
+    path = tmp_path / "train_config.yaml"
+    path.write_text(
+        yaml.dump({"epochs": 3, "augmentations": ["Blur(blur_limit=(3, 7), p=0.1)"]})
+    )
+    assert load_train_cfg(path) == {"epochs": 3}
+
+
+@pytest.mark.parametrize(
+    "module, cls_name",
+    [
+        ("libreyolo.models.vlm.training.trainer", "VLMDetectionTrainer"),
+        ("libreyolo.models.vla.training.trainer", "VLATrainer"),
+    ],
+)
+def test_vlm_and_vla_trainers_refuse_augmentations(module, cls_name):
+    import importlib
+
+    trainer_cls = getattr(importlib.import_module(module), cls_name)
+    with pytest.raises(ValueError, match="augmentations is not supported"):
+        trainer_cls(object(), data="data.yaml", augmentations=[Blur()])
+
+
+class _SameImages:
+    def __init__(self, entries):
+        self.entries = entries
+
+    def __len__(self):
+        return 4
+
+    def __getitem__(self, index):
+        image = np.full((8, 8, 3), 128, dtype=np.uint8)
+        return apply_augmentations(image, self.entries)
+
+
+def test_workers_draw_different_albumentations_randomness():
+    A = pytest.importorskip("albumentations")
+    from torch.utils.data import DataLoader
+
+    entries = [A.RandomBrightnessContrast(p=1.0)]
+    loader = DataLoader(
+        _SameImages(entries),
+        batch_size=None,
+        num_workers=2,
+        multiprocessing_context="spawn",
+    )
+    first = [item.numpy().tobytes() for item in loader]
+    second = [item.numpy().tobytes() for item in loader]
+    # Worker 0 serves samples 0 and 2, worker 1 serves 1 and 3: without the
+    # reseed both workers replay the same draws and each epoch repeats.
+    assert first[0] != first[1]
+    assert first != second

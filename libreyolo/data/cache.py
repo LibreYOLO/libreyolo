@@ -115,7 +115,11 @@ class ImageCacheMixin:
             return img
         from .augment.custom import apply_augmentations
 
-        return apply_augmentations(img, self.custom_augmentations)
+        return apply_augmentations(
+            img,
+            self.custom_augmentations,
+            single_channel=getattr(self, "input_channels", 3) == 1,
+        )
 
     def load_image(self, index: int) -> np.ndarray:
         return self._to_input_channels(self._load_image_cached(index))

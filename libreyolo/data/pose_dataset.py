@@ -307,7 +307,11 @@ class YOLOPoseDataset(Dataset):
         if self.custom_augmentations:
             from .augment.custom import apply_augmentations
 
-            img = apply_augmentations(img, self.custom_augmentations)
+            img = apply_augmentations(
+                img,
+                self.custom_augmentations,
+                single_channel=getattr(self, "input_channels", 3) == 1,
+            )
         h, w = img.shape[:2]
         bboxes_norm, cls, kpts_norm = self.labels[index]
 

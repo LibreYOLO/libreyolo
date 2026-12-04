@@ -8,9 +8,9 @@ own. Validation images are never touched.
 
 Contract for an entry:
 
-- It receives an RGB ``uint8`` numpy array of shape ``(H, W, 3)`` (the single
-  channel as is for a ``channels: 1`` run) and returns an array of the same
-  shape. A ``float`` result is clipped to 0..255 and cast
+- It receives an RGB ``uint8`` numpy array of shape ``(H, W, 3)``, or the
+  single ``(H, W)`` luma plane for a ``channels: 1`` run, and returns an array
+  of the same shape. A ``float`` result is clipped to 0..255 and cast
   back to ``uint8``.
 - It must not move pixels. Boxes, masks, keypoints and angles are not passed
   to it and are not updated, so a crop, flip, rotation or resize would leave
@@ -20,10 +20,15 @@ Contract for an entry:
 - Albumentations transforms work as entries: they are called as
   ``t(image=img)["image"]``. Transforms that move pixels (anything that is not
   an ``ImageOnlyTransform``) are refused up front.
-- With ``workers > 0`` the entries are sent to the loader processes, so on
-  platforms that spawn workers (macOS, Windows) they must be picklable: use a
-  module-level function or a class instance, not a lambda or a nested
-  function.
+- The entries are copied into each loader worker, and into each process of a
+  multi-GPU run, so they must be picklable whenever those processes are
+  spawned: ``workers > 0`` on macOS and Windows, and every multi-GPU
+  ``device=[...]`` run. Use a module-level function or a class instance, not a
+  lambda or a nested function.
+- Randomness: each worker reseeds Albumentations entries from its PyTorch
+  worker seed. In your own functions draw from Python's ``random`` module
+  (PyTorch seeds it per worker); NumPy's global generator is not reseeded per
+  worker.
 
 ``Blur`` and ``MedianBlur`` below are ready-made entries with the same
 parameters as the blur pair ``A.Blur`` / ``A.MedianBlur`` commonly used for
@@ -32,6 +37,7 @@ YOLO training, implemented with OpenCV only.
 
 from __future__ import annotations
 
+import os
 import random
 from collections.abc import Callable, Sequence
 from typing import Any
@@ -107,8 +113,15 @@ class MedianBlur(_RandomKernelBlur):
         return cv2.medianBlur(np.ascontiguousarray(image), k)
 
 
+_ALBUMENTATIONS_MODULES = frozenset({"albumentations", "albumentationsx"})
+
+
 def _is_albumentations(obj: Any) -> bool:
-    return type(obj).__module__.split(".")[0] in {"albumentations", "albumentationsx"}
+    """Whether ``obj`` is an Albumentations transform, subclasses included."""
+    return any(
+        cls.__module__.split(".")[0] in _ALBUMENTATIONS_MODULES
+        for cls in type(obj).__mro__
+    )
 
 
 def _albumentations_spatial(obj: Any) -> str | None:
@@ -158,6 +171,38 @@ def validate_augmentations(
     return entries
 
 
+# Seed key of the loader worker whose entries were last reseeded.
+_seeded_worker: tuple | None = None
+
+
+def _reseed_in_worker(augmentations: Sequence[Callable]) -> None:
+    """Give each loader worker its own Albumentations random state.
+
+    Albumentations transforms carry a private random generator, and every
+    loader worker receives a copy of it, so without this the workers would
+    replay the same "random" augmentations. PyTorch gives each worker a
+    distinct seed (new every epoch unless workers are persistent); it is used
+    to reseed the entries once per worker. The main process (``workers=0``)
+    is left alone, so a seed the user set on a transform is kept there.
+    """
+    global _seeded_worker
+    try:
+        from torch.utils.data import get_worker_info
+    except ImportError:  # pragma: no cover - torch is a core dependency
+        return
+    info = get_worker_info()
+    if info is None:
+        return
+    key = (os.getpid(), info.seed)
+    if key == _seeded_worker:
+        return
+    _seeded_worker = key
+    for index, entry in enumerate(augmentations):
+        set_seed = getattr(entry, "set_random_seed", None)
+        if callable(set_seed) and _is_albumentations(entry):
+            set_seed((info.seed + index) % 2**32)
+
+
 def _call(entry: Callable, image: np.ndarray) -> np.ndarray:
     if _is_albumentations(entry):
         result = entry(image=image)
@@ -169,11 +214,17 @@ def _call(entry: Callable, image: np.ndarray) -> np.ndarray:
 
 
 def apply_augmentations(
-    image: np.ndarray, augmentations: Sequence[Callable]
+    image: np.ndarray,
+    augmentations: Sequence[Callable],
+    *,
+    single_channel: bool = False,
 ) -> np.ndarray:
     """Run ``augmentations`` on a BGR ``uint8`` image and return it in BGR.
 
-    The entries see RGB, the order most image libraries expect.
+    The entries see RGB, the order most image libraries expect. With
+    ``single_channel`` (a ``channels: 1`` run, whose loader repeats the luma in
+    three identical channels) they see the single ``(H, W)`` luma plane, and
+    the result is repeated back into the loader's layout.
     """
     if not augmentations:
         return image
@@ -182,8 +233,13 @@ def apply_augmentations(
             f"augmentations only supports 8-bit images; this dataset loads "
             f"{image.dtype} images"
         )
-    # Only 3-channel colour images are reordered; a grayscale run
-    # (``channels: 1``) hands the entries its single channel as is.
+    _reseed_in_worker(augmentations)
+    restack = single_channel and image.ndim == 3 and image.shape[2] > 1
+    if restack:
+        channels = image.shape[2]
+        image = np.ascontiguousarray(image[..., 0])
+    # Only 3-channel colour images are reordered; other layouts are handed
+    # to the entries as they are.
     colour = image.ndim == 3 and image.shape[2] == 3
     rgb = np.ascontiguousarray(image[..., ::-1]) if colour else image
     shape = rgb.shape
@@ -204,4 +260,6 @@ def apply_augmentations(
         if out.dtype != np.uint8:
             out = np.clip(out, 0, 255).astype(np.uint8)
         rgb = np.ascontiguousarray(out)
+    if restack:
+        return np.ascontiguousarray(np.repeat(rgb[..., None], channels, axis=2))
     return np.ascontiguousarray(rgb[..., ::-1]) if colour else rgb

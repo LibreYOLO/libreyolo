@@ -202,6 +202,11 @@ class VLATrainer:
         loggers: Any = None,
         **kwargs,
     ):
+        if kwargs.get("augmentations"):
+            raise ValueError(
+                "augmentations is not supported for "
+                f"{type(wrapper).__name__} training yet."
+            )
         known = set(VLATrainConfig.__dataclass_fields__) - {"data", "extra"}
         config_kwargs = {k: v for k, v in kwargs.items() if k in known}
         extra = {k: v for k, v in kwargs.items() if k not in known}

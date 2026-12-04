@@ -87,6 +87,11 @@ def load_train_cfg(path) -> dict:
             f"Training cfg {yaml_path} must be a yaml mapping, "
             f"got {type(raw).__name__}."
         )
+    recorded = raw.get("augmentations")
+    if isinstance(recorded, list) and all(isinstance(v, str) for v in recorded):
+        # A saved train_config.yaml records custom augmentations as text only;
+        # they cannot be rebuilt from it, so pass augmentations= again.
+        raw.pop("augmentations")
     return raw
 
 
