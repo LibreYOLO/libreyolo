@@ -287,7 +287,7 @@ def test_config_values_changed_after_creation_are_still_saved_plain(tmp_path):
     assert saved["freeze"] == [0, 1]
     assert saved["lr0"] == 0.5 and type(saved["lr0"]) is float
     assert saved["mosaic_scale"] == [0.1, 2.0]
-    assert saved["project"] == "runs/x"
+    assert saved["project"] == str(Path("runs/x"))
     path = tmp_path / "config.pt"
     torch.save({"config": saved}, path)
     assert load_untrusted_torch_file(path)["config"] == saved
@@ -301,7 +301,7 @@ def test_train_config_saves_paths_as_text():
     from libreyolo.training.config import TrainConfig
 
     config = TrainConfig.from_kwargs(project=Path("runs/x"))
-    assert config.to_dict()["project"] == "runs/x"
+    assert config.to_dict()["project"] == str(Path("runs/x"))
 
 
 # Every family class that opens a user file
