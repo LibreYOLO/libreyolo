@@ -94,13 +94,14 @@ def load_train_cfg(path) -> dict:
 
 
 def _plain(value, *, saving: bool = False):
-    """``value`` with NumPy numbers and arrays as Python numbers and lists.
+    """``value`` with every number a plain Python number, inside lists and tuples too.
 
-    Lists and tuples are walked and come back as a plain list or tuple. With
-    ``saving`` the result is what YAML and checkpoints store, which the safe
-    checkpoint loader can read back: dicts are walked, paths become text, enum
-    members their value, and subclasses of ``str``, ``float`` and ``int`` the
-    plain type.
+    NumPy numbers and arrays, and subclasses of ``float`` and ``int``, become
+    plain numbers and lists; list and tuple subclasses become a plain list or
+    tuple. That is what reaches the optimizer, whose state is saved in the
+    checkpoint. With ``saving`` the result is what YAML and checkpoints store,
+    which the safe checkpoint loader can read back: dicts are walked, paths
+    become text, enum members their value, and ``str`` subclasses plain text.
     """
     if isinstance(value, np.ndarray):
         # Walk the list too: an object array keeps NumPy numbers inside it.
@@ -112,6 +113,9 @@ def _plain(value, *, saving: bool = False):
     if isinstance(value, (list, tuple)):
         kind = tuple if isinstance(value, tuple) else list
         return kind(_plain(item, saving=saving) for item in value)
+    for number in (float, int):
+        if isinstance(value, number) and type(value) not in (number, bool):
+            return number(value)
     if not saving:
         return value
     if isinstance(value, dict):
@@ -122,9 +126,8 @@ def _plain(value, *, saving: bool = False):
         return str(value)
     if isinstance(value, Enum):
         return _plain(value.value, saving=True)
-    for base in (str, float, int):
-        if isinstance(value, base) and type(value) not in (base, bool):
-            return base(value)
+    if isinstance(value, str) and type(value) is not str:
+        return str(value)
     return value
 
 
@@ -446,10 +449,9 @@ class TrainConfig:
                 + _typo_hint(unknown, valid),
                 stacklevel=2,
             )
-        # NumPy numbers and arrays (``lr0=np.float64(0.001)`` from a sweep)
-        # become plain ones here: the checkpoint stores this config and the
-        # optimizer built from it, and the safe loader does not unpickle NumPy
-        # objects.
+        # Numbers become plain ones here (``lr0=np.float64(0.001)`` from a
+        # sweep): the checkpoint stores this config and the optimizer built
+        # from it, and the safe loader does not unpickle NumPy objects.
         filtered = {k: _plain(v) for k, v in kwargs.items() if k in valid}
         config = cls(**filtered)
         if not val:

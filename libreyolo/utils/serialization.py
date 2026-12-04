@@ -66,6 +66,10 @@ _PATH_TYPE_NAMES = (
 )
 
 
+# How PyTorch names those types when it refuses a file that holds one.
+_INERT_TYPE_MODULES = ("argparse.Namespace", "pathlib.")
+
+
 def _torch_version() -> tuple[int, int]:
     try:
         major, minor = str(torch.__version__).split("+")[0].split(".")[:2]
@@ -156,6 +160,9 @@ def _scoped_safe_types(entries: list[Any]):
     is still there afterwards. One limit is PyTorch's own: a type that another
     thread registers while a load is using it is removed with it.
     """
+    if not entries:
+        yield
+        return
     serialization = torch.serialization
     with _LOAD_LOCK:
         registered = serialization.get_safe_globals()
@@ -188,9 +195,18 @@ def _torch_load(
             "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
     _warn_if_torch_is_vulnerable()
-    allowed = checkpoint_safe_globals() + list(safe_globals or ())
+    extras = list(safe_globals or ())
     try:
-        with _scoped_safe_types(allowed):
+        try:
+            with _scoped_safe_types(extras):
+                return torch.load(path, map_location=map_location, weights_only=True)
+        except pickle.UnpicklingError as exc:
+            # Only a file that holds one of the inert checkpoint types gets
+            # them registered, so an ordinary load never touches PyTorch's
+            # process-wide list of allowed types.
+            if not any(name in str(exc) for name in _INERT_TYPE_MODULES):
+                raise
+        with _scoped_safe_types(checkpoint_safe_globals() + extras):
             return torch.load(path, map_location=map_location, weights_only=True)
     except pickle.UnpicklingError as exc:
         if "global" not in str(exc).lower():
@@ -203,9 +219,11 @@ def _torch_load(
         raise CheckpointLoadError(
             f"Refused to load {context} from {path}: it contains Python objects "
             "that LibreYOLO does not unpickle, because unpickling arbitrary "
-            "objects can run code from the file. Checkpoints written by "
-            "LibreYOLO and the official weights do not need this. If you "
-            "trust this file and know which types it needs, register them with "
+            "objects can run code from the file. The official weights and "
+            "checkpoints written by this version of LibreYOLO do not need "
+            "this; a training checkpoint from an older version can, when its "
+            "settings held NumPy values or other objects. If you trust this "
+            "file and know which types it needs, register them with "
             "torch.serialization.add_safe_globals([...]) before loading.\n"
             f"PyTorch said: {exc}"
         ) from exc

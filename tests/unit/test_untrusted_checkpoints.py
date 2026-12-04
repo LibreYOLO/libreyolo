@@ -98,9 +98,22 @@ def test_types_are_scoped_by_hand_without_a_scoped_context(monkeypatch):
     monkeypatch.setattr(serialization, "_warned_vulnerable_torch", True)
     assert load_untrusted_torch_file("model.pt", safe_globals=(set,)) == {"ok": True}
     assert seen["weights_only"] is True
-    assert {set, dict, argparse.Namespace} <= set(seen["registered"])
+    assert seen["registered"] == [dict, set]
     # Only what was there before is left.
     assert registry == [dict]
+
+
+def test_ordinary_load_never_touches_pytorchs_safe_types(tmp_path, monkeypatch):
+    path = tmp_path / "tensors.pt"
+    torch.save({"model": {"w": torch.zeros(2)}, "epoch": 3}, path)
+
+    def fail(*args, **kwargs):
+        raise AssertionError("an ordinary load registered a safe type")
+
+    monkeypatch.setattr(torch.serialization, "add_safe_globals", fail)
+    if hasattr(torch.serialization, "safe_globals"):
+        monkeypatch.setattr(torch.serialization, "safe_globals", fail)
+    assert load_untrusted_torch_file(path)["epoch"] == 3
 
 
 def test_loader_leaves_pytorchs_safe_types_as_it_found_them(tmp_path):
@@ -235,13 +248,29 @@ def test_string_subclasses_and_enums_are_saved_as_plain_values(tmp_path):
     class Optimizer(str, enum.Enum):
         SGD = "sgd"
 
+    class Momentum(float, enum.Enum):
+        HIGH = 0.9
+
+    class Rate(float):
+        pass
+
     # ``torch.__version__`` is a ``str`` subclass (``TorchVersion``).
-    config = TrainConfig.from_kwargs(name=torch.__version__, optimizer=Optimizer.SGD)
+    config = TrainConfig.from_kwargs(
+        name=torch.__version__,
+        optimizer=Optimizer.SGD,
+        momentum=Momentum.HIGH,
+        lr0=Rate(0.01),
+    )
+    # Numbers are plain from the start, so the optimizer state is too.
+    assert type(config.momentum) is float and type(config.lr0) is float
+    optimizer = torch.optim.SGD(
+        [torch.nn.Parameter(torch.zeros(1))], lr=config.lr0, momentum=config.momentum
+    )
     saved = config.to_dict()
     assert type(saved["name"]) is str and saved["name"] == str(torch.__version__)
     assert type(saved["optimizer"]) is str and saved["optimizer"] == "sgd"
     path = tmp_path / "config.pt"
-    torch.save({"config": saved}, path)
+    torch.save({"config": saved, "optimizer": optimizer.state_dict()}, path)
     assert load_untrusted_torch_file(path)["config"]["name"] == saved["name"]
 
 

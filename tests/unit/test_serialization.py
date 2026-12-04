@@ -64,11 +64,9 @@ def test_untrusted_load_uses_explicit_safe_globals(monkeypatch):
     )
 
     assert result == {"ok": True}
-    import argparse
-
-    # The caller's types come on top of the defaults every load allows.
-    assert dict in calls["safe_globals"]
-    assert argparse.Namespace in calls["safe_globals"]
+    # Only the caller's types are registered: the file loaded without needing
+    # the inert checkpoint types.
+    assert calls["safe_globals"] == [dict]
     assert calls["entered"] is True
     assert calls["exited"] is True
     assert calls["kwargs"]["weights_only"] is True

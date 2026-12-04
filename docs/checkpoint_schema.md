@@ -413,9 +413,10 @@ backbone downloads) call `torch.load(..., weights_only=True)` directly.
 A file can only hold tensors, plain containers and numbers, plus two inert
 types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
 `pathlib` paths (training checkpoints written before paths were saved as
-text). `load_untrusted_torch_file` allows those two only while it loads a
-file; it leaves PyTorch's own safe-globals list as it found it. Anything else
-is refused, so opening a file does not unpickle arbitrary objects from it.
+text). `load_untrusted_torch_file` allows those two only for a file that
+holds one, and only while it loads it; PyTorch's own safe-globals list is left
+as it was, and an ordinary load never touches it. Anything else is refused, so
+opening a file does not unpickle arbitrary objects from it.
 Checkpoints write their config as plain data: paths as text, NumPy numbers and
 arrays as Python numbers and lists, enum members as their value.
 
@@ -430,6 +431,14 @@ Limits:
   (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83).
   `load_untrusted_torch_file` warns once per process on those versions. Use
   PyTorch 2.15 or newer for files you do not trust.
+- A training checkpoint written by an earlier version is refused when its
+  settings held NumPy values or other objects (for example
+  `lr0=np.float64(0.001)`). If you trust the file, register the types it needs
+  with `torch.serialization.add_safe_globals([...])` before loading it; new
+  checkpoints do not need this.
+- PyTorch's list of allowed types is one per process. While a file that needs
+  the two inert types is loading, other `torch.load(weights_only=True)` calls
+  in the same process accept them too.
 - A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
   runs, and it has no safe mode. Only open TorchScript files you trust.
 - Some families run code from what they load by design: VLMs that need
