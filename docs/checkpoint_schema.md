@@ -413,11 +413,11 @@ backbone downloads) call `torch.load(..., weights_only=True)` directly.
 A file can only hold tensors, plain containers and numbers, plus two inert
 types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
 `pathlib` paths (training checkpoints written before paths were saved as
-text). `load_untrusted_torch_file` registers those two with PyTorch for the
-process (`torch.serialization.add_safe_globals`). Anything else is refused, so
-opening a file does not unpickle arbitrary objects from it. Checkpoints write
-their config as plain data: paths as text, NumPy numbers and arrays as Python
-numbers and lists.
+text). `load_untrusted_torch_file` allows those two only while it loads a
+file; it leaves PyTorch's own safe-globals list as it found it. Anything else
+is refused, so opening a file does not unpickle arbitrary objects from it.
+Checkpoints write their config as plain data: paths as text, NumPy numbers and
+arrays as Python numbers and lists, enum members as their value.
 
 The loader raises `CheckpointLoadError` (a `pickle.UnpicklingError`). Callers
 above it, such as the `LibreYOLO()` factory, may wrap it in a `RuntimeError`

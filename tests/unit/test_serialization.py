@@ -44,11 +44,7 @@ def test_untrusted_load_uses_explicit_safe_globals(monkeypatch):
     class SerializationNamespace:
         @staticmethod
         def get_safe_globals():
-            return calls.get("registered", [])
-
-        @staticmethod
-        def add_safe_globals(entries):
-            calls["registered"] = list(entries)
+            return []
 
         @staticmethod
         def safe_globals(safe_globals):
@@ -70,10 +66,9 @@ def test_untrusted_load_uses_explicit_safe_globals(monkeypatch):
     assert result == {"ok": True}
     import argparse
 
-    # The caller's types are scoped to the load; the defaults every load
-    # allows are registered for the process.
-    assert calls["safe_globals"] == [dict]
-    assert argparse.Namespace in calls["registered"]
+    # The caller's types come on top of the defaults every load allows.
+    assert dict in calls["safe_globals"]
+    assert argparse.Namespace in calls["safe_globals"]
     assert calls["entered"] is True
     assert calls["exited"] is True
     assert calls["kwargs"]["weights_only"] is True

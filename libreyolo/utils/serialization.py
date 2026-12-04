@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import contextlib
 import inspect
+import os
 import pickle
+import threading
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -127,34 +129,50 @@ def _warn_if_torch_is_vulnerable() -> None:
     )
 
 
-def _register_safe_types(entries: list[Any]) -> None:
-    """Register, for the process, the entries PyTorch does not allow yet."""
-    registered = torch.serialization.get_safe_globals()
-    missing = [entry for entry in entries if entry not in registered]
-    if missing:
-        torch.serialization.add_safe_globals(missing)
+# One LibreYOLO load at a time: the allowed types are registered for the
+# duration of a load, and a load that finishes first must not unregister them
+# under another. Reentrant, so a load started inside another does not block.
+_LOAD_LOCK = threading.RLock()
+
+
+def _reset_load_lock() -> None:
+    """Give a forked child its own lock.
+
+    The parent's lock may be held by a thread that does not exist in the child.
+    """
+    global _LOAD_LOCK
+    _LOAD_LOCK = threading.RLock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_load_lock)
 
 
 @contextlib.contextmanager
 def _scoped_safe_types(entries: list[Any]):
-    """Allow a caller's extra types for one load only."""
+    """Allow ``entries`` for one load, then leave PyTorch's registry as it was.
+
+    Only entries not registered yet are added, so a type the caller registered
+    is still there afterwards. One limit is PyTorch's own: a type that another
+    thread registers while a load is using it is removed with it.
+    """
     serialization = torch.serialization
-    registered = serialization.get_safe_globals()
-    entries = [entry for entry in entries if entry not in registered]
-    if not entries:
-        yield
-    elif hasattr(serialization, "safe_globals"):
-        with serialization.safe_globals(entries):
-            yield
-    else:
+    with _LOAD_LOCK:
+        registered = serialization.get_safe_globals()
+        entries = [entry for entry in entries if entry not in registered]
+        if hasattr(serialization, "safe_globals"):
+            with serialization.safe_globals(entries):
+                yield
+            return
         # torch 2.4 has no scoped context: take them out again by hand.
         serialization.add_safe_globals(entries)
         try:
             yield
         finally:
-            kept = [e for e in serialization.get_safe_globals() if e not in entries]
-            serialization.clear_safe_globals()
-            serialization.add_safe_globals(kept)
+            if entries:
+                kept = [e for e in serialization.get_safe_globals() if e not in entries]
+                serialization.clear_safe_globals()
+                serialization.add_safe_globals(kept)
 
 
 def _torch_load(
@@ -170,12 +188,9 @@ def _torch_load(
             "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
     _warn_if_torch_is_vulnerable()
-    # The inert checkpoint types stay registered for the process. Never taking
-    # them out again means a load cannot remove a type that the caller, or
-    # another thread, registered in the meantime.
-    _register_safe_types(checkpoint_safe_globals())
+    allowed = checkpoint_safe_globals() + list(safe_globals or ())
     try:
-        with _scoped_safe_types(list(safe_globals or ())):
+        with _scoped_safe_types(allowed):
             return torch.load(path, map_location=map_location, weights_only=True)
     except pickle.UnpicklingError as exc:
         if "global" not in str(exc).lower():
@@ -213,9 +228,9 @@ def load_untrusted_torch_file(
 ):
     """Load a torch file without running code from it (``weights_only=True``).
 
-    Every checkpoint LibreYOLO reads goes through here, including its own
-    training checkpoints: a file on disk can have been swapped or downloaded,
-    so none is trusted to carry code.
+    The model and training checkpoints LibreYOLO reads go through here,
+    including the ones it wrote itself: a file on disk can have been swapped
+    or downloaded, so none is trusted to carry code.
     """
     return _torch_load(
         path,

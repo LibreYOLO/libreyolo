@@ -4,6 +4,7 @@ import logging
 import math
 import warnings
 from dataclasses import asdict, dataclass, fields
+from enum import Enum
 from numbers import Real
 from pathlib import Path, PurePath
 from typing import List, Optional, Tuple, Union
@@ -95,9 +96,11 @@ def load_train_cfg(path) -> dict:
 def _plain(value, *, saving: bool = False):
     """``value`` with NumPy numbers and arrays as Python numbers and lists.
 
-    Lists and tuples are walked. With ``saving``, paths also become text and
-    dicts are walked: the form written to YAML and checkpoints, which the safe
-    checkpoint loader can read back.
+    Lists and tuples are walked and come back as a plain list or tuple. With
+    ``saving`` the result is what YAML and checkpoints store, which the safe
+    checkpoint loader can read back: dicts are walked, paths become text, enum
+    members their value, and subclasses of ``str``, ``float`` and ``int`` the
+    plain type.
     """
     if isinstance(value, np.ndarray):
         # Walk the list too: an object array keeps NumPy numbers inside it.
@@ -107,15 +110,21 @@ def _plain(value, *, saving: bool = False):
         # ``np.longdouble`` has no Python equivalent and returns itself.
         return float(item) if isinstance(item, np.generic) else item
     if isinstance(value, (list, tuple)):
-        items = [_plain(item, saving=saving) for item in value]
-        # A namedtuple takes its fields as separate arguments.
-        return type(value)(*items) if hasattr(value, "_fields") else type(value)(items)
-    if saving and isinstance(value, dict):
+        kind = tuple if isinstance(value, tuple) else list
+        return kind(_plain(item, saving=saving) for item in value)
+    if not saving:
+        return value
+    if isinstance(value, dict):
         return {
             _plain(k, saving=True): _plain(v, saving=True) for k, v in value.items()
         }
-    if saving and isinstance(value, PurePath):
+    if isinstance(value, PurePath):
         return str(value)
+    if isinstance(value, Enum):
+        return _plain(value.value, saving=True)
+    for base in (str, float, int):
+        if isinstance(value, base) and type(value) not in (base, bool):
+            return base(value)
     return value
 
 

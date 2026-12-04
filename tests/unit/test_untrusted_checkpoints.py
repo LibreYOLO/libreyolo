@@ -77,7 +77,7 @@ def test_loader_accepts_namespace_and_paths(tmp_path):
     assert torch.equal(loaded["model"]["w"], torch.ones(2))
 
 
-def test_callers_extra_types_are_scoped_without_a_scoped_context(monkeypatch):
+def test_types_are_scoped_by_hand_without_a_scoped_context(monkeypatch):
     """torch 2.4 has no ``safe_globals`` context: the loader scopes by hand."""
     registry = [dict]
     seen = {}
@@ -99,23 +99,36 @@ def test_callers_extra_types_are_scoped_without_a_scoped_context(monkeypatch):
     assert load_untrusted_torch_file("model.pt", safe_globals=(set,)) == {"ok": True}
     assert seen["weights_only"] is True
     assert {set, dict, argparse.Namespace} <= set(seen["registered"])
-    # The caller's extra type is gone; what was there before, and the inert
-    # checkpoint types, stay.
-    assert set not in registry
-    assert dict in registry and argparse.Namespace in registry
+    # Only what was there before is left.
+    assert registry == [dict]
 
 
-def test_loader_never_removes_registered_safe_types(tmp_path):
+def test_loader_leaves_pytorchs_safe_types_as_it_found_them(tmp_path):
     path = tmp_path / "ok.pt"
-    torch.save({"args": argparse.Namespace(a=1)}, path)
-    load_untrusted_torch_file(path)
-    before = list(torch.serialization.get_safe_globals())
-    assert argparse.Namespace in before
-    load_untrusted_torch_file(path)
-    # Registered once for the process: a second load adds and removes nothing.
-    assert sorted(map(repr, torch.serialization.get_safe_globals())) == sorted(
-        map(repr, before)
-    )
+    torch.save({"args": argparse.Namespace(a=1), "path": Path("x")}, path)
+    registry = torch.serialization
+    original = list(registry.get_safe_globals())
+    try:
+        load_untrusted_torch_file(path)
+        # Nothing is left behind for the host's own torch.load calls...
+        assert sorted(map(repr, registry.get_safe_globals())) == sorted(
+            map(repr, original)
+        )
+        # ...and a type the host registered itself is still registered.
+        if argparse.Namespace not in original:
+            registry.add_safe_globals([argparse.Namespace])
+        load_untrusted_torch_file(path)
+        assert argparse.Namespace in registry.get_safe_globals()
+    finally:
+        registry.clear_safe_globals()
+        registry.add_safe_globals(original)
+
+
+def test_forked_child_gets_its_own_load_lock(monkeypatch):
+    inherited = serialization._LOAD_LOCK
+    monkeypatch.setattr(serialization, "_LOAD_LOCK", inherited)
+    serialization._reset_load_lock()
+    assert serialization._LOAD_LOCK is not inherited
 
 
 def test_missing_file_is_reported_as_missing(tmp_path):
@@ -206,10 +219,30 @@ def test_numpy_arrays_and_namedtuples_as_hyperparameters(tmp_path):
     torch.save({"config": config.to_dict(), "optimizer": optimizer.state_dict()}, path)
     load_untrusted_torch_file(path)
 
+    # Tuple and list subclasses come back as the plain type, so the optimizer
+    # state never carries a user class.
     Scale = collections.namedtuple("Scale", ["low", "high"])
     config = TrainConfig.from_kwargs(mosaic_scale=Scale(np.float64(0.1), 2.0))
-    assert config.mosaic_scale == Scale(0.1, 2.0)
+    assert config.mosaic_scale == (0.1, 2.0) and type(config.mosaic_scale) is tuple
     assert config.to_dict()["mosaic_scale"] == [0.1, 2.0]
+
+
+def test_string_subclasses_and_enums_are_saved_as_plain_values(tmp_path):
+    import enum
+
+    from libreyolo.training.config import TrainConfig
+
+    class Optimizer(str, enum.Enum):
+        SGD = "sgd"
+
+    # ``torch.__version__`` is a ``str`` subclass (``TorchVersion``).
+    config = TrainConfig.from_kwargs(name=torch.__version__, optimizer=Optimizer.SGD)
+    saved = config.to_dict()
+    assert type(saved["name"]) is str and saved["name"] == str(torch.__version__)
+    assert type(saved["optimizer"]) is str and saved["optimizer"] == "sgd"
+    path = tmp_path / "config.pt"
+    torch.save({"config": saved}, path)
+    assert load_untrusted_torch_file(path)["config"]["name"] == saved["name"]
 
 
 def test_config_values_changed_after_creation_are_still_saved_plain(tmp_path):
