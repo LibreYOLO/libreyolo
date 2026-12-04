@@ -314,7 +314,11 @@ class _SameImages:
         return 4
 
     def __getitem__(self, index):
-        image = np.full((8, 8, 3), 128, dtype=np.uint8)
+        # A gradient, not a flat image: two different brightness/contrast
+        # draws then give different bytes instead of possibly the same level.
+        image = np.broadcast_to(
+            np.arange(64, 192, 2, dtype=np.uint8).reshape(8, 8, 1), (8, 8, 3)
+        ).copy()
         return apply_augmentations(image, self.entries)
 
 
@@ -332,6 +336,7 @@ def test_workers_draw_different_albumentations_randomness():
     first = [item.numpy().tobytes() for item in loader]
     second = [item.numpy().tobytes() for item in loader]
     # Worker 0 serves samples 0 and 2, worker 1 serves 1 and 3: without the
-    # reseed both workers replay the same draws and each epoch repeats.
-    assert first[0] != first[1]
+    # reseed both workers replay the same draws (first[0] == first[1] and
+    # first[2] == first[3]) and each epoch repeats the last.
+    assert (first[0], first[2]) != (first[1], first[3])
     assert first != second
