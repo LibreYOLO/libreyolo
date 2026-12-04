@@ -646,7 +646,10 @@ class LibreGTR(LibreDFINE):
     # Saved settings a resume does not restore. ``device`` follows the call,
     # as in every other family: a saved multi-GPU spec reached the trainer
     # without the DDP launcher, which only sees the device passed to train().
-    _RESUME_UNRESTORED = frozenset({"size", "num_classes", "resume", "device"})
+    # ``augmentations`` is saved as text only (callables are not stored).
+    _RESUME_UNRESTORED = frozenset(
+        {"size", "num_classes", "resume", "device", "augmentations"}
+    )
 
     def _resume_run_settings(self, path, project, name, exist_ok=None) -> dict:
         """Settings that keep a resumed run writing into its own directory.
