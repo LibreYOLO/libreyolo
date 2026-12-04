@@ -51,11 +51,12 @@ def get_libreyolo_version() -> str:
         return "0.0.0.dev0"
 
 
-# Non-tensor types that real LibreYOLO-loadable checkpoints carry, allowed on
-# every load: upstream RF-DETR weights store their training ``args`` as an
-# ``argparse.Namespace``, and training checkpoints written before paths were
-# saved as text hold ``pathlib`` paths in their config. Both rebuild as inert
-# data (no code runs), unlike arbitrary pickled objects.
+# Non-tensor types that real LibreYOLO-loadable checkpoints carry: upstream
+# RF-DETR weights store their training ``args`` as an ``argparse.Namespace``,
+# and training checkpoints written before paths were saved as text hold
+# ``pathlib`` paths in their config. Both rebuild as inert data (no code
+# runs), unlike arbitrary pickled objects. They are allowed only for a file
+# that holds one, on a second pass after PyTorch refuses it (``_torch_load``).
 _PATH_TYPE_NAMES = (
     "PurePath",
     "PurePosixPath",
@@ -171,15 +172,17 @@ def _scoped_safe_types(entries: list[Any]):
             with serialization.safe_globals(entries):
                 yield
             return
-        # torch 2.4 has no scoped context: take them out again by hand.
+        # torch 2.4 has no scoped context, and ``get_safe_globals`` hands out
+        # its own list there: take out exactly what was added, one entry at a
+        # time, so a type another thread registers meanwhile is kept.
         serialization.add_safe_globals(entries)
         try:
             yield
         finally:
-            if entries:
-                kept = [e for e in serialization.get_safe_globals() if e not in entries]
-                serialization.clear_safe_globals()
-                serialization.add_safe_globals(kept)
+            registered = serialization.get_safe_globals()
+            for entry in entries:
+                if entry in registered:
+                    registered.remove(entry)
 
 
 def _torch_load(

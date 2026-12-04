@@ -85,10 +85,10 @@ def test_types_are_scoped_by_hand_without_a_scoped_context(monkeypatch):
     class Serialization:
         get_safe_globals = staticmethod(lambda: registry)
         add_safe_globals = staticmethod(lambda entries: registry.extend(entries))
-        clear_safe_globals = staticmethod(lambda: registry.clear())
 
     def fake_load(path, **kwargs):
         seen.update(kwargs, registered=list(registry))
+        registry.append(frozenset)  # another thread registers a type meanwhile
         return {"ok": True}
 
     monkeypatch.setattr(serialization.torch, "serialization", Serialization)
@@ -99,8 +99,8 @@ def test_types_are_scoped_by_hand_without_a_scoped_context(monkeypatch):
     assert load_untrusted_torch_file("model.pt", safe_globals=(set,)) == {"ok": True}
     assert seen["weights_only"] is True
     assert seen["registered"] == [dict, set]
-    # Only what was there before is left.
-    assert registry == [dict]
+    # The caller's extra type is taken out; everything else is left alone.
+    assert registry == [dict, frozenset]
 
 
 def test_ordinary_load_never_touches_pytorchs_safe_types(tmp_path, monkeypatch):
@@ -279,11 +279,12 @@ def test_config_values_changed_after_creation_are_still_saved_plain(tmp_path):
 
     from libreyolo.training.config import TrainConfig
 
-    config = TrainConfig()
+    config = TrainConfig.from_kwargs(freeze=range(2))
     config.lr0 = np.float32(0.5)
     config.mosaic_scale = np.array([0.1, 2.0])
     config.project = Path("runs/x")
     saved = config.to_dict()
+    assert saved["freeze"] == [0, 1]
     assert saved["lr0"] == 0.5 and type(saved["lr0"]) is float
     assert saved["mosaic_scale"] == [0.1, 2.0]
     assert saved["project"] == "runs/x"

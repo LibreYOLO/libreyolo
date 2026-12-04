@@ -438,7 +438,8 @@ Limits:
   checkpoints do not need this.
 - PyTorch's list of allowed types is one per process. While a file that needs
   the two inert types is loading, other `torch.load(weights_only=True)` calls
-  in the same process accept them too.
+  in the same process accept them too, and a process forked at that moment
+  keeps them allowed.
 - A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
   runs, and it has no safe mode. Only open TorchScript files you trust.
 - Some families run code from what they load by design: VLMs that need

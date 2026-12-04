@@ -100,8 +100,9 @@ def _plain(value, *, saving: bool = False):
     plain numbers and lists; list and tuple subclasses become a plain list or
     tuple. That is what reaches the optimizer, whose state is saved in the
     checkpoint. With ``saving`` the result is what YAML and checkpoints store,
-    which the safe checkpoint loader can read back: dicts are walked, paths
-    become text, enum members their value, and ``str`` subclasses plain text.
+    which the safe checkpoint loader can read back: dicts are walked, ranges
+    and sets become lists, paths become text, enum members their value, and
+    ``str`` subclasses plain text.
     """
     if isinstance(value, np.ndarray):
         # Walk the list too: an object array keeps NumPy numbers inside it.
@@ -122,6 +123,8 @@ def _plain(value, *, saving: bool = False):
         return {
             _plain(k, saving=True): _plain(v, saving=True) for k, v in value.items()
         }
+    if isinstance(value, (range, set, frozenset)):
+        return [_plain(item, saving=True) for item in value]
     if isinstance(value, PurePath):
         return str(value)
     if isinstance(value, Enum):
