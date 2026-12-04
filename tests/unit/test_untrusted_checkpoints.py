@@ -130,17 +130,37 @@ _FAMILY_CLASSES = [
 
 
 # Families whose constructor requires a size.
-_SIZE = {"LibreYOLONAS": "s", "LibreDFINE": "n", "LibreDEIM": "n", "LibreEC": "s"}
+_SIZE = {
+    "LibreYOLONAS": "s",
+    "LibreDFINE": "n",
+    "LibreDEIM": "n",
+    "LibreEC": "s",
+    "LibreRFDETR": "n",
+}
+
+
+def _tiny_backbone(**kwargs):
+    """A stand-in for the DINOv2 backbone build that downloads nothing."""
+    backbone = torch.nn.Conv2d(3, kwargs["hidden_dim"], 14, stride=14)
+    return torch.nn.Sequential(backbone, torch.nn.Identity())
 
 
 @pytest.mark.parametrize(
     "module, name", _FAMILY_CLASSES, ids=[n for _, n in _FAMILY_CLASSES]
 )
-def test_family_class_refuses_poisoned_checkpoint(tmp_path, module, name):
+def test_family_class_refuses_poisoned_checkpoint(tmp_path, monkeypatch, module, name):
     try:
         cls = getattr(importlib.import_module(module), name)
     except ImportError as exc:  # optional extras (e.g. RF-DETR)
         pytest.skip(f"{name} needs optional dependencies: {exc}")
+    if name == "LibreDINOv2":
+        # LibreDINOv2 builds its pretrained backbone before it reads the
+        # checkpoint; stub the build so the test makes no network request.
+        import libreyolo.models.rfdetr.nn as rfdetr_nn
+
+        monkeypatch.setattr(
+            rfdetr_nn, "build_backbone", lambda **kwargs: _tiny_backbone(**kwargs)
+        )
     path, marker = _poisoned(tmp_path)
     kwargs = {"device": "cpu"}
     if name in _SIZE:
