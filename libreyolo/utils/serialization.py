@@ -102,7 +102,8 @@ def _supports_weights_only() -> bool:
 
 # One load at a time: the allowed types are registered for the duration of a
 # load, and a second thread finishing first must not unregister them.
-_LOAD_LOCK = threading.Lock()
+# Reentrant, so a load started from inside another one does not block.
+_LOAD_LOCK = threading.RLock()
 _warned_vulnerable_torch = False
 
 
@@ -159,21 +160,27 @@ def _torch_load(
                     return torch.load(
                         path, map_location=map_location, weights_only=True
                     )
-            # torch 2.4 has no scoped context: register, then put the caller's
-            # own list back.
+            # torch 2.4 has no scoped context: register, then take out again
+            # exactly what was added here.
             serialization.add_safe_globals(missing)
             try:
                 return torch.load(path, map_location=map_location, weights_only=True)
             finally:
-                serialization.clear_safe_globals()
-                serialization.add_safe_globals(registered)
+                if missing:
+                    kept = [
+                        entry
+                        for entry in serialization.get_safe_globals()
+                        if entry not in missing
+                    ]
+                    serialization.clear_safe_globals()
+                    serialization.add_safe_globals(kept)
     except pickle.UnpicklingError as exc:
         if "global" not in str(exc).lower():
             raise CheckpointLoadError(
                 f"Could not read {context} from {path}. The file may not be a "
-                "PyTorch checkpoint (an incomplete download or a Git LFS "
-                "pointer), or it holds data this PyTorch version does not load "
-                f"safely.\nPyTorch said: {exc}"
+                "PyTorch checkpoint (for example a Git LFS pointer or a saved "
+                "error page), or it holds data this PyTorch version does not "
+                f"load safely.\nPyTorch said: {exc}"
             ) from exc
         raise CheckpointLoadError(
             f"Refused to load {context} from {path}: it contains Python objects "

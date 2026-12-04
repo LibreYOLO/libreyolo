@@ -153,13 +153,42 @@ def test_vulnerable_pytorch_is_named_once(tmp_path, monkeypatch, version, warns)
 def test_numpy_hyperparameters_are_saved_as_plain_numbers(tmp_path):
     import numpy as np
 
+    from libreyolo.models.mobilenetv4.config import MobileNetV4Config
     from libreyolo.training.config import TrainConfig
 
-    config = TrainConfig.from_kwargs(lr0=np.float64(0.001), epochs=np.int64(3))
-    assert type(config.lr0) is float and type(config.epochs) is int
+    # MobileNetV4Config has its own __post_init__: the entry point is shared.
+    for cls in (TrainConfig, MobileNetV4Config):
+        config = cls.from_kwargs(
+            lr0=np.float64(0.001),
+            epochs=np.int64(3),
+            mosaic_scale=(np.float64(0.1), np.float64(2.0)),
+        )
+        assert type(config.lr0) is float and type(config.epochs) is int
+        assert all(type(v) is float for v in config.mosaic_scale)
+        optimizer = torch.optim.SGD([torch.nn.Parameter(torch.zeros(1))], lr=config.lr0)
+        path = tmp_path / f"{cls.__name__}.pt"
+        torch.save(
+            {"config": config.to_dict(), "optimizer": optimizer.state_dict()}, path
+        )
+        assert load_untrusted_torch_file(path)["config"]["lr0"] == 0.001
+
+
+def test_config_values_changed_after_creation_are_still_saved_plain(tmp_path):
+    import numpy as np
+
+    from libreyolo.training.config import TrainConfig
+
+    config = TrainConfig()
+    config.lr0 = np.float32(0.5)
+    config.mosaic_scale = np.array([0.1, 2.0])
+    config.project = Path("runs/x")
+    saved = config.to_dict()
+    assert saved["lr0"] == 0.5 and type(saved["lr0"]) is float
+    assert saved["mosaic_scale"] == [0.1, 2.0]
+    assert saved["project"] == "runs/x"
     path = tmp_path / "config.pt"
-    torch.save({"config": config.to_dict()}, path)
-    assert load_untrusted_torch_file(path)["config"]["lr0"] == 0.001
+    torch.save({"config": saved}, path)
+    assert load_untrusted_torch_file(path)["config"] == saved
 
 
 def test_trusted_loader_is_gone():

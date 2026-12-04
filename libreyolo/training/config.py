@@ -92,6 +92,26 @@ def load_train_cfg(path) -> dict:
     return raw
 
 
+def _plain(value, *, saving: bool = False):
+    """``value`` with NumPy numbers as Python numbers, inside lists and tuples too.
+
+    With ``saving``, arrays also become lists, paths become text and dicts are
+    walked: the form written to YAML and checkpoints, which the safe
+    checkpoint loader can read back.
+    """
+    if isinstance(value, np.generic):
+        return value.item()
+    if isinstance(value, (list, tuple)):
+        return type(value)(_plain(item, saving=saving) for item in value)
+    if saving and isinstance(value, dict):
+        return {_plain(k): _plain(v, saving=True) for k, v in value.items()}
+    if saving and isinstance(value, np.ndarray):
+        return value.tolist()
+    if saving and isinstance(value, PurePath):
+        return str(value)
+    return value
+
+
 @dataclass(kw_only=True)
 class TrainConfig:
     """Base training configuration. Subclasses override defaults per model family."""
@@ -360,13 +380,6 @@ class TrainConfig:
     profile_open: bool = True
 
     def __post_init__(self):
-        # NumPy scalars (``lr0=np.float64(0.001)`` from a sweep) become plain
-        # numbers: the checkpoint stores this config and the optimizer built
-        # from it, and the safe loader does not unpickle NumPy objects.
-        for f in fields(self):
-            value = getattr(self, f.name)
-            if isinstance(value, np.generic):
-                setattr(self, f.name, value.item())
         self.amp_dtype = normalize_amp_dtype(self.amp_dtype)
         self.compile = normalize_compile(self.compile)
         self.imgsz = normalize_imgsz(
@@ -417,7 +430,10 @@ class TrainConfig:
                 + _typo_hint(unknown, valid),
                 stacklevel=2,
             )
-        filtered = {k: v for k, v in kwargs.items() if k in valid}
+        # NumPy numbers (``lr0=np.float64(0.001)`` from a sweep) become plain
+        # ones here: the checkpoint stores this config and the optimizer built
+        # from it, and the safe loader does not unpickle NumPy objects.
+        filtered = {k: _plain(v) for k, v in kwargs.items() if k in valid}
         config = cls(**filtered)
         if not val:
             config.eval_interval = 0
@@ -425,13 +441,10 @@ class TrainConfig:
 
     def to_dict(self) -> dict:
         """Convert to dict with tuples converted to lists for YAML/checkpoint."""
-        d = asdict(self)
+        d = _plain(asdict(self), saving=True)
         for k, v in d.items():
             if isinstance(v, tuple):
                 d[k] = list(v)
-            elif isinstance(v, PurePath):
-                # Text, not a pickled path object: checkpoints stay plain data.
-                d[k] = str(v)
         return d
 
     def to_yaml(self, path) -> None:

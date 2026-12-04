@@ -427,10 +427,16 @@ Limits:
   2.15 or newer for files you do not trust.
 - A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
   runs, and it has no safe mode. Only open TorchScript files you trust.
+- Some families run code from what they load by design: VLMs that need
+  `trust_remote_code` run the Python modules of a local model directory, and
+  the external 3D runtimes (DetAny3D, MoOD3D, WildDet3D) hand their config
+  and checkpoint files to the upstream project's own loader. Only point those
+  at sources you trust.
 
-A unit test opens a file that would run code when unpickled through every
-model-family class, and an AST check fails CI on any `torch.load` or
-`load_state_dict_from_url` call without `weights_only=True`.
+A unit test opens a file that would run code when unpickled through the
+`LibreYOLO()` factory and the main model-family classes, and an AST check
+fails CI on any `torch.load` or `load_state_dict_from_url` call in
+`libreyolo/` without `weights_only=True`.
 
 ## Training Checkpoints
 
