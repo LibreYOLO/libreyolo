@@ -937,6 +937,11 @@ class BaseTrainer(ABC):
                 f"{family or type(self).__name__} training yet: its train "
                 "pipeline does not load images through the shared dataset hook."
             )
+        if any(getattr(dataset, "input_profile", None) for dataset in targets):
+            raise ValueError(
+                "augmentations is not supported for event-histogram inputs: "
+                "the entries take RGB images, not histogram count channels."
+            )
         for dataset in targets:
             dataset.custom_augmentations = tuple(entries)
         if is_main_process():

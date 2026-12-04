@@ -70,4 +70,5 @@ Albumentations; install it yourself if you want it.
   shared detection, segmentation, OBB or pose datasets (YOLOX, YOLOv9,
   YOLO-NAS, D-FINE, DEIM, RT-DETR, RF-DETR and others). Other families, such
   as classification and semantic segmentation, raise an error saying the option
-  is not supported for them yet.
+  is not supported for them yet. Event-histogram inputs are refused too: the
+  entries take 8-bit images, not count channels.

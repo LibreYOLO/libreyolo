@@ -228,3 +228,25 @@ def test_config_records_augmentations_as_text():
     assert config.augmentations == [blur]  # the live objects are untouched
     yaml.safe_load(yaml.dump(d))
     assert TrainConfig().to_dict()["augmentations"] is None
+
+
+def test_attach_refuses_event_histogram_inputs(tmp_path):
+    ds = _dataset(tmp_path)
+    ds.input_profile = {"kind": "event_histogram"}
+    with pytest.raises(ValueError, match="event-histogram"):
+        BaseTrainer._attach_custom_augmentations(_fake_trainer(_Wrapper(ds), [Blur()]))
+    assert ds.custom_augmentations == ()
+
+
+def test_non_uint8_images_are_refused():
+    counts = np.full((4, 4, 2), 300.5, dtype=np.float32)
+    with pytest.raises(TypeError, match="8-bit"):
+        apply_augmentations(counts, [Blur(p=0.0)])
+
+
+def test_resume_does_not_restore_saved_augmentation_text():
+    from libreyolo.models.base.model import _RESUME_UNRESTORED_KEYS
+    from libreyolo.models.gtr.model import LibreGTR
+
+    assert "augmentations" in _RESUME_UNRESTORED_KEYS
+    assert "augmentations" in LibreGTR._RESUME_UNRESTORED

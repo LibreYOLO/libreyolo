@@ -177,6 +177,11 @@ def apply_augmentations(
     """
     if not augmentations:
         return image
+    if image.dtype != np.uint8:
+        raise TypeError(
+            f"augmentations only supports 8-bit images; this dataset loads "
+            f"{image.dtype} images"
+        )
     # Only 3-channel colour images are reordered; a grayscale run
     # (``channels: 1``) hands the entries its single channel as is.
     colour = image.ndim == 3 and image.shape[2] == 3
