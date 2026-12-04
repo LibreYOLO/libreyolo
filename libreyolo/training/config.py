@@ -99,8 +99,13 @@ def _plain(value, *, saving: bool = False):
     dicts are walked: the form written to YAML and checkpoints, which the safe
     checkpoint loader can read back.
     """
-    if isinstance(value, (np.generic, np.ndarray)):
-        return value.tolist()
+    if isinstance(value, np.ndarray):
+        # Walk the list too: an object array keeps NumPy numbers inside it.
+        return _plain(value.tolist(), saving=saving)
+    if isinstance(value, np.generic):
+        item = value.item()
+        # ``np.longdouble`` has no Python equivalent and returns itself.
+        return float(item) if isinstance(item, np.generic) else item
     if isinstance(value, (list, tuple)):
         items = [_plain(item, saving=saving) for item in value]
         # A namedtuple takes its fields as separate arguments.

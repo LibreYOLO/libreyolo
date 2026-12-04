@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import pickle
-import threading
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -100,10 +100,6 @@ def _supports_weights_only() -> bool:
     return "weights_only" in signature.parameters
 
 
-# One load at a time: the allowed types are registered for the duration of a
-# load, and a second thread finishing first must not unregister them.
-# Reentrant, so a load started from inside another one does not block.
-_LOAD_LOCK = threading.RLock()
 _warned_vulnerable_torch = False
 
 
@@ -131,6 +127,36 @@ def _warn_if_torch_is_vulnerable() -> None:
     )
 
 
+def _register_safe_types(entries: list[Any]) -> None:
+    """Register, for the process, the entries PyTorch does not allow yet."""
+    registered = torch.serialization.get_safe_globals()
+    missing = [entry for entry in entries if entry not in registered]
+    if missing:
+        torch.serialization.add_safe_globals(missing)
+
+
+@contextlib.contextmanager
+def _scoped_safe_types(entries: list[Any]):
+    """Allow a caller's extra types for one load only."""
+    serialization = torch.serialization
+    registered = serialization.get_safe_globals()
+    entries = [entry for entry in entries if entry not in registered]
+    if not entries:
+        yield
+    elif hasattr(serialization, "safe_globals"):
+        with serialization.safe_globals(entries):
+            yield
+    else:
+        # torch 2.4 has no scoped context: take them out again by hand.
+        serialization.add_safe_globals(entries)
+        try:
+            yield
+        finally:
+            kept = [e for e in serialization.get_safe_globals() if e not in entries]
+            serialization.clear_safe_globals()
+            serialization.add_safe_globals(kept)
+
+
 def _torch_load(
     path: str | Path,
     *,
@@ -144,36 +170,13 @@ def _torch_load(
             "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
     _warn_if_torch_is_vulnerable()
-    serialization = torch.serialization
+    # The inert checkpoint types stay registered for the process. Never taking
+    # them out again means a load cannot remove a type that the caller, or
+    # another thread, registered in the meantime.
+    _register_safe_types(checkpoint_safe_globals())
     try:
-        with _LOAD_LOCK:
-            # Register only what the caller has not already allowed, so leaving
-            # this load never removes a type they registered themselves.
-            registered = list(serialization.get_safe_globals())
-            missing = [
-                entry
-                for entry in checkpoint_safe_globals() + list(safe_globals or ())
-                if entry not in registered
-            ]
-            if hasattr(serialization, "safe_globals"):
-                with serialization.safe_globals(missing):
-                    return torch.load(
-                        path, map_location=map_location, weights_only=True
-                    )
-            # torch 2.4 has no scoped context: register, then take out again
-            # exactly what was added here.
-            serialization.add_safe_globals(missing)
-            try:
-                return torch.load(path, map_location=map_location, weights_only=True)
-            finally:
-                if missing:
-                    kept = [
-                        entry
-                        for entry in serialization.get_safe_globals()
-                        if entry not in missing
-                    ]
-                    serialization.clear_safe_globals()
-                    serialization.add_safe_globals(kept)
+        with _scoped_safe_types(list(safe_globals or ())):
+            return torch.load(path, map_location=map_location, weights_only=True)
     except pickle.UnpicklingError as exc:
         if "global" not in str(exc).lower():
             raise CheckpointLoadError(

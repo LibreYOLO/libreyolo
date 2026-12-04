@@ -77,8 +77,8 @@ def test_loader_accepts_namespace_and_paths(tmp_path):
     assert torch.equal(loaded["model"]["w"], torch.ones(2))
 
 
-def test_loader_restores_the_callers_safe_types_without_scoped_context(monkeypatch):
-    """torch 2.4: no ``safe_globals`` context, so the loader restores by hand."""
+def test_callers_extra_types_are_scoped_without_a_scoped_context(monkeypatch):
+    """torch 2.4 has no ``safe_globals`` context: the loader scopes by hand."""
     registry = [dict]
     seen = {}
 
@@ -96,21 +96,26 @@ def test_loader_restores_the_callers_safe_types_without_scoped_context(monkeypat
     monkeypatch.setattr(serialization, "_torch_version", lambda: (2, 4))
     monkeypatch.setattr(serialization, "_supports_weights_only", lambda: True)
     monkeypatch.setattr(serialization, "_warned_vulnerable_torch", True)
-    assert load_untrusted_torch_file("model.pt") == {"ok": True}
+    assert load_untrusted_torch_file("model.pt", safe_globals=(set,)) == {"ok": True}
     assert seen["weights_only"] is True
-    assert argparse.Namespace in seen["registered"]
-    assert registry == [dict]
+    assert {set, dict, argparse.Namespace} <= set(seen["registered"])
+    # The caller's extra type is gone; what was there before, and the inert
+    # checkpoint types, stay.
+    assert set not in registry
+    assert dict in registry and argparse.Namespace in registry
 
 
-def test_loader_leaves_the_callers_safe_types_registered(tmp_path):
+def test_loader_never_removes_registered_safe_types(tmp_path):
     path = tmp_path / "ok.pt"
     torch.save({"args": argparse.Namespace(a=1)}, path)
-    with torch.serialization.safe_globals([argparse.Namespace]):
-        before = set(torch.serialization.get_safe_globals())
-        load_untrusted_torch_file(path)
-        assert set(torch.serialization.get_safe_globals()) == before
-        assert argparse.Namespace in before
-    assert argparse.Namespace not in torch.serialization.get_safe_globals()
+    load_untrusted_torch_file(path)
+    before = list(torch.serialization.get_safe_globals())
+    assert argparse.Namespace in before
+    load_untrusted_torch_file(path)
+    # Registered once for the process: a second load adds and removes nothing.
+    assert sorted(map(repr, torch.serialization.get_safe_globals())) == sorted(
+        map(repr, before)
+    )
 
 
 def test_missing_file_is_reported_as_missing(tmp_path):
@@ -137,17 +142,25 @@ def test_non_checkpoint_file_gets_no_allowlist_advice(tmp_path):
         ((2, 15), False),
     ],
 )
-def test_vulnerable_pytorch_is_named_once(tmp_path, monkeypatch, version, warns):
-    path = tmp_path / "ok.pt"
-    torch.save({"w": torch.zeros(1)}, path)
+def test_vulnerable_pytorch_is_named_once(monkeypatch, version, warns):
     monkeypatch.setattr(serialization, "_warned_vulnerable_torch", False)
     monkeypatch.setattr(serialization, "_torch_version", lambda: version)
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        load_untrusted_torch_file(path)
-        load_untrusted_torch_file(path)
-    messages = [str(w.message) for w in caught if "security bugs" in str(w.message)]
-    assert len(messages) == (1 if warns else 0)
+        serialization._warn_if_torch_is_vulnerable()
+        serialization._warn_if_torch_is_vulnerable()
+    assert len(caught) == (1 if warns else 0)
+
+
+def test_every_load_checks_the_pytorch_version(tmp_path, monkeypatch):
+    path = tmp_path / "ok.pt"
+    torch.save({"w": torch.zeros(1)}, path)
+    checks = []
+    monkeypatch.setattr(
+        serialization, "_warn_if_torch_is_vulnerable", lambda: checks.append(1)
+    )
+    load_untrusted_torch_file(path)
+    assert checks == [1]
 
 
 def test_numpy_hyperparameters_are_saved_as_plain_numbers(tmp_path):
@@ -181,8 +194,11 @@ def test_numpy_arrays_and_namedtuples_as_hyperparameters(tmp_path):
     from libreyolo.models.rtdetr.config import RTDETRConfig
     from libreyolo.training.config import TrainConfig
 
-    config = RTDETRConfig.from_kwargs(lr0=np.array(1e-3), betas=np.array([0.9, 0.999]))
+    # An object array keeps NumPy numbers inside ``tolist()``.
+    betas = np.array([np.float64(0.9), np.float64(0.999)], dtype=object)
+    config = RTDETRConfig.from_kwargs(lr0=np.array(1e-3), betas=betas)
     assert type(config.lr0) is float and config.betas == [0.9, 0.999]
+    assert all(type(beta) is float for beta in config.betas)
     optimizer = torch.optim.AdamW(
         [torch.nn.Parameter(torch.zeros(1))], lr=config.lr0, betas=config.betas
     )
@@ -268,16 +284,15 @@ def _tiny_backbone(**kwargs):
 def test_family_class_refuses_poisoned_checkpoint(tmp_path, monkeypatch, module, name):
     try:
         cls = getattr(importlib.import_module(module), name)
+        if name == "LibreDINOv2":
+            # LibreDINOv2 builds its pretrained backbone before it reads the
+            # checkpoint; stub the build so the test makes no network request.
+            rfdetr_nn = importlib.import_module("libreyolo.models.rfdetr.nn")
+            monkeypatch.setattr(
+                rfdetr_nn, "build_backbone", lambda **kwargs: _tiny_backbone(**kwargs)
+            )
     except ImportError as exc:  # optional extras (e.g. RF-DETR)
         pytest.skip(f"{name} needs optional dependencies: {exc}")
-    if name == "LibreDINOv2":
-        # LibreDINOv2 builds its pretrained backbone before it reads the
-        # checkpoint; stub the build so the test makes no network request.
-        import libreyolo.models.rfdetr.nn as rfdetr_nn
-
-        monkeypatch.setattr(
-            rfdetr_nn, "build_backbone", lambda **kwargs: _tiny_backbone(**kwargs)
-        )
     path, marker = _poisoned(tmp_path)
     kwargs = {"device": "cpu"}
     if name in _SIZE:

@@ -403,16 +403,21 @@ weight scale is tensorwise rather than per-output-channel. Loaders that see
 ## Loading Safety
 
 LibreYOLO opens every `.pt` file with PyTorch's safe loader
-(`torch.load(..., weights_only=True)`), through
-`libreyolo.utils.serialization.load_untrusted_torch_file`. That covers the
-`LibreYOLO()` factory, every model-family class, `train(resume=...)` and its
-`best.pt`/`last.pt` reads, the Hugging Face loader and the backbone loaders.
+(`torch.load(..., weights_only=True)`). The `LibreYOLO()` factory, the
+model-family classes, `train(resume=...)` and its `best.pt`/`last.pt` reads,
+the Hugging Face loader and the backbone loaders go through
+`libreyolo.utils.serialization.load_untrusted_torch_file`. A few readers of
+auxiliary weights (ReID, weight averaging, generation models, pretrained
+backbone downloads) call `torch.load(..., weights_only=True)` directly.
+
 A file can only hold tensors, plain containers and numbers, plus two inert
 types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
 `pathlib` paths (training checkpoints written before paths were saved as
-text). Anything else is refused, so opening a file does not unpickle arbitrary
-objects from it. Checkpoints write their config as plain data: paths as text
-and NumPy numbers as Python numbers.
+text). `load_untrusted_torch_file` registers those two with PyTorch for the
+process (`torch.serialization.add_safe_globals`). Anything else is refused, so
+opening a file does not unpickle arbitrary objects from it. Checkpoints write
+their config as plain data: paths as text, NumPy numbers and arrays as Python
+numbers and lists.
 
 The loader raises `CheckpointLoadError` (a `pickle.UnpicklingError`). Callers
 above it, such as the `LibreYOLO()` factory, may wrap it in a `RuntimeError`
@@ -422,9 +427,9 @@ Limits:
 
 - The protection is PyTorch's. PyTorch before 2.10, and 2.14, have known bugs
   that let a crafted file run code or read local files even in this mode
-  (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83). LibreYOLO warns once
-  per process when it loads a checkpoint on one of those versions. Use PyTorch
-  2.15 or newer for files you do not trust.
+  (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83).
+  `load_untrusted_torch_file` warns once per process on those versions. Use
+  PyTorch 2.15 or newer for files you do not trust.
 - A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
   runs, and it has no safe mode. Only open TorchScript files you trust.
 - Some families run code from what they load by design: VLMs that need
