@@ -35,7 +35,7 @@ from ...training.callbacks import TrainCallbacks
 from ...training.config import SegformerConfig
 from ...training.ddp_spawn import ddp_aware
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ..base.model import BaseModel
 from .nn import SIZE_CONFIGS, LibreSegformerNet
 
@@ -346,7 +346,7 @@ class LibreSegformer(BaseModel):
                 from ...utils.download import download_weights
 
                 download_weights(model_path, self.size)
-            loaded = load_trusted_torch_file(
+            loaded = load_untrusted_torch_file(
                 model_path, map_location="cpu", context="SegFormer semantic weights"
             )
         else:
@@ -403,7 +403,7 @@ class LibreSegformer(BaseModel):
         Most users want ``model_path=`` instead: that loads a full pretrained
         checkpoint and ``nb_classes=`` re-heads it for a new dataset.
         """
-        payload = load_trusted_torch_file(path, map_location="cpu", context="SegFormer pretrained encoder")
+        payload = load_untrusted_torch_file(path, map_location="cpu", context="SegFormer pretrained encoder")
         if not isinstance(payload, dict) or "encoder" not in payload:
             raise ValueError(f"{path} is not a valid pretrained-encoder checkpoint (missing 'encoder' key).")
         ckpt_size = payload.get("size")

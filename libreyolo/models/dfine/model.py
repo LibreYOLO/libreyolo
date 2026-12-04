@@ -16,6 +16,7 @@ from ...training.config import DFINEConfig
 from ...tasks import normalize_task
 from ...utils.image_loader import ImageInput
 from ...validation.preprocessors import DFINEValPreprocessor
+from ...utils.serialization import load_untrusted_torch_file
 from ..base import BaseModel
 from .nn import LibreDFINEModel
 from ...postprocess.dfine import postprocess, postprocess_seg
@@ -444,7 +445,9 @@ class LibreDFINE(BaseModel):
             raise FileNotFoundError(f"D-FINE weights file not found: {model_path}")
 
         try:
-            loaded = torch.load(model_path, map_location="cpu", weights_only=False)
+            loaded = load_untrusted_torch_file(
+                model_path, map_location="cpu", context="D-FINE weights"
+            )
             self._cache_checkpoint_train_config(loaded)
             state_dict = unwrap_dfine_checkpoint(loaded)
             state_dict = self._strip_ddp_prefix(dict(state_dict))

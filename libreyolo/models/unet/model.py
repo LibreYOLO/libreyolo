@@ -31,7 +31,7 @@ from ...training.callbacks import TrainCallbacks
 from ...training.config import UNetConfig
 from ...training.ddp_spawn import ddp_aware
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file, wrap_libreyolo_checkpoint
+from ...utils.serialization import load_untrusted_torch_file, wrap_libreyolo_checkpoint
 from ..base.model import BaseModel
 from .convert import (
     SOURCE_DIGEST,
@@ -345,7 +345,7 @@ class LibreUNet(BaseModel):
                 from ...utils.download import download_weights
 
                 download_weights(model_path, self.size)
-            loaded = load_trusted_torch_file(
+            loaded = load_untrusted_torch_file(
                 model_path, map_location="cpu", context="U-Net semantic weights"
             )
         else:

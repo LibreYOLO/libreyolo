@@ -48,7 +48,7 @@ from PIL import Image
 
 from ...tasks import normalize_task
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ..base.model import BaseModel
 from .labels import (
     DEFAULT_TEMPLATES,
@@ -421,7 +421,7 @@ class LibreSigLIP2(BaseModel):
                 from ...utils.download import download_weights
 
                 download_weights(str(path), self.size)
-            loaded = load_trusted_torch_file(
+            loaded = load_untrusted_torch_file(
                 str(model_path), map_location="cpu", context="LibreSigLIP2 weights"
             )
 
