@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, fields
 from numbers import Real
 from pathlib import Path, PurePath
 from typing import List, Optional, Tuple, Union
+
+import numpy as np
 import yaml
 
 from libreyolo.data.utils import normalize_classes_field
@@ -358,6 +360,13 @@ class TrainConfig:
     profile_open: bool = True
 
     def __post_init__(self):
+        # NumPy scalars (``lr0=np.float64(0.001)`` from a sweep) become plain
+        # numbers: the checkpoint stores this config and the optimizer built
+        # from it, and the safe loader does not unpickle NumPy objects.
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if isinstance(value, np.generic):
+                setattr(self, f.name, value.item())
         self.amp_dtype = normalize_amp_dtype(self.amp_dtype)
         self.compile = normalize_compile(self.compile)
         self.imgsz = normalize_imgsz(
