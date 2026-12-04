@@ -146,7 +146,7 @@ def test_distillation_resume_restores_adapters(tmp_path, caplog):
     """Checkpoints persist the distiller adapters and resume restores them."""
     import logging
 
-    from libreyolo.utils.serialization import load_trusted_torch_file
+    from libreyolo.utils.serialization import load_untrusted_torch_file
 
     data_yaml = _make_tiny_det_dataset(tmp_path / "data", imgsz=128, num_imgs=4)
     teacher_ckpt = _save_det_checkpoint(tmp_path / "teacher-c.pt", size="c", nb_classes=2)
@@ -175,7 +175,7 @@ def test_distillation_resume_restores_adapters(tmp_path, caplog):
     results = student.train(epochs=1, **common)
 
     last = Path(results["last_checkpoint"])
-    checkpoint = load_trusted_torch_file(
+    checkpoint = load_untrusted_torch_file(
         last, map_location="cpu", context="test checkpoint"
     )
     assert "distiller" in checkpoint, "checkpoint must persist distiller adapters"
