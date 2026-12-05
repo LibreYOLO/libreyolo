@@ -8,9 +8,9 @@ import yaml
 from PIL import Image
 
 from libreyolo.data.depth_dataset import img2depth_paths
-from libreyolo.data.edge_dataset import img2edge_paths
+from libreyolo.data.edge_dataset import img2edge_mask_paths, img2edge_paths
 from libreyolo.data.flow_dataset import img2flow_path
-from libreyolo.data.normal_dataset import img2normal_paths
+from libreyolo.data.normal_dataset import img2normal_mask_paths, img2normal_paths
 from libreyolo.data.semantic_dataset import img2mask_paths
 from libreyolo.data.utils import (
     BUILTIN_DATASETS_DIR,
@@ -340,6 +340,28 @@ def test_dense_target_mappers_replace_only_the_last_images_directory(
 
     assert mapper([tmp_path / image]) == [tmp_path / expected]
     assert mapper([Path(image)]) == [Path(expected)]
+
+
+@pytest.mark.parametrize("mapper", [img2edge_mask_paths, img2normal_mask_paths])
+@pytest.mark.parametrize(
+    ("image", "mask"),
+    [
+        (
+            "images_projects/city/images/val/a.png",
+            "images_projects/city/masks/val/a.png",
+        ),
+        ("images/val/images_0001.png", "masks/val/images_0001.png"),
+        ("images/ds/images/val/a.png", "images/ds/masks/val/a.png"),
+    ],
+)
+def test_validity_mask_mappers_pair_masks_under_the_last_images_directory(
+    tmp_path, mapper, image, mask
+):
+    for relative in (image, mask):
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("L", (4, 4)).save(tmp_path / relative)
+
+    assert mapper([tmp_path / image]) == [tmp_path / mask]
 
 
 def test_get_img_files_txt_keeps_existing_and_unmaterialized_entries(tmp_path):

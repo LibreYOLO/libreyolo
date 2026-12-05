@@ -330,7 +330,8 @@ YAML keys:
 - `edge_stem_suffix`: optional suffix appended to image stems;
 - `edge_extension`: lossless target extension (default `.png`);
 - `edge_invert`: set `true` when source maps store black edges over white;
-- `masks_dir`: optional validity-mask directory (default `masks`).
+- `masks_dir`: optional validity-mask directory substituted for the last
+  `images` directory (default `masks`).
 
 ```yaml
 path: edge-dataset
