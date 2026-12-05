@@ -46,7 +46,12 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-from .utils import get_img_files, load_data_config
+from .utils import (
+    get_img_files,
+    load_data_config,
+    reject_self_target,
+    replace_images_dir,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -220,19 +225,19 @@ def img2flow_path(
 ) -> Path:
     """Map a frame path to its flow file (flow from this frame to the next).
 
-    Mirrors ``img2label_paths``: the last directory component named exactly
-    ``images`` becomes ``flows_dir`` and the extension becomes the format's
-    extension. Only that component changes, so directories such as
+    The last directory component named exactly ``images`` becomes
+    ``flows_dir`` (see ``replace_images_dir``) and the extension becomes the
+    format's extension. Only that component changes, so directories such as
     ``images_raw`` or a sequence folder are left alone.
+
+    Raises:
+        FileNotFoundError: If the flow path resolves to the frame itself.
     """
     extension = FLOW_FORMAT_EXTENSIONS[normalize_flow_format(flow_format)]
     path = Path(img_path)
-    parts = list(path.parts)
-    for index in range(len(parts) - 2, -1, -1):
-        if parts[index] == "images":
-            parts[index] = flows_dir
-            break
-    return Path(*parts).with_suffix(extension)
+    return reject_self_target(
+        path, replace_images_dir(path, flows_dir).with_suffix(extension), flows_dir
+    )
 
 
 def flow2valid_path(flow_path: Path, valid_suffix: str = DEFAULT_FLOW_VALID_SUFFIX) -> Optional[Path]:

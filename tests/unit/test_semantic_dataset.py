@@ -53,6 +53,17 @@ class TestMaskPairing:
         paths = img2mask_paths([Path("/data/images/val/x.jpg")], masks_dir="ann")
         assert paths == [Path("/data/ann/val/x.png")]
 
+    def test_img2mask_paths_never_returns_the_image_itself(self, tmp_path):
+        image = tmp_path / "val" / "a.png"
+        _write_image(image, 8, 8)
+
+        with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+            img2mask_paths([image])
+
+        sibling = tmp_path / "val" / "a.tif"
+        _write_mask(sibling, np.zeros((8, 8), dtype=np.uint8))
+        assert img2mask_paths([image]) == [sibling]
+
 
 class TestSemanticDatasetMasks:
     def test_loads_paired_masks(self, tmp_path):

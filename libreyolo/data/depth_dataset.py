@@ -32,7 +32,6 @@ scale-and-shift invariant, so no unit normalization is required.
 from __future__ import annotations
 
 import logging
-import os
 import random
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -42,7 +41,13 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-from .utils import get_img_files, load_data_config
+from .utils import (
+    get_img_files,
+    is_same_file,
+    load_data_config,
+    reject_self_target,
+    replace_images_dir,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -73,31 +78,34 @@ def img2depth_paths(
 ) -> List[Path]:
     """Convert image paths to depth-map paths.
 
-    Convention mirrors ``img2label_paths``: replace ``images`` with
-    ``depths_dir`` in the path and look for a depth-capable extension with
-    the same stem.
+    The last directory named ``images`` becomes ``depths_dir`` (see
+    ``replace_images_dir``) and the first existing depth file with the same
+    stem plus one of ``stem_suffixes`` is used, else the ``.png`` path. A
+    candidate that is the image itself is skipped, so a same-directory
+    ``a_depth.npy`` still pairs with ``a.png``.
+
+    Raises:
+        FileNotFoundError: If the depth path resolves to the image itself.
     """
     depth_paths = []
     for img_path in img_paths:
-        path_str = str(img_path)
-        for sep in (os.sep, "/", "\\"):
-            path_str = path_str.replace(f"{sep}images{sep}", f"{sep}{depths_dir}{sep}")
-            path_str = path_str.replace(f"{sep}images", f"{sep}{depths_dir}")
-        base = Path(path_str)
+        base = replace_images_dir(img_path, depths_dir)
         candidates = [
             base.with_name(f"{base.stem}{stem_suffix}").with_suffix(suffix)
             for stem_suffix in stem_suffixes
             for suffix in DEPTH_FORMATS
         ]
         for candidate in candidates:
-            if candidate == img_path:
-                continue
-            if candidate.exists():
+            if candidate.exists() and not is_same_file(candidate, img_path):
                 base = candidate
                 break
         else:
             first_suffix = stem_suffixes[0] if stem_suffixes else ""
-            base = base.with_name(f"{base.stem}{first_suffix}").with_suffix(".png")
+            base = reject_self_target(
+                img_path,
+                base.with_name(f"{base.stem}{first_suffix}").with_suffix(".png"),
+                depths_dir,
+            )
         depth_paths.append(base)
     return depth_paths
 

@@ -125,6 +125,12 @@ Semantic segmentation pairs each image with a dense single-channel mask
 images/.../image.jpg -> <masks_dir>/.../image.png
 ```
 
+Dense targets (semantic, depth, flow, edge and normal maps and their validity
+masks) replace only the last directory named exactly `images`: folders such as
+`images_v2/` and file names such as `images_0001.png` are kept as they are. A
+required target that resolves to the image file itself is an error; an
+optional validity mask that does is ignored.
+
 Mask rules:
 
 - single channel; palette-mode PNGs are read as palette indices;

@@ -9,7 +9,13 @@ import torch
 import torch.nn as nn
 from PIL import Image
 
-from libreyolo.data.edge_dataset import EdgeDataset, load_edge_map, resolve_edge_data
+from libreyolo.data.edge_dataset import (
+    EdgeDataset,
+    img2edge_mask_paths,
+    img2edge_paths,
+    load_edge_map,
+    resolve_edge_data,
+)
 from libreyolo.validation import EdgeValidator, ValidationConfig
 from libreyolo.validation.edge_validator import (
     edge_f_measure,
@@ -89,6 +95,59 @@ def test_dataset_pairs_same_stem_and_returns_validity_mask(tmp_path):
     assert target["valid"].all()
     assert info["orig_shape"] == (IMGSZ, IMGSZ)
     assert image_id == 0
+
+
+def test_validity_mask_pairs_with_an_images_prefixed_file_name(tmp_path):
+    # The left half is valid; the stub also predicts a spurious edge in the
+    # invalid right half, which only a dropped mask would count against it.
+    image_path = tmp_path / "images" / "val" / "images_0001.jpg"
+    image_path.parent.mkdir(parents=True)
+    Image.new("RGB", (IMGSZ, IMGSZ), color=(20, 40, 60)).save(image_path)
+    edge = _vertical_edge(column=4)
+    edge_path = tmp_path / "edges" / "val" / "images_0001.png"
+    edge_path.parent.mkdir(parents=True)
+    assert cv2.imwrite(str(edge_path), edge)
+    mask = np.zeros((IMGSZ, IMGSZ), dtype=np.uint8)
+    mask[:, : IMGSZ // 2] = 255
+    mask_path = tmp_path / "masks" / "val" / "images_0001.png"
+    mask_path.parent.mkdir(parents=True)
+    assert cv2.imwrite(str(mask_path), mask)
+    yaml_path = tmp_path / "data.yaml"
+    yaml_path.write_text(f"path: {tmp_path.as_posix()}\nval: images/val\n")
+
+    dataset = EdgeDataset(
+        resolve_edge_data(yaml_path), split="val", imgsz=IMGSZ, resize_mode="stretch"
+    )
+    assert dataset.mask_files == [mask_path]
+    assert int(dataset[0][1]["valid"].sum()) == IMGSZ * IMGSZ // 2
+
+    prediction = edge.copy()
+    prediction[:, 12] = 255
+    config = ValidationConfig(
+        data=str(yaml_path),
+        imgsz=IMGSZ,
+        batch_size=1,
+        device="cpu",
+        num_workers=0,
+        verbose=False,
+        save_dir=str(tmp_path / "runs"),
+        edge_thresholds=(0.5,),
+    )
+    metrics = EdgeValidator(_StubEdgeModel(prediction), config).run()
+
+    assert metrics["metrics/ODS"] == pytest.approx(1.0)
+    assert metrics["metrics/OIS"] == pytest.approx(1.0)
+
+
+def test_edge_paths_never_resolve_to_the_image_itself(tmp_path):
+    image = tmp_path / "val" / "scene.png"
+    image.parent.mkdir(parents=True)
+    Image.new("RGB", (IMGSZ, IMGSZ)).save(image)
+
+    with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+        img2edge_paths([image])
+    assert img2edge_paths([image], suffix="_edge") == [tmp_path / "val" / "scene_edge.png"]
+    assert img2edge_mask_paths([image]) == [None]
 
 
 def test_thinning_retains_a_one_pixel_ridge():

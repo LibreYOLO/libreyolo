@@ -27,7 +27,6 @@ read as palette indices, which is the conventional encoding for class maps.
 from __future__ import annotations
 
 import logging
-import os
 import random
 from pathlib import Path
 from typing import Dict, List, Tuple
@@ -38,7 +37,14 @@ from PIL import Image, ImageDraw
 from torch.utils.data import Dataset
 
 from .augment.color import augment_hsv
-from .utils import get_img_files, img2label_paths, load_data_config
+from .utils import (
+    get_img_files,
+    img2label_paths,
+    is_same_file,
+    load_data_config,
+    reject_self_target,
+    replace_images_dir,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -53,24 +59,24 @@ MASK_FORMATS = (".png", ".tif", ".tiff", ".bmp")
 def img2mask_paths(img_paths: List[Path], masks_dir: str = "masks") -> List[Path]:
     """Convert image paths to mask paths.
 
-    Convention mirrors ``img2label_paths``: replace ``images`` with
-    ``masks_dir`` in the path and look for a lossless mask extension with the
-    same stem.
+    The last directory named ``images`` becomes ``masks_dir`` (see
+    ``replace_images_dir``) and the first existing lossless mask with the same
+    stem is used, else the ``.png`` path. A candidate that is the image itself
+    is skipped.
+
+    Raises:
+        FileNotFoundError: If the mask path resolves to the image itself.
     """
     mask_paths = []
     for img_path in img_paths:
-        path_str = str(img_path)
-        for sep in (os.sep, "/", "\\"):
-            path_str = path_str.replace(f"{sep}images{sep}", f"{sep}{masks_dir}{sep}")
-            path_str = path_str.replace(f"{sep}images", f"{sep}{masks_dir}")
-        base = Path(path_str)
+        base = replace_images_dir(img_path, masks_dir)
         for suffix in MASK_FORMATS:
             candidate = base.with_suffix(suffix)
-            if candidate.exists():
+            if candidate.exists() and not is_same_file(candidate, img_path):
                 base = candidate
                 break
         else:
-            base = base.with_suffix(".png")
+            base = reject_self_target(img_path, base.with_suffix(".png"), masks_dir)
         mask_paths.append(base)
     return mask_paths
 
