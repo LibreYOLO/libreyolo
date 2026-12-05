@@ -15,12 +15,13 @@ SIZES = ("t", "s", "m", "c")
 
 
 def _make_targets(batch: int, max_labels: int, k: int) -> torch.Tensor:
+    """Pixel-space pose slab (the layout the pose collate delivers)."""
     targets = torch.zeros(batch, max_labels, 5 + 3 * k)
     targets[:, 0, 0] = 0.0
-    targets[:, 0, 1:5] = torch.tensor([0.5, 0.5, 0.25, 0.375])
+    targets[:, 0, 1:5] = torch.tensor([320.0, 320.0, 160.0, 240.0])
     kp = torch.zeros(k, 3)
-    kp[:, 0] = torch.linspace(0.45, 0.55, k)
-    kp[:, 1] = 0.5
+    kp[:, 0] = torch.linspace(280, 360, k)
+    kp[:, 1] = 320.0
     kp[:, 2] = 2.0
     targets[:, 0, 5:] = kp.reshape(-1)
     return targets
@@ -60,6 +61,20 @@ def test_pose_head_state_dict_keys():
     # Box and class towers keep the detect layout.
     assert any(k.startswith("head.anchor_convs.0.2.") for k in keys)
     assert any(k.startswith("head.class_convs.0.2.") for k in keys)
+
+
+def test_pose_loss_assigns_positives_on_pixel_slab():
+    """Regression: the pose collate delivers pixel-space targets; rescaling
+    them again blew the boxes up and left the matcher with zero positives, so
+    only the background class learned."""
+    model = LibreYOLO9Model(config="t", nb_classes=1, num_keypoints=17, keypoint_dim=3)
+    model.train()
+    targets = _make_targets(batch=2, max_labels=5, k=17)
+    losses = model(torch.zeros(2, 3, 640, 640), targets=targets)
+    assert losses["num_fg"] > 0
+    # Box and keypoint losses get gradients (non-zero on matched anchors).
+    assert float(losses["box_loss"]) > 0.0
+    assert float(losses["pose_reg_loss"]) > 0.0
 
 
 def test_pose_loss_terms_and_backward():
@@ -118,11 +133,11 @@ def test_pose_loss_matches_detect_terms():
     pose_loss.update_anchors(img_size)
     detect_loss.update_anchors(img_size)
 
-    # A detection-style target slab [cls, x1, y1, x2, y2] normalized, packed
-    # into the pose layout the pose loss converts from.
+    # A detection-style target [cls, x1, y1, x2, y2] normalized, packed into
+    # the pixel-space pose slab layout the pose loss unpacks (cxcywh px).
     targets = torch.zeros(1, 5, 5 + 3 * 17)
     targets[0, 0, 0] = 0
-    targets[0, 0, 1:5] = torch.tensor([0.5, 0.5, 0.25, 0.375])
+    targets[0, 0, 1:5] = torch.tensor([320.0, 320.0, 160.0, 240.0])
     detect_targets = torch.zeros(1, 5, 5)
     detect_targets[0, 0, 0] = 0
     detect_targets[0, 0, 1:5] = torch.tensor([0.375, 0.3125, 0.625, 0.6875])

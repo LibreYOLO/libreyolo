@@ -8,15 +8,17 @@ are added on the anchors the assigner matched:
 - an OKS-based keypoint regression loss: ``1 - exp(-e)`` with the COCO OKS
   per-keypoint sigmas and the box-area ``0.53`` scale factor of the standard
   OKS definition (as used by COCO ``COCOeval(iouType='keypoints')`` and the
-  Apache-2.0 MMPose OKS loss);
+  Apache-2.0 MMPose OKS loss), plus a scale-invariant SmoothL1 distance term
+  that keeps the gradient alive while the predicted keypoints are still far
+  from the targets (the pure OKS form underflows to zero gradient there);
 - a BCE visibility loss on the per-keypoint visibility logits
   (``keypoint_dim == 3`` heads only).
 
 The keypoint targets ride on the padded pose slab ``(B, max_labels,
-5 + 3K)`` rows ``[cls, cx, cy, w, h, kx1, ky1, v1, ...]`` in pixel
-coordinates after scaling; the matcher is fed the box columns only, with
-padding rows masked to ``cls = -1`` (the pose collate zero-pads, unlike the
-detection collate's ``-1``).
+5 + 3K)`` rows ``[cls, cx, cy, w, h, kx1, ky1, v1, ...]`` in letterboxed
+pixel coordinates (the shared YOLO-format pose pipeline layout); the matcher
+is fed the box columns only, with padding rows masked to ``cls = -1`` (the
+pose collate zero-pads, unlike the detection collate's ``-1``).
 """
 
 from typing import List, Optional, Sequence, Union
@@ -71,16 +73,21 @@ class YOLO9PoseLoss(YOLO9Loss):
     # Target unpacking
     # ------------------------------------------------------------------
 
-    def _scale_targets(self, targets: Tensor) -> tuple[Tensor, Tensor]:
-        """Scale the pose slab to pixel space; return box and keypoint targets.
+    def _unpack_targets(self, targets: Tensor) -> tuple[Tensor, Tensor]:
+        """Split the pose slab into matcher-ready box and keypoint targets.
+
+        The pose collate delivers ``(B, max_labels, 5 + 3K)`` rows
+        ``[cls, cx, cy, w, h, kx1, ky1, v1, ...]`` already in letterboxed
+        pixel coordinates (shared with the YOLO-NAS pose pipeline), so no
+        rescaling happens here — only the cxcywh→xyxy conversion the YOLO9
+        box losses and matcher expect, and the padding mask: the pose slab
+        zero-pads (unlike the detection collate's ``cls = -1``).
 
         Returns ``(box_targets, kpt_targets)`` where ``box_targets`` is
         ``(B, M, 5)`` ``[cls, x1, y1, x2, y2]`` pixels with padding rows
-        masked to ``cls = -1`` (the BoxMatcher's own padding convention), and
-        ``kpt_targets`` is ``(B, M, K, 3)`` pixel xyv.
+        masked to ``cls = -1``, and ``kpt_targets`` is ``(B, M, K, 3)``.
         """
         B, M = targets.shape[0], targets.shape[1]
-        W, H = self.vec2box.image_size
         valid_row = (targets[..., 3] > 0) & (targets[..., 4] > 0)
 
         box_targets = targets[..., :5].clone()
@@ -94,13 +101,8 @@ class YOLO9PoseLoss(YOLO9Loss):
         box_targets[..., 0] = torch.where(
             valid_row, cls_col, torch.full_like(cls_col, -1.0)
         )
-        scale = torch.tensor(
-            [1.0, W, H, W, H], device=targets.device, dtype=targets.dtype
-        )
-        box_targets = box_targets * scale
-        # The slab carries cxcywh; the detection matcher and box losses work
-        # in xyxy pixels (the YOLO9 target convention, loss.py). Clone the
-        # columns first: the assignment targets are views into box_targets.
+        # Clone the columns first: the assignment targets are views into
+        # box_targets.
         cx = box_targets[..., 1].clone()
         cy = box_targets[..., 2].clone()
         w = box_targets[..., 3].clone()
@@ -110,11 +112,7 @@ class YOLO9PoseLoss(YOLO9Loss):
         box_targets[..., 3] = cx + w / 2
         box_targets[..., 4] = cy + h / 2
 
-        kpt_targets = targets[..., 5:].reshape(
-            B, M, self.num_keypoints, 3
-        ).clone()
-        kpt_targets[..., 0] *= W
-        kpt_targets[..., 1] *= H
+        kpt_targets = targets[..., 5:].reshape(B, M, self.num_keypoints, 3)
         return box_targets, kpt_targets
 
     def _decode_kpt_predictions(self, kpt_maps: Sequence[Tensor]) -> tuple[Tensor, Optional[Tensor]]:
@@ -168,7 +166,7 @@ class YOLO9PoseLoss(YOLO9Loss):
             raise RuntimeError("Vec2Box not initialized. Call update_anchors() first.")
 
         preds_cls, preds_anc, preds_box = self.vec2box(predictions)
-        box_targets, kpt_targets = self._scale_targets(targets)
+        box_targets, kpt_targets = self._unpack_targets(targets)
         B = targets.shape[0]
         K = self.num_keypoints
 
@@ -287,14 +285,28 @@ class YOLO9PoseLoss(YOLO9Loss):
         area = (wh[..., 0] * wh[..., 1] * OKS_AREA_FACTOR)[
             valid_masks
         ].view(-1, 1)  # (P, 1)
+        # Object scale for the distance term: the GT box side scale keeps the
+        # keypoint regression gradient scale-invariant and alive at any error
+        # magnitude (the pure OKS form 1 - exp(-e) underflows to a zero
+        # gradient once the squared error exceeds ~100x the sigma scale, so a
+        # fresh head whose keypoints sit tens of pixels away would never
+        # train).
 
         visible = (picked_tgt[..., 2] > 0).float()  # (P, K)
         d = ((picked_pred - picked_tgt[..., :2]) ** 2).sum(dim=-1)  # (P, K)
         e = d / (2 * sigmas) ** 2 / (area + 1e-9) / 2
         oks_loss = (1.0 - torch.exp(-e)) * visible  # (P, K)
 
+        # Distance term: SmoothL1 on the pixel error in object-scale units.
+        dist = d.clamp_min(0).sqrt() / area.clamp_min(1.0).sqrt()  # (P, K)
+        smooth_l1 = F.smooth_l1_loss(
+            dist, torch.zeros_like(dist), reduction="none", beta=1.0
+        ) * visible  # (P, K)
+
         # Mean over the visible keypoints of each assigned instance.
-        per_anchor = oks_loss.sum(dim=-1) / visible.sum(dim=-1).clamp_min(1.0)
+        per_anchor = (oks_loss + smooth_l1).sum(dim=-1) / visible.sum(
+            dim=-1
+        ).clamp_min(1.0)
         if self.rescale_pose_loss_with_assigned_score:
             per_anchor = per_anchor * picked_scores
         loss_pose_reg = per_anchor.sum() / cls_norm
