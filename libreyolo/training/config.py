@@ -670,6 +670,42 @@ class YOLO9Config(TrainConfig):
     rot90: float = 0.0
 
 
+@dataclass(kw_only=True)
+class YOLO9PoseConfig(YOLO9Config):
+    """YOLOv9 pose-estimation training defaults.
+
+    The YOLO9 detection recipe (SGD, linear schedule, gradient clip) carries
+    over for the shared towers; the keypoint terms follow the shared pose
+    pipeline defaults (per-keypoint OKS sigmas, OKS-weighted regression,
+    visibility BCE). ``num_keypoints`` / ``keypoint_dim`` are resolved from
+    the dataset ``kpt_shape`` by ``LibreYOLO9._train_pose``; ``oks_sigmas``
+    falls back to the dataset defaults (COCO-17 for 17 keypoints).
+
+    The PGI auxiliary branch is detection-only, so pose training runs the
+    main head with ``aux_weight = 0``. best.pt is selected by keypoint OKS-AP
+    when validation is available, so ``eval_interval`` defaults to 1.
+    """
+
+    num_classes: int = 1
+    num_keypoints: int = 17
+    keypoint_dim: int = 3
+    oks_sigmas: Optional[List[float]] = None
+    pose_reg_loss_weight: float = 10.0
+    pose_vis_loss_weight: float = 1.0
+    rescale_pose_loss_with_assigned_score: bool = True
+    aux_weight: float = 0.0
+    # Pose data pipeline (the shared keypoint-aware transforms; no mosaic).
+    brightness_contrast_prob: float = 0.0
+    affine_prob: float = 0.5
+    pose_scale: Tuple[float, float] = (0.75, 1.5)
+    affine_interpolation: str = "linear"
+    pin_memory: bool = False
+    prefetch_factor: int = 2
+    persistent_workers: bool = True
+    eval_interval: int = 1
+    name: str = "yolo9_pose_exp"
+
+
 # Upstream's custom fine-tune configs pin the multi-scale collate's
 # base_size_repeat per size (Peterande/D-FINE, configs/dfine/custom/*.yml):
 # N disables multi-scale outright (`base_size_repeat: ~`) and smaller models
