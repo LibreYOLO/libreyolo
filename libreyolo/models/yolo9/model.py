@@ -79,10 +79,20 @@ class LibreYOLO9(BaseModel):
     FAMILY = "yolo9"
     FILENAME_PREFIX = "LibreYOLO9"
     INPUT_SIZES = {"t": 640, "s": 640, "m": 640, "c": 640}
-    SUPPORTED_TASKS = ("detect",)
+    SUPPORTED_TASKS = ("detect", "pose")
     TASK_INPUT_SIZES = {
         "detect": INPUT_SIZES,
+        "pose": INPUT_SIZES,
     }
+    # Pose head defaults for fresh builds; a loaded checkpoint's layout wins
+    # (see _match_pose_head) and pose training reads kpt_shape from the
+    # dataset yaml.
+    POSE_NUM_KEYPOINTS = 17
+    POSE_KEYPOINT_DIM = 3
+    # State-dict marker of the pose branch: the keypoint towers exist only on
+    # pose heads, so they separate pose from detect without touching any
+    # shared backbone/neck/class key.
+    _POSE_HEAD_KEY = "head.kpt_convs"
     TRAIN_CONFIG = YOLO9Config
     RESUME_RESTORES_TRAIN_ARGS = True
     val_preprocessor_class = YOLO9ValPreprocessor
@@ -167,13 +177,65 @@ class LibreYOLO9(BaseModel):
         return converted
 
     @classmethod
+    def is_pose_state_dict(cls, weights_dict: dict) -> bool:
+        """True when the dict carries the keypoint towers of a pose head."""
+        return any(str(k).startswith(cls._POSE_HEAD_KEY) for k in weights_dict)
+
+    @classmethod
+    def detect_pose_layout(cls, weights_dict: dict) -> Optional[tuple[int, int]]:
+        """Infer ``(num_keypoints, keypoint_dim)`` from a pose state dict.
+
+        The final 1x1 conv of the first keypoint tower emits ``K * fields``
+        channels: ``K * 3`` with a visibility logit, ``K * 2`` for xy-only
+        heads. A dict whose channel count divides by neither is rejected.
+        """
+        pattern = re.compile(r"^head\.kpt_convs\.\d+\.2\.weight$")
+        for key, tensor in weights_dict.items():
+            if pattern.match(str(key)):
+                out_channels = int(tensor.shape[0])
+                if out_channels > 0 and out_channels % 3 == 0:
+                    return out_channels // 3, 3
+                if out_channels > 0 and out_channels % 2 == 0:
+                    return out_channels // 2, 2
+                return None
+        return None
+
+    @classmethod
+    def detect_num_keypoints(cls, weights_dict: dict) -> Optional[int]:
+        layout = cls.detect_pose_layout(weights_dict)
+        return layout[0] if layout else None
+
+    @classmethod
     def detect_checkpoint_task(cls, weights_dict: dict) -> Optional[str]:
         """Infer YOLO9 task from task-specific head branches."""
-        return None
+        return "pose" if cls.is_pose_state_dict(weights_dict) else None
 
     # =========================================================================
     # Initialization
     # =========================================================================
+
+    @staticmethod
+    def _detect_pose(model_path) -> bool:
+        """Probe a checkpoint file for the pose head (yolonas precedent)."""
+        if not isinstance(model_path, (str, Path)):
+            return False
+        try:
+            ckpt = load_untrusted_torch_file(
+                model_path, map_location="cpu", context="YOLO9 task probe"
+            )
+            if isinstance(ckpt, dict) and isinstance(ckpt.get("task"), str):
+                return normalize_task(ckpt["task"]) == "pose"
+            if isinstance(ckpt, dict):
+                state = (
+                    ckpt.get("model")
+                    if isinstance(ckpt.get("model"), dict)
+                    else ckpt.get("state_dict", ckpt)
+                )
+                if isinstance(state, dict):
+                    return LibreYOLO9.is_pose_state_dict(state)
+            return False
+        except Exception:
+            return False
 
     def __init__(
         self,
@@ -183,9 +245,26 @@ class LibreYOLO9(BaseModel):
         nb_classes: int = 80,
         device: str = "auto",
         task: str | None = None,
+        num_keypoints: int | None = None,
+        keypoint_dim: int | None = None,
         **kwargs,
     ):
         self.reg_max = reg_max
+        # A checkpoint path without an explicit task resolves from the file's
+        # metadata or its pose-head tensors, mirroring the YOLO-NAS wrapper;
+        # the "-pose" filename suffix is resolved by the shared filename
+        # matcher on top of this.
+        if task is None and self._detect_pose(model_path):
+            task = "pose"
+        # Keypoint layout for fresh pose builds; a loaded pose checkpoint's
+        # own layout wins (_match_pose_head) and pose training takes it from
+        # the dataset kpt_shape.
+        self.num_keypoints = (
+            int(num_keypoints) if num_keypoints else self.POSE_NUM_KEYPOINTS
+        )
+        self.keypoint_dim = (
+            int(keypoint_dim) if keypoint_dim else self.POSE_KEYPOINT_DIM
+        )
         # Unmarked checkpoints (LibreYOLO <=1.5) used top-left letterbox.
         # Official MTL conversions stamp ``center``. Never flip unmarked files.
         from ...preprocess.letterbox import DEFAULT_LETTERBOX_PAD
@@ -207,6 +286,14 @@ class LibreYOLO9(BaseModel):
     # =========================================================================
 
     def _init_model(self) -> nn.Module:
+        if self.task == "pose":
+            return LibreYOLO9Model(
+                config=self.size,
+                reg_max=self.reg_max,
+                nb_classes=self.nb_classes,
+                num_keypoints=self.num_keypoints,
+                keypoint_dim=self.keypoint_dim,
+            )
         return LibreYOLO9Model(
             config=self.size,
             reg_max=self.reg_max,
@@ -310,6 +397,7 @@ class LibreYOLO9(BaseModel):
             and not train_kw.get("resume")
             and not train_kw.get("pretrained")
             and not self.model_path
+            and normalize_task(self.task) != "pose"
             and type(self.model).__name__ == "LibreYOLO9Model"
         ):
             train_kw = dict(train_kw, aux_weight=_TRAIN_DEFAULTS.aux_weight)
@@ -363,9 +451,75 @@ class LibreYOLO9(BaseModel):
         fine-tuned from COCO are 80 wide, a 2-class build is 64 wide. DDP
         workers build at the checkpoint's ``nc`` before loading it.
         """
+        self._match_pose_head(state_dict)
         self._align_class_towers_for_transfer(state_dict)
         self._match_aux_branch(state_dict)
         super()._prepare_model_for_state_dict(state_dict)
+
+    def _match_pose_head(self, state_dict: dict) -> None:
+        """Rebuild the keypoint towers to the checkpoint's layout.
+
+        A pose checkpoint's ``kpt_convs`` channel count decides the keypoint
+        count and field count; a fresh pose build uses the class defaults. A
+        detect checkpoint loaded into a pose wrapper (transfer init) has no
+        keypoint tensors and keeps the pose towers as built.
+        """
+        if self.task != "pose":
+            return
+        layout = self.detect_pose_layout(state_dict)
+        if layout is None:
+            return
+        num_keypoints, keypoint_dim = layout
+        head = self.model.head
+        if head.num_keypoints == num_keypoints and head.keypoint_dim == keypoint_dim:
+            self.num_keypoints = num_keypoints
+            self.keypoint_dim = keypoint_dim
+            self.model.num_keypoints = num_keypoints
+            self.model.keypoint_dim = keypoint_dim
+            return
+        logger.info(
+            "Rebuilding the YOLO9 keypoint towers for %d keypoints "
+            "(keypoint_dim=%d); the checkpoint carries a different layout.",
+            num_keypoints,
+            keypoint_dim,
+        )
+        head.set_num_keypoints(num_keypoints, keypoint_dim=keypoint_dim)
+        self.num_keypoints = num_keypoints
+        self.keypoint_dim = keypoint_dim
+        self.model.num_keypoints = num_keypoints
+        self.model.keypoint_dim = keypoint_dim
+
+    def _rebuild_for_new_keypoints(
+        self, new_num_keypoints: int, keypoint_dim: Optional[int] = None
+    ) -> None:
+        """Rebuild only the keypoint towers for a new dataset layout.
+
+        Used by pose training when the dataset ``kpt_shape`` differs from the
+        loaded checkpoint. The backbone, neck, box and class towers keep
+        their pretrained weights (transfer learning).
+        """
+        new_num_keypoints = int(new_num_keypoints)
+        keypoint_dim = int(keypoint_dim) if keypoint_dim else self.keypoint_dim
+        if (
+            new_num_keypoints == self.num_keypoints
+            and keypoint_dim == self.keypoint_dim
+        ):
+            return
+        logger.info(
+            "Rebuilding YOLO9 keypoint towers for %d keypoints "
+            "(keypoint_dim=%d; was %d, dim %d)",
+            new_num_keypoints,
+            keypoint_dim,
+            self.num_keypoints,
+            self.keypoint_dim,
+        )
+        self.model.head.set_num_keypoints(
+            new_num_keypoints, keypoint_dim=keypoint_dim
+        )
+        self.num_keypoints = new_num_keypoints
+        self.keypoint_dim = keypoint_dim
+        self.model.num_keypoints = new_num_keypoints
+        self.model.keypoint_dim = keypoint_dim
 
     def _restore_after_training(self, results: dict) -> None:
         """Reload the saved checkpoint and leave the model ready for inference."""
@@ -491,6 +645,158 @@ class LibreYOLO9(BaseModel):
     def _default_transfer_weights_name(self) -> str:
         """Return the matching detect checkpoint filename for transfer learning."""
         return f"{self.FILENAME_PREFIX}{self.size}{self.WEIGHT_EXT}"
+
+    def _train_pose(
+        self,
+        data: str,
+        *,
+        epochs: int,
+        batch: int,
+        imgsz,
+        lr0: float,
+        optimizer: str,
+        device,
+        workers: int,
+        seed: int,
+        project: str,
+        name: str,
+        exist_ok: bool,
+        resume: bool | str | Path,
+        amp: bool,
+        amp_dtype: str,
+        patience: int,
+        allow_download_scripts: bool,
+        pretrained: bool | str | Path | None,
+        callbacks,
+        loggers,
+        **kwargs,
+    ) -> dict:
+        """Train the YOLO9 pose head on a YOLO-format keypoint dataset.
+
+        The dataset ``data.yaml`` must declare ``kpt_shape: [num_keypoints, 2|3]``.
+        If the keypoint layout differs from the loaded checkpoint, only the
+        keypoint towers are rebuilt; the backbone, neck, box and class towers
+        keep their weights, so ``pretrained=True`` initializes a fresh pose
+        head from the matching detect checkpoint.
+        """
+        from libreyolo.data import load_data_config
+
+        from .pose_trainer import YOLO9PoseTrainer
+
+        if seed >= 0:
+            import random
+
+            import numpy as np
+
+            random.seed(seed)
+            np.random.seed(seed)
+            torch.manual_seed(seed)
+            if str(device).lower() not in ("cpu", "mps") and torch.cuda.is_available():
+                torch.cuda.manual_seed_all(seed)
+
+        try:
+            data_config = load_data_config(
+                data,
+                autodownload=True,
+                allow_scripts=allow_download_scripts,
+                single_cls=bool(kwargs.get("single_cls", False)),
+            )
+            data = data_config.get("yaml_file", data)
+        except Exception as e:
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+
+        kpt_shape = data_config.get("kpt_shape")
+        if not kpt_shape or len(kpt_shape) < 1:
+            raise ValueError(
+                "Pose training requires 'kpt_shape: [num_keypoints, 2|3]' in the "
+                "dataset data.yaml."
+            )
+        num_keypoints = int(kpt_shape[0])
+        keypoint_dim = int(kpt_shape[1]) if len(kpt_shape) > 1 else 3
+        if keypoint_dim not in (2, 3):
+            raise ValueError(
+                "Pose training requires kpt_shape second value to be 2 or 3 "
+                f"(got {keypoint_dim})."
+            )
+
+        yaml_nc = data_config.get("nc")
+        yaml_names = data_config.get("names")
+        if yaml_nc is None and yaml_names is not None:
+            yaml_nc = len(yaml_names)
+        if yaml_nc is not None:
+            yaml_nc = int(yaml_nc)
+
+        # Keypoint layout first, class count second: the class rebuild
+        # replaces the class towers only, so either order is safe, but the
+        # keypoint rebuild re-initializes the towers the class rebuild does
+        # not touch and mirrors the YOLO-NAS pose order.
+        self._rebuild_for_new_keypoints(num_keypoints, keypoint_dim)
+        if yaml_nc is not None and yaml_nc != self.nb_classes:
+            self._rebuild_for_new_classes(yaml_nc)
+
+        if yaml_names is not None:
+            if isinstance(yaml_names, list):
+                yaml_names = {i: n for i, n in enumerate(yaml_names)}
+            self.names = self._sanitize_names(yaml_names, self.nb_classes)
+
+        if resume and pretrained:
+            raise ValueError("pretrained transfer cannot be combined with resume=True.")
+        resume_path = self._resume_checkpoint(resume) if resume else None
+
+        if pretrained:
+            transfer_weights: str | Path
+            if pretrained is True:
+                transfer_weights = self._default_transfer_weights_name()
+            else:
+                transfer_weights = pretrained
+            stats = self._load_transfer_weights(transfer_weights)
+            logger.info(
+                "Loaded %d transfer tensors from %s; skipped %d incompatible tensors.",
+                stats["loaded"],
+                transfer_weights,
+                stats["skipped"],
+            )
+
+        trainer_kwargs = dict(
+            model=self.model,
+            wrapper_model=self,
+            size=self.size,
+            num_classes=self.nb_classes,
+            num_keypoints=num_keypoints,
+            keypoint_dim=keypoint_dim,
+            data=data,
+            epochs=epochs,
+            batch=batch,
+            imgsz=imgsz,
+            lr0=lr0,
+            optimizer=optimizer.lower(),
+            device=device if device else "auto",
+            workers=workers,
+            seed=seed,
+            project=project,
+            name=name,
+            exist_ok=exist_ok,
+            resume=bool(resume_path),
+            amp=amp,
+            amp_dtype=amp_dtype,
+            patience=patience,
+            allow_download_scripts=allow_download_scripts,
+            callbacks=callbacks,
+            loggers=loggers,
+            **kwargs,
+        )
+        trainer = YOLO9PoseTrainer(**trainer_kwargs)
+
+        if resume_path:
+            trainer.resume_source = resume_path
+            trainer.setup()
+            trainer.resume(resume_path)
+
+        results = trainer.train()
+
+        self._restore_after_training(results)
+
+        return results
 
     def _trainer_class(self):
         """Trainer class used by ``train()`` (subclass hook)."""
@@ -772,6 +1078,31 @@ class LibreYOLO9(BaseModel):
         Returns:
             Training results dict with final_loss, best_mAP50, best_mAP50_95, etc.
         """
+        if normalize_task(self.task) == "pose":
+            return self._train_pose(
+                data,
+                epochs=epochs,
+                batch=batch,
+                imgsz=imgsz,
+                lr0=lr0,
+                optimizer=optimizer,
+                device=device,
+                workers=workers,
+                seed=seed,
+                project=project,
+                name=name,
+                exist_ok=exist_ok,
+                resume=resume,
+                amp=amp,
+                amp_dtype=amp_dtype,
+                patience=patience,
+                allow_download_scripts=allow_download_scripts,
+                pretrained=pretrained,
+                callbacks=callbacks,
+                loggers=loggers,
+                **kwargs,
+            )
+
         from libreyolo.data import load_data_config
 
         # Seed before adapting the class head. Rebuilding for a dataset with a

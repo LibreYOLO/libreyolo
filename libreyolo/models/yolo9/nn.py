@@ -1434,14 +1434,17 @@ class LibreYOLO9Model(nn.Module):
         # Neck
         n3, n4, n5 = self.neck(p3, p4, p5)
 
-        # Detection head
+        # Detection head. A pose head computes its loss whenever targets are
+        # given, eval included, so the validation-loss pass can run under
+        # eval() (frozen BatchNorm) like the YOLO-NAS pose trainer does. The
+        # detect loss keeps the historical training-only gate.
+        if targets is not None and self.head.num_keypoints:
+            img_size = (x.shape[3], x.shape[2])  # (W, H)
+            return self.head([n3, n4, n5], targets=targets, img_size=img_size)
+
         if self.training and targets is not None:
             # Pass image size for anchor generation
             img_size = (x.shape[3], x.shape[2])  # (W, H)
-            if self.head.num_keypoints:
-                # The pose loss lives in the main head; no PGI branch exists
-                # for pose (enable_aux refuses it).
-                return self.head([n3, n4, n5], targets=targets, img_size=img_size)
             main = self.head([n3, n4, n5], targets=targets, img_size=img_size)
             if not use_aux:
                 return main
