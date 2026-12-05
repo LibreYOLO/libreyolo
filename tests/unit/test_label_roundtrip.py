@@ -237,6 +237,23 @@ def test_export_uniquifies_same_basenames(tmp_path):
     assert {p.rsplit(".", 1)[0] for p in imgs} == {p.rsplit(".", 1)[0] for p in lbls}
 
 
+def test_export_writes_names_and_nc_for_a_named_project(tmp_path):
+    import yaml
+
+    from libreyolo.label.dataset import DatasetSession
+    from libreyolo.label.export import export_dataset
+
+    root = _make_nested_dataset(tmp_path)
+    ds = DatasetSession(str(root / "data.yaml"))
+
+    out = tmp_path / "out"
+    export_dataset(ds, dst=str(out), formats=("yolo",), split="none")
+
+    exported = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert exported["names"] == ["thing"]
+    assert exported["nc"] == 1
+
+
 def test_export_keeps_names_omitted_when_the_source_yaml_has_only_nc(tmp_path):
     import yaml
 

@@ -185,8 +185,9 @@ def test_load_data_config_accepts_a_whole_number_nc_that_matches_names(tmp_path,
 def test_load_data_config_rejects_an_nc_that_is_not_a_whole_number(tmp_path, nc):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
 
-    with pytest.raises(ValueError, match="not a whole number of classes"):
+    with pytest.raises(ValueError, match="not a whole number of classes") as exc:
         load_data_config(str(yaml_path), autodownload=False)
+    assert str(yaml_path) in str(exc.value)
 
 
 @pytest.mark.parametrize(
