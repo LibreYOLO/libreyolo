@@ -60,7 +60,7 @@ def resolve_aux_weight(aux_weight) -> float:
 
 
 class LibreYOLO9(BaseModel):
-    """YOLOv9 model for object detection.
+    """YOLOv9 model for object detection and pose estimation.
 
     Args:
         model_path: Path to weights, pre-loaded state_dict, or None for fresh model.
@@ -68,11 +68,17 @@ class LibreYOLO9(BaseModel):
         reg_max: Regression max value for DFL (default: 16).
         nb_classes: Number of classes (default: 80 for COCO).
         device: Device for inference.
+        task: ``"detect"`` or ``"pose"``; resolved from the checkpoint when
+            loading one and defaulted to detect for fresh builds.
+        num_keypoints: Keypoint count for pose heads (default 17, COCO).
+        keypoint_dim: 3 for xyv pose labels, 2 for xy-only ones.
 
     Example::
 
         >>> model = LibreYOLO9(model_path="path/to/weights.pt", size="s")
         >>> detections = model(image=image_path, save=True)
+        >>> pose = LibreYOLO9("LibreYOLO9t-pose.pt")
+        >>> results = pose("person.jpg")
     """
 
     # Class-level metadata
