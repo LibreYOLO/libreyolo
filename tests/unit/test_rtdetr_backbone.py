@@ -10,7 +10,7 @@ pytestmark = pytest.mark.unit
 def test_presnet_pretrained_uses_logger_not_print(monkeypatch):
     calls = {}
 
-    monkeypatch.setattr("torch.hub.load_state_dict_from_url", lambda url: {})
+    monkeypatch.setattr("torch.hub.load_state_dict_from_url", lambda url, **kwargs: {})
     monkeypatch.setattr(PResNet, "load_state_dict", lambda self, state: None)
     monkeypatch.setattr(
         "builtins.print",

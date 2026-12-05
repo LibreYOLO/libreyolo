@@ -40,7 +40,7 @@ from PIL import Image
 from ...training.callbacks import TrainCallbacks
 from ...tasks import normalize_task
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ..base.model import BaseModel, _drop_disabled_eval_interval
 from .config import DINOv2Config
 from libreyolo.training.ddp_spawn import ddp_aware
@@ -441,7 +441,7 @@ class LibreDINOv2(BaseModel):
             return None
         if isinstance(source, str):
             try:
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     source, map_location="cpu", context="DINOv2 size detection"
                 )
             except Exception:
@@ -648,7 +648,7 @@ class LibreDINOv2(BaseModel):
                 from ...utils.download import download_weights
 
                 download_weights(model_path, self.size)
-            loaded = load_trusted_torch_file(
+            loaded = load_untrusted_torch_file(
                 model_path,
                 map_location="cpu",
                 context=f"DINOv2 {self.task} weights",

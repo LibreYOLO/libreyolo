@@ -264,9 +264,9 @@ class LibreVJEPA2(BaseModel):
         rather than guessed from the size.
         """
         try:
-            from ...utils.serialization import load_trusted_torch_file
+            from ...utils.serialization import load_untrusted_torch_file
 
-            checkpoint = load_trusted_torch_file(model_path, map_location="cpu")
+            checkpoint = load_untrusted_torch_file(model_path, map_location="cpu")
         except Exception:  # pragma: no cover - metadata is best-effort
             return
         if not isinstance(checkpoint, dict):

@@ -460,7 +460,7 @@ def test_yolo9_trainer_uses_default_coco_images_layout_for_obb_data_dir(tmp_path
 
 
 def test_yolo9_trainer_checkpoint_uses_resolved_data_classes_for_obb(tmp_path):
-    from libreyolo.utils.serialization import load_trusted_torch_file
+    from libreyolo.utils.serialization import load_untrusted_torch_file
 
     image_dir = tmp_path / "train" / "images"
     label_dir = tmp_path / "train" / "labels"
@@ -503,7 +503,7 @@ def test_yolo9_trainer_checkpoint_uses_resolved_data_classes_for_obb(tmp_path):
     trainer.optimizer = torch.optim.SGD(trainer.model.parameters(), lr=0.01)
     trainer._save_checkpoint(epoch=0, loss=1.0, is_best=True)
 
-    checkpoint = load_trusted_torch_file(
+    checkpoint = load_untrusted_torch_file(
         trainer.save_dir / "weights" / "last.pt",
         map_location="cpu",
         context="unit test checkpoint",

@@ -481,7 +481,7 @@ def test_dinov2_semantic_train_smoke(fake_backbone, tmp_path):
 def test_dinov2_checkpoint_family_is_dinov2(fake_backbone, tmp_path):
     """Trainer must save model_family='dinov2' (not 'rfdetr')."""
     from libreyolo.models.dinov2.model import LibreDINOv2
-    from libreyolo.utils.serialization import load_trusted_torch_file
+    from libreyolo.utils.serialization import load_untrusted_torch_file
 
     yaml_path = _make_semantic_yaml(tmp_path)
     m = LibreDINOv2(
@@ -503,7 +503,7 @@ def test_dinov2_checkpoint_family_is_dinov2(fake_backbone, tmp_path):
     )
     ckpt_path = res.get("best_checkpoint") or res.get("last_checkpoint")
     assert ckpt_path is not None
-    ckpt = load_trusted_torch_file(ckpt_path, map_location="cpu", context="test")
+    ckpt = load_untrusted_torch_file(ckpt_path, map_location="cpu", context="test")
     assert ckpt.get("model_family") == "dinov2"
 
 
@@ -690,7 +690,7 @@ def test_dinov2_semantic_resume_keeps_best_metric(
     best.pt regardless of its score."""
     from libreyolo.models.dinov2.model import LibreDINOv2
     from libreyolo.models.dinov2.trainer import DINOv2Trainer
-    from libreyolo.utils.serialization import load_trusted_torch_file
+    from libreyolo.utils.serialization import load_untrusted_torch_file
 
     yaml_path = _make_semantic_yaml(tmp_path)
     common = dict(
@@ -709,7 +709,7 @@ def test_dinov2_semantic_resume_keeps_best_metric(
         model_path=None, size="n", task="semantic", nb_classes=2, device="cpu"
     )
     res = first.train(epochs=1, **common)
-    saved = load_trusted_torch_file(
+    saved = load_untrusted_torch_file(
         res["last_checkpoint"], map_location="cpu", context="test"
     )
     assert saved["best_metric_key"] == "metrics/mIoU"

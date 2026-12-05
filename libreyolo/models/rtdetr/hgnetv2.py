@@ -402,10 +402,14 @@ class HGNetv2(nn.Module):
         if pretrained:
             if isinstance(pretrained, bool) or "http" in pretrained:
                 state = torch.hub.load_state_dict_from_url(
-                    download_url, map_location="cpu"
+                    download_url, map_location="cpu", weights_only=True
                 )
             else:
-                state = torch.load(pretrained, map_location="cpu")
+                from ...utils.serialization import load_untrusted_torch_file
+
+                state = load_untrusted_torch_file(
+                    pretrained, map_location="cpu", context="HGNetv2 weights"
+                )
             self.load_state_dict(state)
             print(f"Load HGNetv2_{name} state_dict")
 

@@ -615,7 +615,9 @@ class LibreEC(BaseModel):
             raise FileNotFoundError(f"EC weights file not found: {model_path}")
 
         try:
-            loaded = torch.load(model_path, map_location="cpu", weights_only=False)
+            loaded = load_untrusted_torch_file(
+                model_path, map_location="cpu", context="EC weights"
+            )
             self._cache_checkpoint_train_config(loaded)
             state_dict = unwrap_ec_checkpoint(loaded)
             state_dict = self._strip_ddp_prefix(dict(state_dict))

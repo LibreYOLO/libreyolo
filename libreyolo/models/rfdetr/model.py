@@ -18,7 +18,7 @@ from ...tasks import normalize_task, task_to_suffix
 from ...training.callbacks import TrainCallbacks
 from ...utils.coco import COCO91_TO_COCO80
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ...validation.preprocessors import RFDETRValPreprocessor
 from ..base import BaseModel
 from ..base.model import _drop_disabled_eval_interval
@@ -528,7 +528,7 @@ class LibreRFDETR(BaseModel):
             return None
         if isinstance(model_path, str):
             try:
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR size detection",
@@ -560,7 +560,7 @@ class LibreRFDETR(BaseModel):
         )
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR task detection",
@@ -591,7 +591,7 @@ class LibreRFDETR(BaseModel):
         """Check if weights contain a segmentation head."""
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR segmentation detection",
@@ -610,7 +610,7 @@ class LibreRFDETR(BaseModel):
         """Check if weights contain a keypoint head."""
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR pose detection",
@@ -965,7 +965,7 @@ class LibreRFDETR(BaseModel):
                     from ...utils.download import download_weights
 
                     download_weights(model_path, self.size)
-                loaded = load_trusted_torch_file(
+                loaded = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR weights",
@@ -1260,7 +1260,7 @@ class LibreRFDETR(BaseModel):
         if not path.exists():
             return False
 
-        checkpoint = load_trusted_torch_file(
+        checkpoint = load_untrusted_torch_file(
             path,
             map_location="cpu",
             context="RF-DETR resume checkpoint probe",

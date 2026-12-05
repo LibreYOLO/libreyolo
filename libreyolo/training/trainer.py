@@ -41,7 +41,7 @@ from ..utils.image_size import imgsz_to_hw, round_imgsz_to_stride
 from ..utils.serialization import (
     SCHEMA_VERSION,
     build_class_names,
-    load_trusted_torch_file,
+    load_untrusted_torch_file,
     validate_checkpoint_metadata,
     wrap_libreyolo_checkpoint,
 )
@@ -3766,7 +3766,7 @@ class BaseTrainer(ABC):
                     checkpoint_error = f"best checkpoint not found: {best_path}"
                 else:
                     try:
-                        checkpoint = load_trusted_torch_file(
+                        checkpoint = load_untrusted_torch_file(
                             best_path,
                             map_location="cpu",
                             context="precise BN best checkpoint",
@@ -4116,7 +4116,7 @@ class BaseTrainer(ABC):
         self, path: Path
     ) -> Optional[Tuple[Dict[str, torch.Tensor], float]]:
         try:
-            blob = load_trusted_torch_file(
+            blob = load_untrusted_torch_file(
                 path, map_location="cpu", context="average_best seed checkpoint"
             )
         except Exception as exc:
@@ -4334,7 +4334,7 @@ class BaseTrainer(ABC):
             raise FileNotFoundError(f"Resume checkpoint not found: {checkpoint_path}")
 
         logger.info(f"Resuming from {checkpoint_path}")
-        checkpoint = load_trusted_torch_file(
+        checkpoint = load_untrusted_torch_file(
             checkpoint_path,
             map_location=self.device,
             context="training resume checkpoint",

@@ -500,12 +500,11 @@ class LibreYOLONAS(BaseModel):
     def _strict_loading(self) -> bool:
         return False
 
-    # SHA-256 of the official Deci CDN checkpoints (detection + pose). Auto-downloaded
-    # YOLO-NAS weights are third-party pickles that must be loaded with
-    # weights_only=False, so they are verified against these pins before being
-    # unpickled; a compromised/tampered CDN object then fails closed instead of
-    # executing code during model construction. Locally staged files are the
-    # user's own trust decision and are not re-verified.
+    # SHA-256 of the official Deci CDN checkpoints (detection, pose, OBB).
+    # Auto-downloaded YOLO-NAS weights are verified against these pins, so a
+    # tampered CDN object fails closed. Every file, downloaded or local, is
+    # then opened with the safe (weights_only) loader; the official files
+    # need nothing else.
     _DECI_CHECKPOINT_SHA256 = {
         "yolo_nas_s_coco.pth": "c1b1d9148ab8ae5d5984699547e850955ff9efccaf568c67b3d605acb4bfe1cb",
         "yolo_nas_m_coco.pth": "b194fc7fa196f76161c6356558bedf04fb99a62325a74a36a4bec3ca8ba48250",
@@ -562,8 +561,7 @@ class LibreYOLONAS(BaseModel):
             # proprietary license), so fetch them on demand from Deci's public
             # CDN — the same auto-download path every other family uses — rather
             # than hard-failing on a missing file. download_weights checksum-
-            # verifies the fetched pickle (via verify_downloaded_file) before we
-            # unpickle it below.
+            # verifies the fetched file (via verify_downloaded_file).
             from ...utils.download import download_weights
 
             download_weights(model_path, self.size)
@@ -571,7 +569,9 @@ class LibreYOLONAS(BaseModel):
             raise FileNotFoundError(f"Model weights file not found: {model_path}")
 
         try:
-            loaded = torch.load(model_path, map_location="cpu", weights_only=False)
+            loaded = load_untrusted_torch_file(
+                model_path, map_location="cpu", context="YOLO-NAS weights"
+            )
             self._cache_checkpoint_train_config(loaded)
             state_dict = unwrap_yolonas_checkpoint(loaded)
             state_dict = self._strip_ddp_prefix(dict(state_dict))

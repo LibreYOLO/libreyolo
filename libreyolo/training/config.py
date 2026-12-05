@@ -4,9 +4,12 @@ import logging
 import math
 import warnings
 from dataclasses import asdict, dataclass, fields
+from enum import Enum
 from numbers import Real
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, List, Optional, Tuple, Union
+
+import numpy as np
 import yaml
 
 from libreyolo.data.utils import normalize_classes_field
@@ -93,6 +96,47 @@ def load_train_cfg(path) -> dict:
         # they cannot be rebuilt from it, so pass augmentations= again.
         raw.pop("augmentations")
     return raw
+
+
+def _plain(value, *, saving: bool = False):
+    """``value`` with every number a plain Python number, inside lists and tuples too.
+
+    NumPy numbers and arrays, and subclasses of ``float`` and ``int``, become
+    plain numbers and lists; list and tuple subclasses become a plain list or
+    tuple. That is what reaches the optimizer, whose state is saved in the
+    checkpoint. With ``saving`` the result is what YAML and checkpoints store,
+    which the safe checkpoint loader can read back: dicts are walked, ranges
+    and sets become lists, paths become text, enum members their value, and
+    ``str`` subclasses plain text.
+    """
+    if isinstance(value, np.ndarray):
+        # Walk the list too: an object array keeps NumPy numbers inside it.
+        return _plain(value.tolist(), saving=saving)
+    if isinstance(value, np.generic):
+        item = value.item()
+        # ``np.longdouble`` has no Python equivalent and returns itself.
+        return float(item) if isinstance(item, np.generic) else item
+    if isinstance(value, (list, tuple)):
+        kind = tuple if isinstance(value, tuple) else list
+        return kind(_plain(item, saving=saving) for item in value)
+    for number in (float, int):
+        if isinstance(value, number) and type(value) not in (number, bool):
+            return number(value)
+    if not saving:
+        return value
+    if isinstance(value, dict):
+        return {
+            _plain(k, saving=True): _plain(v, saving=True) for k, v in value.items()
+        }
+    if isinstance(value, (range, set, frozenset)):
+        return [_plain(item, saving=True) for item in value]
+    if isinstance(value, PurePath):
+        return str(value)
+    if isinstance(value, Enum):
+        return _plain(value.value, saving=True)
+    if isinstance(value, str) and type(value) is not str:
+        return str(value)
+    return value
 
 
 @dataclass(kw_only=True)
@@ -421,7 +465,10 @@ class TrainConfig:
                 + _typo_hint(unknown, valid),
                 stacklevel=2,
             )
-        filtered = {k: v for k, v in kwargs.items() if k in valid}
+        # Numbers become plain ones here (``lr0=np.float64(0.001)`` from a
+        # sweep): the checkpoint stores this config and the optimizer built
+        # from it, and the safe loader does not unpickle NumPy objects.
+        filtered = {k: _plain(v) for k, v in kwargs.items() if k in valid}
         config = cls(**filtered)
         if not val:
             config.eval_interval = 0
@@ -432,7 +479,7 @@ class TrainConfig:
         augmentations = self.augmentations
         self.augmentations = None
         try:
-            d = asdict(self)
+            d = _plain(asdict(self), saving=True)
         finally:
             self.augmentations = augmentations
         # Callables cannot go into YAML or a safe-loadable checkpoint: record

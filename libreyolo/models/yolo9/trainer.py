@@ -159,10 +159,10 @@ class YOLO9Trainer(BaseTrainer):
             self.wrapper_model._maybe_enable_aux_from_path(
                 checkpoint_path, getattr(self.config, "aux_weight", 0.25)
             )
-            from libreyolo.utils.serialization import load_trusted_torch_file
+            from libreyolo.utils.serialization import load_untrusted_torch_file
             from libreyolo.preprocess.letterbox import normalize_letterbox_pad
 
-            checkpoint = load_trusted_torch_file(
+            checkpoint = load_untrusted_torch_file(
                 checkpoint_path,
                 map_location="cpu",
                 context="yolo9 resume letterbox probe",

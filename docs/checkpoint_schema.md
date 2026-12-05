@@ -400,6 +400,59 @@ weight scale is tensorwise rather than per-output-channel. Loaders that see
   finalizing device. This layout is the stable contract for external
   exporters and runtimes.
 
+## Loading Safety
+
+LibreYOLO opens every `.pt` file with PyTorch's safe loader
+(`torch.load(..., weights_only=True)`). The `LibreYOLO()` factory, the
+model-family classes, `train(resume=...)` and its `best.pt`/`last.pt` reads,
+the Hugging Face loader and the backbone loaders go through
+`libreyolo.utils.serialization.load_untrusted_torch_file`. A few readers of
+auxiliary weights (ReID, weight averaging, generation models, pretrained
+backbone downloads) call `torch.load(..., weights_only=True)` directly.
+
+A file can only hold tensors, plain containers and numbers, plus two inert
+types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
+`pathlib` paths (training checkpoints written before paths were saved as
+text). `load_untrusted_torch_file` allows those two only for a file that
+holds one, and only while it loads it; PyTorch's own safe-globals list is left
+as it was, and an ordinary load never touches it. Anything else is refused, so
+opening a file does not unpickle arbitrary objects from it.
+Checkpoints write their config as plain data: paths as text, NumPy numbers and
+arrays as Python numbers and lists, enum members as their value.
+
+The loader raises `CheckpointLoadError` (a `pickle.UnpicklingError`). Callers
+above it, such as the `LibreYOLO()` factory, may wrap it in a `RuntimeError`
+that keeps it as the cause.
+
+Limits:
+
+- The protection is PyTorch's. PyTorch before 2.10, and 2.14, have known bugs
+  that let a crafted file run code or read local files even in this mode
+  (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83).
+  `load_untrusted_torch_file` warns once per process on those versions. Use
+  PyTorch 2.15 or newer for files you do not trust.
+- A training checkpoint written by an earlier version is refused when its
+  settings held NumPy values or other objects (for example
+  `lr0=np.float64(0.001)`). If you trust the file, register the types it needs
+  with `torch.serialization.add_safe_globals([...])` before loading it; new
+  checkpoints do not need this.
+- PyTorch's list of allowed types is one per process. While a file that needs
+  the two inert types is loading, other `torch.load(weights_only=True)` calls
+  in the same process accept them too, and a process forked at that moment
+  keeps them allowed.
+- A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
+  runs, and it has no safe mode. Only open TorchScript files you trust.
+- Some families run code from what they load by design: VLMs that need
+  `trust_remote_code` run the Python modules of a local model directory, and
+  the external 3D runtimes (DetAny3D, MoOD3D, WildDet3D) hand their config
+  and checkpoint files to the upstream project's own loader. Only point those
+  at sources you trust.
+
+A unit test opens a file that would run code when unpickled through the
+`LibreYOLO()` factory and the main model-family classes, and an AST check
+fails CI on any `torch.load` or `load_state_dict_from_url` call in
+`libreyolo/` without `weights_only=True`.
+
 ## Training Checkpoints
 
 Trainer checkpoints use the same required metadata core and may also contain

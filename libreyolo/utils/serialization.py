@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import inspect
+import os
+import pickle
+import threading
 import warnings
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -47,6 +51,53 @@ def get_libreyolo_version() -> str:
         return "0.0.0.dev0"
 
 
+# Non-tensor types that real LibreYOLO-loadable checkpoints carry: upstream
+# RF-DETR weights store their training ``args`` as an ``argparse.Namespace``,
+# and training checkpoints written before paths were saved as text hold
+# ``pathlib`` paths in their config. Both rebuild as inert data (no code
+# runs), unlike arbitrary pickled objects. They are allowed only for a file
+# that holds one, on a second pass after PyTorch refuses it (``_torch_load``).
+_PATH_TYPE_NAMES = (
+    "PurePath",
+    "PurePosixPath",
+    "PureWindowsPath",
+    "Path",
+    "PosixPath",
+    "WindowsPath",
+)
+
+
+# How PyTorch names those types when it refuses a file that holds one.
+_INERT_TYPE_MODULES = ("argparse.Namespace", "pathlib.")
+
+
+def _torch_version() -> tuple[int, int]:
+    try:
+        major, minor = str(torch.__version__).split("+")[0].split(".")[:2]
+        return int(major), int(minor)
+    except (AttributeError, ValueError):
+        return (0, 0)
+
+
+def checkpoint_safe_globals() -> list[Any]:
+    """Types every LibreYOLO checkpoint load allows besides tensors and containers."""
+    import argparse
+    import pathlib
+
+    path_types = [getattr(pathlib, name) for name in _PATH_TYPE_NAMES]
+    entries: list[Any] = [argparse.Namespace, *path_types]
+    if _torch_version() >= (2, 6):
+        # Python 3.13 moved the path classes to ``pathlib._local``, so a file
+        # written on one side of 3.13 names them differently from the other.
+        # torch >= 2.6 accepts (class, "module.name") aliases for that.
+        for name, cls in zip(_PATH_TYPE_NAMES, path_types):
+            for module in ("pathlib", "pathlib._local"):
+                alias = f"{module}.{name}"
+                if alias != f"{cls.__module__}.{cls.__qualname__}":
+                    entries.append((cls, alias))
+    return entries
+
+
 def _supports_weights_only() -> bool:
     """Return whether the installed torch.load supports ``weights_only``."""
     try:
@@ -56,41 +107,137 @@ def _supports_weights_only() -> bool:
     return "weights_only" in signature.parameters
 
 
+_warned_vulnerable_torch = False
+
+
+def _warn_if_torch_is_vulnerable() -> None:
+    """Say once when this PyTorch has known holes in ``weights_only`` loading.
+
+    PyTorch before 2.10 can be made to run code from a crafted file even with
+    ``weights_only=True`` (CVE-2025-32434, CVE-2026-24747), and 2.14 can be made
+    to read local files (GHSA-v32g-mr63-3j83, fixed in 2.15).
+    """
+    global _warned_vulnerable_torch
+    version = _torch_version()
+    if _warned_vulnerable_torch or version == (0, 0):
+        return
+    if version >= (2, 10) and version != (2, 14):
+        return
+    _warned_vulnerable_torch = True
+    warnings.warn(
+        f"PyTorch {torch.__version__} has known security bugs in safe checkpoint "
+        "loading (weights_only=True): a crafted file can still run code or read "
+        "local files. Upgrade to PyTorch 2.15 or newer before opening "
+        "checkpoints you do not trust.",
+        RuntimeWarning,
+        stacklevel=4,
+    )
+
+
+# One LibreYOLO load at a time: the allowed types are registered for the
+# duration of a load, and a load that finishes first must not unregister them
+# under another. Reentrant, so a load started inside another does not block.
+_LOAD_LOCK = threading.RLock()
+
+
+def _reset_load_lock() -> None:
+    """Give a forked child its own lock.
+
+    The parent's lock may be held by a thread that does not exist in the child.
+    """
+    global _LOAD_LOCK
+    _LOAD_LOCK = threading.RLock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_load_lock)
+
+
+@contextlib.contextmanager
+def _scoped_safe_types(entries: list[Any]):
+    """Allow ``entries`` for one load, then leave PyTorch's registry as it was.
+
+    Only entries not registered yet are added, so a type the caller registered
+    is still there afterwards. One limit is PyTorch's own: a type that another
+    thread registers while a load is using it is removed with it.
+    """
+    if not entries:
+        yield
+        return
+    serialization = torch.serialization
+    with _LOAD_LOCK:
+        registered = serialization.get_safe_globals()
+        entries = [entry for entry in entries if entry not in registered]
+        if hasattr(serialization, "safe_globals"):
+            with serialization.safe_globals(entries):
+                yield
+            return
+        # torch 2.4 has no scoped context, and ``get_safe_globals`` hands out
+        # its own list there: take out exactly what was added, one entry at a
+        # time, so a type another thread registers meanwhile is kept.
+        serialization.add_safe_globals(entries)
+        try:
+            yield
+        finally:
+            registered = serialization.get_safe_globals()
+            for entry in entries:
+                if entry in registered:
+                    registered.remove(entry)
+
+
 def _torch_load(
     path: str | Path,
     *,
     map_location: Any,
-    weights_only: bool,
     context: str,
     safe_globals: list[Any] | tuple[Any, ...] | None = None,
 ):
-    load_kwargs = {"map_location": map_location}
-
-    if _supports_weights_only():
-        load_kwargs["weights_only"] = weights_only
-        if weights_only and safe_globals:
-            safe_globals_context = getattr(
-                getattr(torch, "serialization", None),
-                "safe_globals",
-                None,
-            )
-            if safe_globals_context is None:
-                raise RuntimeError(
-                    f"Safe loading for {context} requires a PyTorch build that "
-                    "supports torch.serialization.safe_globals(...)."
-                )
-            with safe_globals_context(list(safe_globals)):
-                return torch.load(path, **load_kwargs)
-        return torch.load(path, **load_kwargs)
-
-    if weights_only:
+    if not _supports_weights_only():
         raise RuntimeError(
             f"Safe loading for {context} requires a PyTorch build that supports "
-            "torch.load(..., weights_only=...). Upgrade PyTorch or use a trusted "
-            "checkpoint workflow."
+            "torch.load(..., weights_only=...). Upgrade PyTorch."
         )
+    _warn_if_torch_is_vulnerable()
+    extras = list(safe_globals or ())
+    try:
+        try:
+            with _scoped_safe_types(extras):
+                return torch.load(path, map_location=map_location, weights_only=True)
+        except pickle.UnpicklingError as exc:
+            # Only a file that holds one of the inert checkpoint types gets
+            # them registered, so an ordinary load never touches PyTorch's
+            # process-wide list of allowed types.
+            if not any(name in str(exc) for name in _INERT_TYPE_MODULES):
+                raise
+        with _scoped_safe_types(checkpoint_safe_globals() + extras):
+            return torch.load(path, map_location=map_location, weights_only=True)
+    except pickle.UnpicklingError as exc:
+        if "global" not in str(exc).lower():
+            raise CheckpointLoadError(
+                f"Could not read {context} from {path}. The file may not be a "
+                "PyTorch checkpoint (for example a Git LFS pointer or a saved "
+                "error page), or it holds data this PyTorch version does not "
+                f"load safely.\nPyTorch said: {exc}"
+            ) from exc
+        raise CheckpointLoadError(
+            f"Refused to load {context} from {path}: it contains Python objects "
+            "that LibreYOLO does not unpickle, because unpickling arbitrary "
+            "objects can run code from the file. The official weights and "
+            "checkpoints written by this version of LibreYOLO do not need "
+            "this; a training checkpoint from an older version can, when its "
+            "settings held NumPy values or other objects. If you trust this "
+            "file and know which types it needs, register them with "
+            "torch.serialization.add_safe_globals([...]) before loading.\n"
+            f"PyTorch said: {exc}"
+        ) from exc
 
-    return torch.load(path, **load_kwargs)
+
+class CheckpointLoadError(pickle.UnpicklingError):
+    """Raised when the safe loader cannot or will not read a checkpoint.
+
+    An ``UnpicklingError`` like the torch error it wraps, so callers that
+    catch that keep working.
+    """
 
 
 def load_untrusted_torch_file(
@@ -100,28 +247,17 @@ def load_untrusted_torch_file(
     context: str = "model weights",
     safe_globals: list[Any] | tuple[Any, ...] | None = None,
 ):
-    """Safely load a user-supplied torch file."""
+    """Load a torch file without running code from it (``weights_only=True``).
+
+    The model and training checkpoints LibreYOLO reads go through here,
+    including the ones it wrote itself: a file on disk can have been swapped
+    or downloaded, so none is trusted to carry code.
+    """
     return _torch_load(
         path,
         map_location=map_location,
-        weights_only=True,
         context=context,
         safe_globals=safe_globals,
-    )
-
-
-def load_trusted_torch_file(
-    path: str | Path,
-    *,
-    map_location: Any = "cpu",
-    context: str = "trusted checkpoint",
-):
-    """Load a trusted internal torch checkpoint with full metadata."""
-    return _torch_load(
-        path,
-        map_location=map_location,
-        weights_only=False,
-        context=context,
     )
 
 

@@ -421,7 +421,7 @@ def test_segformer_train_smoke(tmp_path):
 
 def test_segformer_checkpoint_round_trip(tmp_path):
     from libreyolo.models.segformer.model import LibreSegformer
-    from libreyolo.utils.serialization import load_trusted_torch_file
+    from libreyolo.utils.serialization import load_untrusted_torch_file
 
     yaml_path = _make_semantic_yaml(tmp_path)
     m = LibreSegformer(model_path=None, size="b0", task="semantic", nb_classes=2, device="cpu")
@@ -442,7 +442,7 @@ def test_segformer_checkpoint_round_trip(tmp_path):
     ckpt_path = res.get("best_checkpoint") or res.get("last_checkpoint")
     assert ckpt_path is not None
 
-    ckpt = load_trusted_torch_file(ckpt_path, map_location="cpu", context="test")
+    ckpt = load_untrusted_torch_file(ckpt_path, map_location="cpu", context="test")
     assert ckpt.get("model_family") == "segformer"
     assert ckpt.get("task") == "semantic"
     assert ckpt.get("nc") == 2
