@@ -215,7 +215,7 @@ def test_obb_validator_infers_nc_from_names_when_nc_is_missing(tmp_path):
     assert metrics["metrics/mAP50"] == pytest.approx(1.0)
 
 
-def test_obb_validator_pads_short_names_to_nc(tmp_path):
+def test_obb_validator_rejects_nc_above_the_number_of_names(tmp_path):
     data_yaml = _write_obb_dataset(tmp_path)
     data_yaml.write_text(
         "path: " + str(tmp_path).replace("\\", "/") + "\n"
@@ -234,13 +234,9 @@ def test_obb_validator_pads_short_names_to_nc(tmp_path):
         iou_thresholds=(0.5,),
         save_dir=str(tmp_path / "val_run"),
     )
-    validator = OBBValidator(_WideDummyOBBModel(), config)
 
-    metrics = validator.run()
-
-    assert validator.nc == 2
-    assert validator.class_names == ["rect", "class_1"]
-    assert metrics["metrics/mAP50"] == pytest.approx(1.0)
+    with pytest.raises(ValueError, match="nc=2 but 'names' has 1;"):
+        OBBValidator(_WideDummyOBBModel(), config).run()
 
 
 def test_obb_validator_skips_invalid_ground_truth_rows(tmp_path, caplog):

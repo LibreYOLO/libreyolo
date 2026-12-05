@@ -363,6 +363,7 @@ def load_data_config(
     *,
     single_cls: bool = False,
     classes: Optional[List[int]] = None,
+    validate_classes: bool = True,
 ) -> Dict:
     """
     Load dataset configuration from YAML file.
@@ -393,6 +394,16 @@ def load_data_config(
             ids not present. Source annotations are untouched. Combined with
             ``single_cls``, the kept classes collapse to one merged class
             (``{orig_id: 0}``) instead.
+        validate_classes: Check that ``nc`` matches the number of ``names``
+            when the YAML declares both, before any download and before the
+            ``single_cls``/``classes`` overrides. Only tools that inspect
+            broken YAMLs (LibreDoctor) turn it off.
+
+    Raises:
+        FileNotFoundError: If the dataset YAML cannot be found.
+        ValueError: If the configuration is invalid, including, when
+            ``validate_classes`` is set, an ``nc`` that is not a whole number
+            or differs from the number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
@@ -414,6 +425,9 @@ def load_data_config(
     # Load YAML
     with open(yaml_path, "r") as f:
         config = yaml.safe_load(f)
+
+    if validate_classes:
+        _check_nc_matches_names(config, yaml_path)
 
     from ..utils.event_histogram import validate_input_profile
     profile = validate_input_profile(config.get("input_profile"))
@@ -505,6 +519,39 @@ def load_data_config(
         config["names"] = {0: "object"}
 
     return config
+
+
+def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
+    """Raise if a dataset YAML declares an ``nc`` that disagrees with ``names``.
+
+    Skipped when the YAML root is not a mapping, when ``nc`` or ``names`` is
+    omitted, or when ``names`` is not a list, tuple or dict. ``nc`` may be an
+    int, a whole-number float or a string of digits; ``nc: 0`` with
+    ``names: []`` is a valid empty project.
+    """
+    if not isinstance(config, dict):
+        return
+    nc = config.get("nc")
+    names = config.get("names")
+    if nc is None or not isinstance(names, (list, tuple, dict)):
+        return
+    count = None
+    if isinstance(nc, int) and not isinstance(nc, bool):
+        count = nc
+    elif isinstance(nc, float) and nc.is_integer():
+        count = int(nc)
+    elif isinstance(nc, str) and nc.strip().isdecimal():
+        count = int(nc)
+    if count is None:
+        raise ValueError(
+            f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
+            "number of classes."
+        )
+    if count != len(names):
+        raise ValueError(
+            f"Dataset YAML {yaml_path} declares nc={count} but 'names' has "
+            f"{len(names)}; nc must equal the number of names."
+        )
 
 
 def _resolve_coco_annotation_paths(config: Dict, dataset_path: Path) -> None:

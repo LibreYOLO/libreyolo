@@ -258,8 +258,10 @@ class LibreDEIM(BaseModel):
                 single_cls=bool(kwargs.get("single_cls", False)),
             )
             data = data_config.get("yaml_file", data)
+        except ValueError:
+            raise
         except Exception as e:
-            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}") from e
 
         yaml_nc = data_config.get("nc")
         yaml_names = data_config.get("names")
