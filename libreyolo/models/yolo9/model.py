@@ -1084,7 +1084,7 @@ class LibreYOLO9(BaseModel):
         Returns:
             Training results dict with final_loss, best_mAP50, best_mAP50_95, etc.
         """
-        if normalize_task(self.task) == "pose":
+        if normalize_task(getattr(self, "task", None) or "detect") == "pose":
             return self._train_pose(
                 data,
                 epochs=epochs,
