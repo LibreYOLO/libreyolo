@@ -343,8 +343,10 @@ def load_data_config(
             broken YAMLs (LibreDoctor) turn it off.
 
     Raises:
-        ValueError: If ``validate_classes`` is set and ``nc`` is not a whole
-            number or differs from the number of ``names``.
+        FileNotFoundError: If the dataset YAML cannot be found.
+        ValueError: If the configuration is invalid, including, when
+            ``validate_classes`` is set, an ``nc`` that is not a whole number
+            or differs from the number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
@@ -490,8 +492,8 @@ def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
         )
     if count != len(names):
         raise ValueError(
-            f"Dataset YAML {yaml_path} declares nc={count} but 'names' lists "
-            f"{len(names)} classes; nc must equal the number of names."
+            f"Dataset YAML {yaml_path} declares nc={count} but 'names' has "
+            f"{len(names)}; nc must equal the number of names."
         )
 
 

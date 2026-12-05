@@ -166,12 +166,12 @@ def _write_class_yaml(tmp_path: Path, **fields) -> Path:
 def test_load_data_config_rejects_nc_that_disagrees_with_names(tmp_path, nc, names):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=names)
 
-    with pytest.raises(ValueError, match=rf"nc={nc} but 'names' lists 2 classes") as exc:
+    with pytest.raises(ValueError, match=rf"nc={nc} but 'names' has 2;") as exc:
         load_data_config(str(yaml_path), autodownload=False)
     assert str(yaml_path) in str(exc.value)
 
 
-@pytest.mark.parametrize("nc", [2, 2.0, "2"])
+@pytest.mark.parametrize("nc", [2, 2.0, "2", " 2 "])
 def test_load_data_config_accepts_a_whole_number_nc_that_matches_names(tmp_path, nc):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
 
@@ -210,7 +210,7 @@ def test_load_data_config_skips_the_class_check_without_both_counts(tmp_path, fi
 def test_load_data_config_rejects_nc_with_empty_names(tmp_path):
     yaml_path = _write_class_yaml(tmp_path, nc=2, names=[])
 
-    with pytest.raises(ValueError, match="nc=2 but 'names' lists 0 classes"):
+    with pytest.raises(ValueError, match="nc=2 but 'names' has 0;"):
         load_data_config(str(yaml_path), autodownload=False)
 
 
@@ -222,7 +222,7 @@ def test_load_data_config_checks_classes_before_single_cls_and_classes(
 ):
     yaml_path = _write_class_yaml(tmp_path, nc=2, names=["cat", "dog", "bird"])
 
-    with pytest.raises(ValueError, match="nc=2 but 'names' lists 3 classes"):
+    with pytest.raises(ValueError, match="nc=2 but 'names' has 3;"):
         load_data_config(str(yaml_path), autodownload=False, **overrides)
 
 
@@ -237,7 +237,7 @@ def test_load_data_config_checks_classes_before_downloading(tmp_path, monkeypatc
         tmp_path, nc=3, names=["cat", "dog"], download="https://example.com/data.zip"
     )
 
-    with pytest.raises(ValueError, match="nc=3 but 'names' lists 2 classes"):
+    with pytest.raises(ValueError, match="nc=3 but 'names' has 2;"):
         load_data_config(str(yaml_path), autodownload=True)
 
 

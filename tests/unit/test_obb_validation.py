@@ -235,7 +235,7 @@ def test_obb_validator_rejects_nc_above_the_number_of_names(tmp_path):
         save_dir=str(tmp_path / "val_run"),
     )
 
-    with pytest.raises(ValueError, match="nc=2 but 'names' lists 1 classes"):
+    with pytest.raises(ValueError, match="nc=2 but 'names' has 1;"):
         OBBValidator(_WideDummyOBBModel(), config).run()
 
 

@@ -262,6 +262,7 @@ def test_export_keeps_names_omitted_when_the_source_yaml_has_only_nc(tmp_path):
 def test_export_writes_empty_names_for_an_empty_project(tmp_path):
     import yaml
 
+    from libreyolo.data.utils import load_data_config
     from libreyolo.label.dataset import DatasetSession
     from libreyolo.label.export import export_dataset
 
@@ -277,6 +278,7 @@ def test_export_writes_empty_names_for_an_empty_project(tmp_path):
     exported = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
     assert exported["nc"] == 0
     assert exported["names"] == []
+    load_data_config(str(out / "data.yaml"), autodownload=False)
 
 
 def test_export_refuses_nonempty_destination(tmp_path):
