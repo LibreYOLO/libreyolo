@@ -138,6 +138,15 @@ def test_img2flow_path_mirrors_tree_and_extension(tmp_path):
     assert img2flow_path(frame, flow_format="npy").suffix == ".npy"
 
 
+def test_img2flow_path_never_returns_the_frame_itself(tmp_path):
+    frame = tmp_path / "val" / "seq" / "frame_000.png"
+    _write_frame(frame, 10)
+
+    assert img2flow_path(frame) == frame.with_suffix(".flo")
+    with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+        img2flow_path(frame, flow_format="kitti")
+
+
 @pytest.mark.parametrize("flow_format", ["flo", "kitti", "npy"])
 def test_dataset_yields_n_minus_one_pairs_per_sequence(tmp_path, flow_format):
     yaml_path = _make_dataset(tmp_path, flow_format=flow_format)

@@ -1,5 +1,6 @@
 """Unit tests for the semantic-segmentation dataset."""
 
+import os
 import random
 from pathlib import Path
 
@@ -52,6 +53,31 @@ class TestMaskPairing:
     def test_img2mask_paths_custom_dir(self):
         paths = img2mask_paths([Path("/data/images/val/x.jpg")], masks_dir="ann")
         assert paths == [Path("/data/ann/val/x.png")]
+
+    def test_img2mask_paths_never_returns_the_image_itself(self, tmp_path):
+        image = tmp_path / "val" / "a.png"
+        _write_image(image, 8, 8)
+
+        with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+            img2mask_paths([image])
+
+        sibling = tmp_path / "val" / "a.tif"
+        _write_mask(sibling, np.zeros((8, 8), dtype=np.uint8))
+        assert img2mask_paths([image]) == [sibling]
+
+    def test_img2mask_paths_skips_a_hardlinked_alias_of_the_image(self, tmp_path):
+        image = tmp_path / "images" / "val" / "a.png"
+        _write_image(image, 8, 8)
+        alias = tmp_path / "masks" / "val" / "a.png"
+        alias.parent.mkdir(parents=True)
+        os.link(image, alias)
+
+        with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+            img2mask_paths([image])
+
+        sibling = tmp_path / "masks" / "val" / "a.tif"
+        _write_mask(sibling, np.zeros((8, 8), dtype=np.uint8))
+        assert img2mask_paths([image]) == [sibling]
 
 
 class TestSemanticDatasetMasks:

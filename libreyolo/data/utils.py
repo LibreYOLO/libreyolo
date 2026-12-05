@@ -16,7 +16,7 @@ import os
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Dict, List, Optional, Union
 from urllib.parse import urlparse
 
@@ -237,6 +237,63 @@ def img2label_paths(img_paths: List[Path]) -> List[Path]:
         label_paths.append(label_path)
 
     return label_paths
+
+
+def replace_images_dir(path: Union[str, PurePath], target_dir: str) -> PurePath:
+    """Replace the last directory named exactly ``images`` with ``target_dir``.
+
+    Dense targets (semantic masks, depth, flow, edge and normal maps) mirror
+    the images tree this way. Only a whole directory component matches, so
+    ``images_v2/`` and a file named ``images_0001.png`` are kept, and an outer
+    ``images`` directory is left alone when a nested one exists. Without an
+    ``images`` directory the path is returned unchanged.
+
+    A ``str`` is returned as a :class:`~pathlib.Path`; any other path keeps
+    its type, so a ``PureWindowsPath`` stays one on POSIX.
+    """
+    path = Path(path) if isinstance(path, str) else path
+    parts = list(path.parts)
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] == "images":
+            parts[index] = target_dir
+            return type(path)(*parts)
+    return path
+
+
+def is_same_file(a: PurePath, b: PurePath) -> bool:
+    """Return whether ``a`` and ``b`` name the same file.
+
+    Equal paths always match. Different paths match when both exist and
+    resolve to one file: a case-only difference on a case-insensitive file
+    system, a symlink, or a hard link.
+    """
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def reject_self_target(img_path: PurePath, target: PurePath, target_dir: str) -> PurePath:
+    """Return ``target``, or raise if it is the image file itself.
+
+    A required dense target resolves to its own image, for example, when the
+    image path has no ``images`` directory and the target keeps the image's
+    name and extension, or when the target is a link to the image or differs
+    only in case on a case-insensitive file system. Reading the image as its
+    target would silently corrupt training and validation.
+
+    Raises:
+        FileNotFoundError: If ``target`` and ``img_path`` are the same file.
+    """
+    if is_same_file(img_path, target):
+        raise FileNotFoundError(
+            f"The target for image {img_path} resolves to the image itself "
+            f"({target}). Each target needs its own file, under the "
+            f"'{target_dir}' directory that mirrors the 'images' directory."
+        )
+    return target
 
 
 def normalize_classes_field(

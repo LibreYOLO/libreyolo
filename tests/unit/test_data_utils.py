@@ -7,12 +7,20 @@ import pytest
 import yaml
 from PIL import Image
 
+from libreyolo.data.depth_dataset import img2depth_paths
+from libreyolo.data.edge_dataset import img2edge_mask_paths, img2edge_paths
+from libreyolo.data.flow_dataset import img2flow_path
+from libreyolo.data.normal_dataset import img2normal_mask_paths, img2normal_paths
+from libreyolo.data.semantic_dataset import img2mask_paths
 from libreyolo.data.utils import (
     BUILTIN_DATASETS_DIR,
     get_img_files,
     get_coco_image_dir,
     img2label_paths,
+    is_same_file,
     load_data_config,
+    reject_self_target,
+    replace_images_dir,
     resolve_default_coco_image_dir,
 )
 
@@ -232,6 +240,128 @@ def test_img2label_paths_handles_platform_path_styles(image_path, expected_label
     labels = img2label_paths([image_path])
 
     assert str(labels[0]).replace("\\", "/") == expected_label.replace("\\", "/")
+
+
+@pytest.mark.parametrize(
+    ("image_path", "expected"),
+    [
+        ("images/train/a.png", "masks/train/a.png"),
+        (
+            "/d/images_projects/city/images/train/a.png",
+            "/d/images_projects/city/masks/train/a.png",
+        ),
+        ("/d/images/train/images_0001.png", "/d/masks/train/images_0001.png"),
+        ("/d/images/ds/images/val/a.png", "/d/images/ds/masks/val/a.png"),
+        ("/d/images_v2/train/a.png", "/d/images_v2/train/a.png"),
+        ("/d/val/images", "/d/val/images"),
+    ],
+)
+def test_replace_images_dir_swaps_only_the_last_images_directory(image_path, expected):
+    assert replace_images_dir(image_path, "masks") == Path(expected)
+    assert replace_images_dir(Path(image_path), "masks") == Path(expected)
+
+
+def test_replace_images_dir_keeps_the_path_type():
+    windows = replace_images_dir(PureWindowsPath(r"C:\d\images\val\a.png"), "masks")
+    posix = replace_images_dir(PurePosixPath("/d/images/val/a.png"), "masks")
+
+    assert type(windows) is PureWindowsPath
+    assert windows == PureWindowsPath(r"C:\d\masks\val\a.png")
+    assert type(posix) is PurePosixPath
+    assert posix == PurePosixPath("/d/masks/val/a.png")
+
+
+def test_is_same_file_matches_equal_paths_and_aliases_only(tmp_path):
+    image = tmp_path / "a.png"
+    image.write_bytes(b"x")
+    other = tmp_path / "b.png"
+    other.write_bytes(b"x")
+    hardlink = tmp_path / "link.png"
+    os.link(image, hardlink)
+
+    assert is_same_file(image, image)
+    assert is_same_file(tmp_path / "missing.png", tmp_path / "missing.png")
+    assert is_same_file(image, hardlink)
+    assert not is_same_file(image, other)
+    assert not is_same_file(image, tmp_path / "missing.png")
+
+
+def test_is_same_file_matches_a_case_alias_on_case_insensitive_file_systems(tmp_path):
+    image = tmp_path / "a.png"
+    image.write_bytes(b"x")
+    alias = tmp_path / "a.PNG"
+    if not alias.exists():
+        pytest.skip("case-sensitive file system")
+
+    assert is_same_file(image, alias)
+
+
+def test_reject_self_target_raises_only_for_the_image_itself(tmp_path):
+    image = tmp_path / "a.png"
+    image.write_bytes(b"x")
+    target = tmp_path / "masks" / "a.png"
+
+    assert reject_self_target(image, target, "masks") == target
+    with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+        reject_self_target(image, image, "masks")
+
+
+def _img2flow_paths(img_paths):
+    return [img2flow_path(path) for path in img_paths]
+
+
+@pytest.mark.parametrize(
+    ("mapper", "target_dir", "extension"),
+    [
+        (img2mask_paths, "masks", ".png"),
+        (img2depth_paths, "depths", ".png"),
+        (img2edge_paths, "edges", ".png"),
+        (img2normal_paths, "normals", ".png"),
+        (_img2flow_paths, "flows", ".flo"),
+    ],
+)
+@pytest.mark.parametrize(
+    ("image", "target"),
+    [
+        (
+            "images_projects/city/images/train/a.jpg",
+            "images_projects/city/{dir}/train/a{ext}",
+        ),
+        ("images/train/images_0001.jpg", "{dir}/train/images_0001{ext}"),
+        ("images/ds/images/val/a.jpg", "images/ds/{dir}/val/a{ext}"),
+        ("images_v2/train/a.jpg", "images_v2/train/a{ext}"),
+    ],
+)
+def test_dense_target_mappers_replace_only_the_last_images_directory(
+    tmp_path, monkeypatch, mapper, target_dir, extension, image, target
+):
+    monkeypatch.chdir(tmp_path)
+    expected = target.format(dir=target_dir, ext=extension)
+
+    assert mapper([tmp_path / image]) == [tmp_path / expected]
+    assert mapper([Path(image)]) == [Path(expected)]
+
+
+@pytest.mark.parametrize("mapper", [img2edge_mask_paths, img2normal_mask_paths])
+@pytest.mark.parametrize(
+    ("image", "mask"),
+    [
+        (
+            "images_projects/city/images/val/a.png",
+            "images_projects/city/masks/val/a.png",
+        ),
+        ("images/val/images_0001.png", "masks/val/images_0001.png"),
+        ("images/ds/images/val/a.png", "images/ds/masks/val/a.png"),
+    ],
+)
+def test_validity_mask_mappers_pair_masks_under_the_last_images_directory(
+    tmp_path, mapper, image, mask
+):
+    for relative in (image, mask):
+        (tmp_path / relative).parent.mkdir(parents=True, exist_ok=True)
+        Image.new("L", (4, 4)).save(tmp_path / relative)
+
+    assert mapper([tmp_path / image]) == [tmp_path / mask]
 
 
 def test_get_img_files_txt_keeps_existing_and_unmaterialized_entries(tmp_path):
