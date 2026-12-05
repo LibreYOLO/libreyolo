@@ -278,10 +278,11 @@ def is_same_file(a: PurePath, b: PurePath) -> bool:
 def reject_self_target(img_path: PurePath, target: PurePath, target_dir: str) -> PurePath:
     """Return ``target``, or raise if it is the image file itself.
 
-    A required dense target resolves to its own image when the image path has
-    no ``images`` directory and the target keeps the image's name and
-    extension; reading the image as its target would silently corrupt
-    training and validation.
+    A required dense target resolves to its own image, for example, when the
+    image path has no ``images`` directory and the target keeps the image's
+    name and extension, or when the target is a link to the image or differs
+    only in case on a case-insensitive file system. Reading the image as its
+    target would silently corrupt training and validation.
 
     Raises:
         FileNotFoundError: If ``target`` and ``img_path`` are the same file.

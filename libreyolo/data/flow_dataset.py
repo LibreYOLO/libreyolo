@@ -19,8 +19,8 @@ in different directories never pair with each other.
 The dataset YAML follows the common contract (``path``/``train``/``val``/
 ``test``) plus three flow keys:
 
-- ``flows_dir``: flow directory name substituted for ``images`` in each
-  frame path (default ``flows``).
+- ``flows_dir``: flow directory name substituted for the last ``images``
+  directory in each frame path (default ``flows``).
 - ``flow_format``: ``flo`` (Middlebury ``.flo``, the default), ``kitti``
   (16-bit RGB PNG, ``(value - 2**15) / 64`` with the blue channel as the
   validity mask) or ``npy`` (a ``(H, W, 2)`` float array; non-finite values

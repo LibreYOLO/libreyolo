@@ -13,8 +13,8 @@ metrics::
 The dataset YAML follows the common contract (``path``/``train``/``val``/
 ``test``/``names``) plus two semantic keys:
 
-- ``masks_dir``: mask directory name substituted for ``images`` in each image
-  path (default ``masks``). When the YAML omits ``masks_dir``, masks are
+- ``masks_dir``: mask directory name substituted for the last ``images``
+  directory in each image path (default ``masks``). When the YAML omits ``masks_dir``, masks are
   rasterized at load time from YOLO ``segment`` polygon labels and a
   ``background`` class is appended after the object classes.
 - ``label_mapping``: optional ``{source_id: train_id}`` remap applied to mask

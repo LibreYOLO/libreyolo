@@ -13,8 +13,8 @@ from loss and metrics::
 The dataset YAML follows the common contract (``path``/``train``/``val``/
 ``test``) plus two depth keys:
 
-- ``depths_dir``: depth directory name substituted for ``images`` in each
-  image path (default ``depths``).
+- ``depths_dir``: depth directory name substituted for the last ``images``
+  directory in each image path (default ``depths``).
 - ``depth_stem_suffix``: optional suffix appended to the image stem before
   searching for a depth extension. When omitted, both the same stem and the
   common ``_depth`` suffix are tried.

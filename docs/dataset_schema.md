@@ -388,8 +388,8 @@ YAML adds two optional keys on top of the common split contract:
 - `normals_dir`: normal-map directory name substituted for the last `images`
   directory (default `normals`).
 - `masks_dir`: optional validity-mask directory name substituted for the last
-  `images` directory (default `masks`). Missing same-stem mask files mean that sample has no
-  explicit mask.
+  `images` directory (default `masks`). Missing same-stem mask files mean that
+  sample has no explicit mask.
 
 ```yaml
 path: normal-dataset
