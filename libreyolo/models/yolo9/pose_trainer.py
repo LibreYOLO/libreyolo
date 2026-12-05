@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import random
-from typing import Dict, Type
 
 import cv2
 import numpy as np
@@ -28,9 +27,8 @@ from ...data import (
     pose_collate_fn,
 )
 from ...training.config import TrainConfig, YOLO9PoseConfig
-from ...training.trainer import BaseTrainer
-from .trainer import YOLO9Trainer
 from .pose_transforms import YOLO9PoseTrainTransform, YOLO9PoseValTransform
+from .trainer import YOLO9Trainer
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +47,7 @@ class YOLO9PoseTrainer(YOLO9Trainer):
     best_metric_key = "metrics/keypoints_mAP50-95"
 
     @classmethod
-    def _config_class(cls) -> Type[TrainConfig]:
+    def _config_class(cls) -> type[TrainConfig]:
         return YOLO9PoseConfig
 
     def get_model_tag(self) -> str:
@@ -213,11 +211,11 @@ class YOLO9PoseTrainer(YOLO9Trainer):
         )
         return train_ds
 
-    def get_loss_components(self, outputs: Dict) -> Dict[str, float]:
+    def get_loss_components(self, outputs: dict) -> dict[str, float]:
         keys = ("box", "cls", "dfl", "pose_reg", "pose_vis")
         return {k: outputs.get(k, 0.0) for k in keys}
 
-    def _checkpoint_extra_metadata(self) -> Dict:
+    def _checkpoint_extra_metadata(self) -> dict:
         extra = super()._checkpoint_extra_metadata()
         extra.update(
             {
@@ -228,7 +226,7 @@ class YOLO9PoseTrainer(YOLO9Trainer):
         )
         return extra
 
-    def on_forward(self, imgs: torch.Tensor, targets: torch.Tensor, polygons=None) -> Dict:
+    def on_forward(self, imgs: torch.Tensor, targets: torch.Tensor, polygons=None) -> dict:
         # The pose loss lives in the head (detect terms + keypoint terms).
         return self.model(imgs, targets=targets)
 
@@ -308,7 +306,7 @@ class YOLO9PoseTrainer(YOLO9Trainer):
         epoch: int,
         *,
         save_plots: bool | None = None,
-    ) -> Dict[str, float] | None:
+    ) -> dict[str, float] | None:
         if self.wrapper_model is None:
             logger.warning("Skipping pose mAP validation: wrapper_model is missing")
             return None

@@ -21,7 +21,7 @@ is fed the box columns only, with padding rows masked to ``cls = -1`` (the
 pose collate zero-pads, unlike the detection collate's ``-1``).
 """
 
-from typing import List, Optional, Sequence, Union
+from collections.abc import Sequence
 
 import torch
 import torch.nn.functional as F
@@ -42,7 +42,7 @@ class YOLO9PoseLoss(YOLO9Loss):
         num_keypoints: int,
         keypoint_dim: int = 3,
         num_classes: int = 1,
-        oks_sigmas: Optional[Sequence[float]] = None,
+        oks_sigmas: Sequence[float] | None = None,
         pose_reg_loss_weight: float = 10.0,
         pose_vis_loss_weight: float = 1.0,
         rescale_pose_loss_with_assigned_score: bool = True,
@@ -115,7 +115,7 @@ class YOLO9PoseLoss(YOLO9Loss):
         kpt_targets = targets[..., 5:].reshape(B, M, self.num_keypoints, 3)
         return box_targets, kpt_targets
 
-    def _decode_kpt_predictions(self, kpt_maps: Sequence[Tensor]) -> tuple[Tensor, Optional[Tensor]]:
+    def _decode_kpt_predictions(self, kpt_maps: Sequence[Tensor]) -> tuple[Tensor, Tensor | None]:
         """Raw keypoint maps -> ``(pred_coords, vis_logits)``.
 
         ``pred_coords`` is ``(B, N, K, 2)`` image pixels, decoded exactly like
@@ -144,7 +144,7 @@ class YOLO9PoseLoss(YOLO9Loss):
 
     def __call__(
         self,
-        predictions: List[Tensor],
+        predictions: list[Tensor],
         kpt_maps: Sequence[Tensor],
         targets: Tensor,
     ) -> dict:
@@ -168,7 +168,6 @@ class YOLO9PoseLoss(YOLO9Loss):
         preds_cls, preds_anc, preds_box = self.vec2box(predictions)
         box_targets, kpt_targets = self._unpack_targets(targets)
         B = targets.shape[0]
-        K = self.num_keypoints
 
         # Task Aligned Assignment on the boxes, in fp32 (same autocast guard
         # as the detection loss, issue #927). gt_idx maps each anchor to its
@@ -255,7 +254,7 @@ class YOLO9PoseLoss(YOLO9Loss):
     def _keypoint_terms(
         self,
         pred_kpts: Tensor,
-        vis_logits: Optional[Tensor],
+        vis_logits: Tensor | None,
         kpt_targets: Tensor,
         gt_idx: Tensor,
         targets_bbox: Tensor,

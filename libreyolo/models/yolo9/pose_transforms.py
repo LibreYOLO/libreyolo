@@ -19,18 +19,24 @@ YOLO9 specifics (letterbox placement and finalization flags).
 from __future__ import annotations
 
 import random
-from typing import Optional, Sequence
+from collections.abc import Sequence
 
 import cv2
 import numpy as np
 
+from ...data.augment.color import augment_hsv
 from ...data.augment.pose import (
     AFFINE_INTERPOLATIONS as _AFFINE_INTERPOLATIONS,
+)
+from ...data.augment.pose import (
     build_target as _build_target,
+)
+from ...data.augment.pose import (
     finalize_image as _finalize_image,
+)
+from ...data.augment.pose import (
     random_affine_pose as _random_affine_pose,
 )
-from ...data.augment.color import augment_hsv
 from ...preprocess.letterbox import apply_letterbox_hwc
 
 # YOLO9 trains without mosaic on the pose path: the affine warp is the only
@@ -44,7 +50,7 @@ class YOLO9PoseTrainTransform:
     def __init__(
         self,
         num_keypoints: int,
-        flip_idx: Optional[Sequence[int]] = None,
+        flip_idx: Sequence[int] | None = None,
         max_labels: int = 300,
         flip_prob: float = 0.5,
         hsv_prob: float = 1.0,
@@ -54,7 +60,7 @@ class YOLO9PoseTrainTransform:
         translate: float = 0.1,
         scale: tuple[float, float] = (0.75, 1.5),
         affine_interpolation: str = "linear",
-        letterbox_pad: Optional[str] = None,
+        letterbox_pad: str | None = None,
     ):
         self.num_keypoints = num_keypoints
         self.max_labels = max_labels
@@ -138,7 +144,7 @@ class YOLO9PoseValTransform:
         self,
         num_keypoints: int,
         max_labels: int = 300,
-        letterbox_pad: Optional[str] = None,
+        letterbox_pad: str | None = None,
     ):
         self.num_keypoints = num_keypoints
         self.max_labels = max_labels
