@@ -162,7 +162,7 @@ def _write_class_yaml(tmp_path: Path, **fields) -> Path:
 
 
 @pytest.mark.parametrize("names", [["cat", "dog"], {0: "cat", 1: "dog"}])
-@pytest.mark.parametrize("nc", [1, 3])
+@pytest.mark.parametrize("nc", [0, 1, 3])
 def test_load_data_config_rejects_nc_that_disagrees_with_names(tmp_path, nc, names):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=names)
 
@@ -196,7 +196,6 @@ def test_load_data_config_rejects_an_nc_that_is_not_a_whole_number(tmp_path, nc)
         {"nc": 3},
         {"nc": 3, "names": None},
         {"nc": 3, "names": "cat,dog"},
-        {"nc": 0, "names": []},
     ],
 )
 def test_load_data_config_skips_the_class_check_without_both_counts(tmp_path, fields):
@@ -205,6 +204,15 @@ def test_load_data_config_skips_the_class_check_without_both_counts(tmp_path, fi
     config = load_data_config(str(yaml_path), autodownload=False)
 
     assert config.get("nc") == fields.get("nc")
+
+
+def test_load_data_config_accepts_an_empty_project(tmp_path):
+    yaml_path = _write_class_yaml(tmp_path, nc=0, names=[])
+
+    config = load_data_config(str(yaml_path), autodownload=False)
+
+    assert config["nc"] == 0
+    assert config["names"] == []
 
 
 def test_load_data_config_rejects_nc_with_empty_names(tmp_path):
