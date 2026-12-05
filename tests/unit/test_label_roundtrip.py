@@ -237,6 +237,48 @@ def test_export_uniquifies_same_basenames(tmp_path):
     assert {p.rsplit(".", 1)[0] for p in imgs} == {p.rsplit(".", 1)[0] for p in lbls}
 
 
+def test_export_keeps_names_omitted_when_the_source_yaml_has_only_nc(tmp_path):
+    import yaml
+
+    from libreyolo.data.utils import load_data_config
+    from libreyolo.label.dataset import DatasetSession
+    from libreyolo.label.export import export_dataset
+
+    root = _make_nested_dataset(tmp_path)
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: .\nnc: 2\n", encoding="utf-8"
+    )
+    ds = DatasetSession(str(root / "data.yaml"))
+
+    out = tmp_path / "out"
+    export_dataset(ds, dst=str(out), formats=("yolo",), split="none")
+
+    exported = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert exported["nc"] == 2
+    assert "names" not in exported
+    load_data_config(str(out / "data.yaml"), autodownload=False)
+
+
+def test_export_writes_empty_names_for_an_empty_project(tmp_path):
+    import yaml
+
+    from libreyolo.label.dataset import DatasetSession
+    from libreyolo.label.export import export_dataset
+
+    root = _make_nested_dataset(tmp_path)
+    (root / "data.yaml").write_text(
+        f"path: {root.as_posix()}\ntrain: .\nnc: 0\nnames: []\n", encoding="utf-8"
+    )
+    ds = DatasetSession(str(root / "data.yaml"))
+
+    out = tmp_path / "out"
+    export_dataset(ds, dst=str(out), formats=("yolo",), split="none")
+
+    exported = yaml.safe_load((out / "data.yaml").read_text(encoding="utf-8"))
+    assert exported["nc"] == 0
+    assert exported["names"] == []
+
+
 def test_export_refuses_nonempty_destination(tmp_path):
     from libreyolo.label.dataset import DatasetSession
     from libreyolo.label.export import export_dataset

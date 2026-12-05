@@ -68,7 +68,10 @@ def _write_yaml(base: Path, splits, names, nc, task) -> str:
         cfg["val"] = "images/val"
     if any(s == "test" for s in splits):
         cfg["test"] = "images/test"
-    cfg["names"] = list(names)
+    # A source YAML may declare nc without names; writing names: [] next to
+    # that nc would make the export fail the nc/names check on reload.
+    if names or not nc:
+        cfg["names"] = list(names)
     cfg["nc"] = int(nc)
     t = str(task or "").strip().lower()
     if t and t != "detect":

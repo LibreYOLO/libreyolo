@@ -153,6 +153,103 @@ def test_load_data_config_resolves_directory_test_split(tmp_path):
     assert config["test_label_files"] == [label_path]
 
 
+def _write_class_yaml(tmp_path: Path, **fields) -> Path:
+    yaml_path = tmp_path / "data.yaml"
+    yaml_path.write_text(
+        yaml.safe_dump({"path": str(tmp_path), "train": "images/train", **fields})
+    )
+    return yaml_path
+
+
+@pytest.mark.parametrize("names", [["cat", "dog"], {0: "cat", 1: "dog"}])
+@pytest.mark.parametrize("nc", [1, 3])
+def test_load_data_config_rejects_nc_that_disagrees_with_names(tmp_path, nc, names):
+    yaml_path = _write_class_yaml(tmp_path, nc=nc, names=names)
+
+    with pytest.raises(ValueError, match=rf"nc={nc} but 'names' lists 2 classes") as exc:
+        load_data_config(str(yaml_path), autodownload=False)
+    assert str(yaml_path) in str(exc.value)
+
+
+@pytest.mark.parametrize("nc", [2, 2.0, "2"])
+def test_load_data_config_accepts_a_whole_number_nc_that_matches_names(tmp_path, nc):
+    yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
+
+    config = load_data_config(str(yaml_path), autodownload=False)
+
+    assert config["nc"] == nc
+    assert config["names"] == ["cat", "dog"]
+
+
+@pytest.mark.parametrize("nc", [1.5, True, "two", [2]])
+def test_load_data_config_rejects_an_nc_that_is_not_a_whole_number(tmp_path, nc):
+    yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
+
+    with pytest.raises(ValueError, match="not a whole number of classes"):
+        load_data_config(str(yaml_path), autodownload=False)
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [
+        {"names": ["cat", "dog"]},
+        {"nc": 3},
+        {"nc": 3, "names": None},
+        {"nc": 3, "names": "cat,dog"},
+        {"nc": 0, "names": []},
+    ],
+)
+def test_load_data_config_skips_the_class_check_without_both_counts(tmp_path, fields):
+    yaml_path = _write_class_yaml(tmp_path, **fields)
+
+    config = load_data_config(str(yaml_path), autodownload=False)
+
+    assert config.get("nc") == fields.get("nc")
+
+
+def test_load_data_config_rejects_nc_with_empty_names(tmp_path):
+    yaml_path = _write_class_yaml(tmp_path, nc=2, names=[])
+
+    with pytest.raises(ValueError, match="nc=2 but 'names' lists 0 classes"):
+        load_data_config(str(yaml_path), autodownload=False)
+
+
+@pytest.mark.parametrize(
+    "overrides", [{"single_cls": True}, {"classes": [0]}, {"single_cls": True, "classes": [0]}]
+)
+def test_load_data_config_checks_classes_before_single_cls_and_classes(
+    tmp_path, overrides
+):
+    yaml_path = _write_class_yaml(tmp_path, nc=2, names=["cat", "dog", "bird"])
+
+    with pytest.raises(ValueError, match="nc=2 but 'names' lists 3 classes"):
+        load_data_config(str(yaml_path), autodownload=False, **overrides)
+
+
+def test_load_data_config_checks_classes_before_downloading(tmp_path, monkeypatch):
+    import libreyolo.data.utils as data_utils
+
+    def fail_download(*args, **kwargs):
+        raise AssertionError("check_dataset ran before the class check")
+
+    monkeypatch.setattr(data_utils, "check_dataset", fail_download)
+    yaml_path = _write_class_yaml(
+        tmp_path, nc=3, names=["cat", "dog"], download="https://example.com/data.zip"
+    )
+
+    with pytest.raises(ValueError, match="nc=3 but 'names' lists 2 classes"):
+        load_data_config(str(yaml_path), autodownload=True)
+
+
+def test_load_data_config_can_skip_the_class_check(tmp_path):
+    yaml_path = _write_class_yaml(tmp_path, nc=3, names=["cat", "dog"])
+
+    config = load_data_config(str(yaml_path), autodownload=False, validate_classes=False)
+
+    assert config["nc"] == 3
+    assert config["names"] == ["cat", "dog"]
+
+
 def test_load_data_config_resolves_coco_annotation_paths(tmp_path):
     dataset_root = tmp_path / "dataset"
     (dataset_root / "annotations").mkdir(parents=True)
