@@ -1,5 +1,6 @@
 """Unit tests for edge data decoding and BSDS-style validation."""
 
+import os
 from pathlib import Path
 
 import cv2
@@ -147,6 +148,17 @@ def test_edge_paths_never_resolve_to_the_image_itself(tmp_path):
     with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
         img2edge_paths([image])
     assert img2edge_paths([image], suffix="_edge") == [tmp_path / "val" / "scene_edge.png"]
+    assert img2edge_mask_paths([image]) == [None]
+
+
+def test_edge_validity_mask_ignores_a_hardlinked_alias_of_the_image(tmp_path):
+    image = tmp_path / "images" / "val" / "scene.png"
+    image.parent.mkdir(parents=True)
+    Image.new("RGB", (IMGSZ, IMGSZ)).save(image)
+    alias = tmp_path / "masks" / "val" / "scene.png"
+    alias.parent.mkdir(parents=True)
+    os.link(image, alias)
+
     assert img2edge_mask_paths([image]) == [None]
 
 

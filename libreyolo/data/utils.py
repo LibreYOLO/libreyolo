@@ -288,9 +288,9 @@ def reject_self_target(img_path: PurePath, target: PurePath, target_dir: str) ->
     """
     if is_same_file(img_path, target):
         raise FileNotFoundError(
-            f"The target for image {img_path} resolves to the image itself. "
-            f"Put targets under a '{target_dir}' directory that mirrors the "
-            "'images' directory."
+            f"The target for image {img_path} resolves to the image itself "
+            f"({target}). Each target needs its own file, under the "
+            f"'{target_dir}' directory that mirrors the 'images' directory."
         )
     return target
 

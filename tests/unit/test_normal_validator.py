@@ -1,5 +1,6 @@
 """Unit tests for surface-normal decoding and validation."""
 
+import os
 from pathlib import Path
 
 import cv2
@@ -216,6 +217,16 @@ def test_normal_paths_never_resolve_to_the_image_itself(tmp_path):
 
     with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
         img2normal_paths([image])
+    assert img2normal_mask_paths([image]) == [None]
+
+
+def test_normal_validity_mask_ignores_a_hardlinked_alias_of_the_image(tmp_path):
+    image = tmp_path / "images" / "val" / "wall.png"
+    _write_image(image)
+    alias = tmp_path / "masks" / "val" / "wall.png"
+    alias.parent.mkdir(parents=True)
+    os.link(image, alias)
+
     assert img2normal_mask_paths([image]) == [None]
 
 

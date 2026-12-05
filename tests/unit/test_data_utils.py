@@ -333,8 +333,9 @@ def _img2flow_paths(img_paths):
     ],
 )
 def test_dense_target_mappers_replace_only_the_last_images_directory(
-    tmp_path, mapper, target_dir, extension, image, target
+    tmp_path, monkeypatch, mapper, target_dir, extension, image, target
 ):
+    monkeypatch.chdir(tmp_path)
     expected = target.format(dir=target_dir, ext=extension)
 
     assert mapper([tmp_path / image]) == [tmp_path / expected]
