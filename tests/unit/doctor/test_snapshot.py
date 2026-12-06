@@ -130,6 +130,43 @@ class TestBuildSnapshot:
         assert snap.nc == 2
         assert snap.names == {0: "cat", 1: "dog"}
 
+    @pytest.mark.parametrize(
+        ("nc", "expected"),
+        [
+            (3, 3),
+            (3.0, 3),
+            ("3", 3),
+            (" 3 ", 3),
+            (None, 2),  # no nc: the number of names
+            (1.5, 2),  # invalid nc (config.invalid_nc): the number of names
+            (True, 2),
+            ("two", 2),
+            ([3], 2),
+            (-3, 2),
+            (float("nan"), 2),
+        ],
+    )
+    def test_nc_is_read_like_the_loader(self, make_dataset, nc, expected):
+        ds = make_dataset()
+        ds.sample("train", "a.jpg")
+        ds.set_yaml(nc=nc)
+        snap = build_snapshot(str(ds.yaml_path))
+        assert snap.nc == expected
+        assert repr(snap.raw_config["nc"]) == repr(nc)  # kept as written
+
+    @pytest.mark.parametrize("nc", [None, "two"])
+    def test_nc_is_none_without_a_count(self, make_dataset, nc):
+        ds = make_dataset()
+        ds.sample("train", "a.jpg")
+        ds.set_yaml(nc=nc, names=None)
+        assert build_snapshot(str(ds.yaml_path)).nc is None
+
+    def test_nc_without_names_is_still_read(self, make_dataset):
+        ds = make_dataset()
+        ds.sample("train", "a.jpg")
+        ds.set_yaml(nc="3", names=None)
+        assert build_snapshot(str(ds.yaml_path)).nc == 3
+
     def test_missing_label_is_background(self, make_dataset):
         ds = make_dataset()
         ds.image("train", "a.jpg")

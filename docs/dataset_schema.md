@@ -18,7 +18,10 @@ Applies to `detect`, `segment`, `pose`, and `obb`.
   present. Loading any dataset YAML, for any task, raises `ValueError` when
   the two disagree in either direction, before a download starts and before
   `single_cls` or `classes` apply. The check also reads `2.0` and `'2'` as 2;
-  `nc` itself is passed on as written.
+  a bool, negative, fractional, inf or nan `nc`, or a string that is not
+  decimal digits (such as `'-2'` or `'2.0'`), raises `ValueError` as not a
+  whole number of classes (`parse_nc` in `libreyolo/data/utils.py`, which
+  LibreDoctor shares). `nc` itself is passed on as written.
 - `download`: optional; Python download scripts require explicit opt-in.
 - `annotations`: optional mapping of split names to native COCO JSON files for
   detection, instance segmentation, and OBB.
