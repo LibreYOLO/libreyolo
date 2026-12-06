@@ -394,16 +394,21 @@ def load_data_config(
             ids not present. Source annotations are untouched. Combined with
             ``single_cls``, the kept classes collapse to one merged class
             (``{orig_id: 0}``) instead.
-        validate_classes: Check that ``nc`` matches the number of ``names``
-            when the YAML declares both, before any download and before the
-            ``single_cls``/``classes`` overrides. Only tools that inspect
-            broken YAMLs (LibreDoctor) turn it off.
+        validate_classes: Check the class fields before any download and
+            before the ``single_cls``/``classes`` overrides: the keys of a
+            ``names`` mapping must be the class ids ``0..N-1``, returned as
+            ints (see ``parse_names_keys``), then ``nc`` must match the number
+            of ``names`` when the YAML declares both. Only tools that inspect
+            broken YAMLs (LibreDoctor) turn it off; ``names`` is then returned
+            as written.
 
     Raises:
         FileNotFoundError: If the dataset YAML cannot be found.
         ValueError: If the configuration is invalid, including, when
-            ``validate_classes`` is set, an ``nc`` that is not a whole number
-            (see ``parse_nc``) or differs from the number of ``names``.
+            ``validate_classes`` is set, ``names`` keys that are not the
+            class ids ``0..N-1`` (see ``parse_names_keys``), or an ``nc``
+            that is not a whole number (see ``parse_nc``) or differs from the
+            number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
@@ -412,7 +417,7 @@ def load_data_config(
         - {split}_img_files: List of resolved image paths (when discoverable)
         - {split}_label_files: List of resolved label paths (when discoverable)
         - {split}_annotation_file: Resolved COCO JSON path (when configured)
-        - names: Class names dict or list
+        - names: Class names list, or dict keyed by int class id
         - nc: Number of classes
 
     Example:
@@ -427,6 +432,9 @@ def load_data_config(
         config = yaml.safe_load(f)
 
     if validate_classes:
+        # Keys first: with names {0: a, 2: c} the nc count is not the cause.
+        if isinstance(config, dict) and isinstance(config.get("names"), dict):
+            config["names"] = parse_names_keys(config["names"], yaml_path)
         _check_nc_matches_names(config, yaml_path)
 
     from ..utils.event_histogram import validate_input_profile
@@ -552,6 +560,58 @@ def parse_nc(nc: object, yaml_path: str | os.PathLike) -> int:
             "number of classes."
         )
     return count
+
+
+def parse_names_keys(names: dict, yaml_path: str | os.PathLike) -> dict[int, object]:
+    """Read a dataset YAML's ``names`` mapping as class ids ``0..N-1``.
+
+    Class ids are zero-indexed and contiguous. A key may be an int or a string
+    of decimal digits (``'0'``, ``' 1 '``), read as that id. The result maps
+    each id, as an int and in id order, to its value as written; ``{}`` is a
+    valid empty project.
+
+    Raises:
+        ValueError: If a key is a bool, a float, a non-digit string or any
+            other type, if two keys read as the same id (``0`` and ``'0'``),
+            or if the ids are not exactly ``0..N-1``. The message names
+            ``yaml_path``.
+    """
+    by_id: dict[int, object] = {}
+    raw_key_of: dict[int, object] = {}
+    for key, value in names.items():
+        class_id = None
+        if isinstance(key, bool):
+            pass  # bool is an int subclass, but `true: a` is not a class id.
+        elif isinstance(key, int):
+            class_id = key
+        elif isinstance(key, str) and key.strip().isdecimal():
+            try:
+                class_id = int(key)
+            except ValueError:  # past Python's int-from-string digit limit
+                pass
+        if class_id is None:
+            raise ValueError(
+                f"Dataset YAML {yaml_path} has 'names' key {key!r}, which is not "
+                "a class id; class ids are zero-indexed, contiguous integers."
+            )
+        if class_id in raw_key_of:
+            raise ValueError(
+                f"Dataset YAML {yaml_path} has 'names' keys "
+                f"{raw_key_of[class_id]!r} and {key!r}, which are the same class "
+                f"id {class_id}; class ids are zero-indexed and contiguous."
+            )
+        raw_key_of[class_id] = key
+        by_id[class_id] = value
+    expected = set(range(len(by_id)))
+    if set(by_id) != expected:
+        missing = sorted(expected - set(by_id))
+        unexpected = sorted(set(by_id) - expected)
+        raise ValueError(
+            f"Dataset YAML {yaml_path} has 'names' keys that are not the class "
+            f"ids 0..{len(by_id) - 1}; class ids are zero-indexed and contiguous: "
+            f"missing {missing}, unexpected {unexpected}."
+        )
+    return {class_id: by_id[class_id] for class_id in sorted(by_id)}
 
 
 def _check_nc_matches_names(config: object, yaml_path: Path) -> None:

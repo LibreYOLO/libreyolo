@@ -21,6 +21,7 @@ from libreyolo.data.utils import (
     img2label_paths,
     is_same_file,
     load_data_config,
+    parse_names_keys,
     parse_nc,
     reject_self_target,
     replace_images_dir,
@@ -287,19 +288,34 @@ def test_load_data_config_rejects_nc_with_empty_names(tmp_path):
         load_data_config(str(yaml_path), autodownload=False)
 
 
+# Class fields load_data_config rejects, with the start of their message.
+BAD_CLASS_FIELDS = [
+    pytest.param(
+        {"nc": 2, "names": ["cat", "dog", "bird"]}, "nc=2 but 'names' has 3;", id="nc"
+    ),
+    pytest.param(
+        {"names": {0: "cat", 2: "bird"}}, "not the class ids 0..1;", id="names-keys"
+    ),
+]
+
+
+@pytest.mark.parametrize(("fields", "message"), BAD_CLASS_FIELDS)
 @pytest.mark.parametrize(
     "overrides", [{"single_cls": True}, {"classes": [0]}, {"single_cls": True, "classes": [0]}]
 )
 def test_load_data_config_checks_classes_before_single_cls_and_classes(
-    tmp_path, overrides
+    tmp_path, overrides, fields, message
 ):
-    yaml_path = _write_class_yaml(tmp_path, nc=2, names=["cat", "dog", "bird"])
+    yaml_path = _write_class_yaml(tmp_path, **fields)
 
-    with pytest.raises(ValueError, match="nc=2 but 'names' has 3;"):
+    with pytest.raises(ValueError, match=re.escape(message)):
         load_data_config(str(yaml_path), autodownload=False, **overrides)
 
 
-def test_load_data_config_checks_classes_before_downloading(tmp_path, monkeypatch):
+@pytest.mark.parametrize(("fields", "message"), BAD_CLASS_FIELDS)
+def test_load_data_config_checks_classes_before_downloading(
+    tmp_path, monkeypatch, fields, message
+):
     import libreyolo.data.utils as data_utils
 
     def fail_download(*args, **kwargs):
@@ -307,20 +323,257 @@ def test_load_data_config_checks_classes_before_downloading(tmp_path, monkeypatc
 
     monkeypatch.setattr(data_utils, "check_dataset", fail_download)
     yaml_path = _write_class_yaml(
-        tmp_path, nc=3, names=["cat", "dog"], download="https://example.com/data.zip"
+        tmp_path, download="https://example.com/data.zip", **fields
     )
 
-    with pytest.raises(ValueError, match="nc=3 but 'names' has 2;"):
+    with pytest.raises(ValueError, match=re.escape(message)):
         load_data_config(str(yaml_path), autodownload=True)
 
 
-def test_load_data_config_can_skip_the_class_check(tmp_path):
-    yaml_path = _write_class_yaml(tmp_path, nc=3, names=["cat", "dog"])
+@pytest.mark.parametrize(
+    ("nc", "names_text", "names"),
+    [
+        (3, "['cat', 'dog']", ["cat", "dog"]),
+        (2, "{0: cat, 2: bird}", {0: "cat", 2: "bird"}),
+        (2, "{'1': dog, '0': cat}", {"1": "dog", "0": "cat"}),
+    ],
+    ids=["nc-mismatch", "sparse-keys", "string-keys"],
+)
+def test_load_data_config_can_skip_the_class_check(tmp_path, nc, names_text, names):
+    yaml_path = _write_names_yaml(tmp_path, names_text, nc=nc)
 
     config = load_data_config(str(yaml_path), autodownload=False, validate_classes=False)
 
-    assert config["nc"] == 3
-    assert config["names"] == ["cat", "dog"]
+    assert config["nc"] == nc
+    assert config["names"] == names
+    assert list(config["names"]) == list(names)
+
+
+def _write_names_yaml(tmp_path: Path, names_text: str, **fields) -> Path:
+    """A dataset YAML with ``names`` written as YAML text.
+
+    safe_dump cannot write mixed int and str keys, and the text form also
+    checks how YAML itself reads keys such as ``true`` and ``'0'``.
+    """
+    yaml_path = _write_class_yaml(tmp_path, **fields)
+    with yaml_path.open("a", encoding="utf-8") as f:
+        f.write(f"names: {names_text}\n")
+    return yaml_path
+
+
+def _contiguous_message(yaml_path, expected_last, missing, unexpected) -> str:
+    return (
+        f"Dataset YAML {yaml_path} has 'names' keys that are not the class ids "
+        f"0..{expected_last}; class ids are zero-indexed and contiguous: "
+        f"missing {missing}, unexpected {unexpected}."
+    )
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        ({0: "cat", 1: "dog"}, {0: "cat", 1: "dog"}),
+        ({"0": "cat", "1": "dog"}, {0: "cat", 1: "dog"}),
+        ({0: "cat", "1": "dog"}, {0: "cat", 1: "dog"}),
+        ({" 1 ": "dog", 0: "cat"}, {0: "cat", 1: "dog"}),
+        ({1: "dog", 0: "cat"}, {0: "cat", 1: "dog"}),
+        ({"00": "cat", "01": "dog"}, {0: "cat", 1: "dog"}),
+        ({0: 5, 1: None}, {0: 5, 1: None}),
+        # Decimal digits of any script, as parse_nc reads them.
+        ({"٠": "cat", "١": "dog"}, {0: "cat", 1: "dog"}),
+        ({}, {}),
+    ],
+    ids=[
+        "ints",
+        "digit-strings",
+        "mixed",
+        "padded-string",
+        "out-of-order",
+        "leading-zeros",
+        "values-as-written",
+        "unicode-digits",
+        "empty",
+    ],
+)
+def test_parse_names_keys_reads_zero_indexed_contiguous_ids(names, expected):
+    result = parse_names_keys(names, "data.yaml")
+
+    assert result == expected
+    assert list(result) == list(range(len(expected)))
+
+
+@pytest.mark.parametrize(
+    ("names", "expected_last", "missing", "unexpected"),
+    [
+        ({0: "a", 2: "c"}, 1, [1], [2]),
+        ({1: "a", 2: "b"}, 1, [0], [2]),
+        ({1: "a", 2: "b", 3: "c"}, 2, [0], [3]),
+        ({"1": "a", "2": "b"}, 1, [0], [2]),
+        ({-1: "a", 0: "b"}, 1, [1], [-1]),
+        ({5: "a"}, 0, [0], [5]),
+        # The message lists only the ids that differ, not every key.
+        ({i: str(i) for i in range(1, 1001)}, 999, [0], [1000]),
+    ],
+    ids=[
+        "gap",
+        "one-based",
+        "one-based-three",
+        "one-based-strings",
+        "negative",
+        "single",
+        "one-based-thousand",
+    ],
+)
+def test_parse_names_keys_rejects_ids_that_are_not_zero_indexed_and_contiguous(
+    tmp_path, names, expected_last, missing, unexpected
+):
+    yaml_path = tmp_path / "data.yaml"
+    message = _contiguous_message(yaml_path, expected_last, missing, unexpected)
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        parse_names_keys(names, yaml_path)
+
+
+@pytest.mark.parametrize(
+    "key",
+    [True, False, 1.0, 1.5, None, "a", "-1", "+1", "1.0", "1_0", "", " "],
+    ids=[
+        "true",
+        "false",
+        "float-whole",
+        "float",
+        "none",
+        "word",
+        "negative",
+        "plus",
+        "decimal-string",
+        "underscore",
+        "empty",
+        "space",
+    ],
+)
+def test_parse_names_keys_rejects_a_key_that_is_not_a_class_id(tmp_path, key):
+    yaml_path = tmp_path / "data.yaml"
+    message = (
+        f"Dataset YAML {yaml_path} has 'names' key {key!r}, which is not a class "
+        "id; class ids are zero-indexed, contiguous integers."
+    )
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        parse_names_keys({key: "cat"}, yaml_path)
+
+
+@pytest.mark.parametrize(
+    ("names", "first", "second", "class_id"),
+    [
+        ({0: "a", "0": "b"}, 0, "0", 0),
+        ({"0": "a", 0: "b"}, "0", 0, 0),
+        ({0: "a", "1": "b", " 1": "c"}, "1", " 1", 1),
+        ({"0": "a", "00": "b"}, "0", "00", 0),
+    ],
+    ids=["int-then-str", "str-then-int", "padded-duplicate", "leading-zero"],
+)
+def test_parse_names_keys_rejects_keys_that_name_the_same_class_id(
+    tmp_path, names, first, second, class_id
+):
+    yaml_path = tmp_path / "data.yaml"
+    message = (
+        f"Dataset YAML {yaml_path} has 'names' keys {first!r} and {second!r}, "
+        f"which are the same class id {class_id}; class ids are zero-indexed and "
+        "contiguous."
+    )
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        parse_names_keys(names, yaml_path)
+
+
+@pytest.mark.skipif(
+    not getattr(sys, "get_int_max_str_digits", lambda: 0)(),
+    reason="this Python has no int-from-string digit limit",
+)
+def test_parse_names_keys_rejects_a_digit_string_past_the_int_digit_limit(tmp_path):
+    key = "9" * (sys.get_int_max_str_digits() + 1)
+
+    with pytest.raises(ValueError, match="which is not a class id"):
+        parse_names_keys({key: "cat"}, tmp_path / "data.yaml")
+
+
+@pytest.mark.parametrize("nc", [None, 2, 3])
+@pytest.mark.parametrize(
+    ("names_text", "message"),
+    [
+        ("{0: a, 2: c}", "not the class ids 0..1; class ids are zero-indexed"),
+        ("{1: a, 2: b, 3: c}", "missing [0], unexpected [3]."),
+        ("{true: a, 1: b}", "has 'names' key True, which is not a class id"),
+        ("{yes: a}", "has 'names' key True, which is not a class id"),
+        ("{0.0: a}", "has 'names' key 0.0, which is not a class id"),
+        (
+            "{0: a, '0': b}",
+            "has 'names' keys 0 and '0', which are the same class id 0;",
+        ),
+    ],
+    ids=["gap", "one-based", "bool", "yaml11-bool", "float", "collision"],
+)
+def test_load_data_config_rejects_names_keys_that_are_not_class_ids(
+    tmp_path, names_text, message, nc
+):
+    # nc: 2 matches the number of names and nc: 3 does not; either way the
+    # keys are reported, before the nc check, so the message never invites
+    # the user to change nc.
+    fields = {} if nc is None else {"nc": nc}
+    yaml_path = _write_names_yaml(tmp_path, names_text, **fields)
+
+    with pytest.raises(ValueError, match=re.escape(message)) as exc:
+        load_data_config(str(yaml_path), autodownload=False)
+    assert str(exc.value).startswith(f"Dataset YAML {yaml_path} has 'names' key")
+    assert "nc=" not in str(exc.value)
+
+
+@pytest.mark.parametrize("nc", [2, "2", None], ids=["int", "digit-string", "absent"])
+@pytest.mark.parametrize(
+    "names_text",
+    ["{'0': cat, '1': dog}", "{'1': dog, 0: cat}", "{1: dog, 0: cat}"],
+    ids=["strings", "mixed", "ints-reversed"],
+)
+def test_load_data_config_returns_names_keys_as_ints_in_id_order(
+    tmp_path, names_text, nc
+):
+    fields = {} if nc is None else {"nc": nc}
+    yaml_path = _write_names_yaml(tmp_path, names_text, **fields)
+
+    config = load_data_config(str(yaml_path), autodownload=False)
+
+    assert config["names"] == {0: "cat", 1: "dog"}
+    assert list(config["names"]) == [0, 1]
+    assert config.get("nc") == nc
+
+
+@pytest.mark.parametrize("nc", [0, None])
+def test_load_data_config_accepts_an_empty_names_mapping(tmp_path, nc):
+    fields = {} if nc is None else {"nc": nc}
+    yaml_path = _write_names_yaml(tmp_path, "{}", **fields)
+
+    config = load_data_config(str(yaml_path), autodownload=False)
+
+    assert config["names"] == {}
+    assert config.get("nc") == nc
+
+
+def test_load_data_config_rejects_nc_with_an_empty_names_mapping(tmp_path):
+    yaml_path = _write_names_yaml(tmp_path, "{}", nc=1)
+
+    with pytest.raises(ValueError, match="nc=1 but 'names' has 0;"):
+        load_data_config(str(yaml_path), autodownload=False)
+
+
+def test_load_data_config_keeps_normalized_names_for_single_cls(tmp_path):
+    # Native COCO categories are mapped by name through _original_names.
+    yaml_path = _write_names_yaml(tmp_path, "{'0': cat, '1': dog}", nc=2)
+
+    config = load_data_config(str(yaml_path), autodownload=False, single_cls=True)
+
+    assert config["names"] == {0: "object"}
+    assert config["_original_names"] == {0: "cat", 1: "dog"}
 
 
 def test_load_data_config_resolves_coco_annotation_paths(tmp_path):

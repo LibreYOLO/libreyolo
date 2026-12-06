@@ -434,3 +434,39 @@ def test_sidecar_settings_roundtrip(tmp_path):
     assert meta["name"] == "Cats"
     assert meta["description"] == "cat photos"
     assert meta["instructions"] == "tight boxes only"
+
+
+def _set_names(yaml_path, names_text):
+    """Replace the ``_make_dataset`` names block with ``names: <names_text>``."""
+    text = yaml_path.read_text(encoding="utf-8")
+    block = "names:\n  0: cat\n  1: dog\n"
+    assert block in text
+    yaml_path.write_text(
+        text.replace(block, f"names: {names_text}\n"), encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize("names_text", ["{0: cat, 2: dog}", "{1: cat, 2: dog}"])
+def test_dataset_session_refuses_names_keys_that_are_not_contiguous(
+    tmp_path, names_text
+):
+    # No opt-out: opening the project would show class 2 as id 1.
+    from libreyolo.label.dataset import DatasetSession
+
+    yaml_path = _make_dataset(tmp_path)
+    _set_names(yaml_path, names_text)
+
+    with pytest.raises(ValueError, match="class ids are zero-indexed and contiguous"):
+        DatasetSession(str(yaml_path))
+
+
+def test_dataset_session_reads_digit_string_names_keys(tmp_path):
+    from libreyolo.label.dataset import DatasetSession
+
+    yaml_path = _make_dataset(tmp_path)
+    _set_names(yaml_path, "{'1': dog, '0': cat}")
+
+    ds = DatasetSession(str(yaml_path))
+
+    assert ds.names == ["cat", "dog"]
+    assert ds.nc == 2

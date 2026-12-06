@@ -13,7 +13,15 @@ Applies to `detect`, `segment`, `pose`, and `obb`.
 - `train`: required for training.
 - `val`: required for validation.
 - `test`: optional.
-- `names`: required list or integer-keyed class mapping.
+- `names`: required list or integer-keyed class mapping. The keys of a
+  mapping are class ids, zero-indexed and contiguous (`0..N-1`, in any
+  order); a key may be an int or a string of decimal digits (`'0'`), and the
+  loaded config returns the mapping with int keys in id order. Missing or
+  extra ids (`{0: a, 2: c}`, `{1: a, 2: b}`), a bool, float or other non-digit
+  key (`true: a`), and two keys for one id (`0` and `'0'`) raise `ValueError`
+  when any dataset YAML is loaded, before the `nc` check
+  (`parse_names_keys` in `libreyolo/data/utils.py`, which LibreDoctor shares).
+  `names: {}` is a valid empty project.
 - `nc`: optional integer; must equal the number of `names` when both are
   present. Loading any dataset YAML, for any task, raises `ValueError` when
   the two disagree in either direction, before a download starts and before
