@@ -93,7 +93,7 @@ class TestNcParsing:
 
     @pytest.mark.parametrize(
         "nc",
-        [2, 2.0, "2", " 2 ", 3, "3", 1.5, True, "two", [2], -2, -2.0]
+        [None, 2, 2.0, "2", " 2 ", 3, "3", 1.5, True, "two", [2], -2, -2.0]
         + [float("inf"), float("nan")],
     )
     def test_nc_findings_match_the_loader(self, make_dataset, nc):
@@ -130,16 +130,20 @@ class TestNcParsing:
         assert f.message == str(exc.value)
         assert f.severity.value == "error" and report.exit_code() == 1
 
-    def test_invalid_nc_without_names(self, make_dataset):
-        # The loader skips its check without names; an invalid nc is still
-        # an error for Doctor, next to config.missing_names.
+    @pytest.mark.parametrize(
+        ("nc", "invalid"), [("two", True), (3, False), ("3", False)]
+    )
+    def test_nc_without_names(self, make_dataset, nc, invalid):
+        # The loader skips its check without names. Doctor reports
+        # config.missing_names, no count mismatch, and an invalid nc on top.
         ds = make_dataset()
         ds.sample("train", "a.jpg")
         ds.sample("val", "b.jpg")
-        ds.set_yaml(nc="two", names=None)
-        report = run_fast(ds)
-        assert {"config.invalid_nc", "config.missing_names"} <= finding_ids(report)
-        assert "config.nc_names_mismatch" not in finding_ids(report)
+        ds.set_yaml(nc=nc, names=None)
+        ids = finding_ids(run_fast(ds))
+        assert "config.missing_names" in ids
+        assert "config.nc_names_mismatch" not in ids
+        assert ("config.invalid_nc" in ids) is invalid
 
     def test_empty_project_is_missing_names_not_an_nc_error(self, make_dataset):
         # Valid for the loader, but Doctor wants class names by design.

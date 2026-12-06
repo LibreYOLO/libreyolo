@@ -4,6 +4,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import os
 import re
+import sys
 import pytest
 import yaml
 from PIL import Image
@@ -201,7 +202,8 @@ def test_parse_nc_reads_a_whole_number_of_classes(nc, count):
         "2.0",
         "",
         "two",
-        pytest.param("9" * 5000, id="past-int-digit-limit"),
+        "+2",
+        "1_0",
         float("inf"),
         float("-inf"),
         float("nan"),
@@ -218,6 +220,17 @@ def test_parse_nc_rejects_with_the_loader_message(tmp_path, nc):
 
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
         parse_nc(nc, yaml_path)
+
+
+@pytest.mark.skipif(
+    not getattr(sys, "get_int_max_str_digits", lambda: 0)(),
+    reason="this Python has no int-from-string digit limit",
+)
+def test_parse_nc_rejects_a_digit_string_past_the_int_digit_limit(tmp_path):
+    nc = "9" * (sys.get_int_max_str_digits() + 1)
+
+    with pytest.raises(ValueError, match="which is not a whole number of classes"):
+        parse_nc(nc, tmp_path / "data.yaml")
 
 
 @pytest.mark.parametrize("nc", [2, 2.0, "2", " 2 "])
