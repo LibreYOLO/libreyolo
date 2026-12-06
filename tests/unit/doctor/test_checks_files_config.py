@@ -131,7 +131,9 @@ class TestNcParsing:
         assert f.severity.value == "error" and report.exit_code() == 1
 
     @pytest.mark.parametrize(
-        ("nc", "invalid"), [("two", True), (3, False), ("3", False)]
+        ("nc", "invalid"),
+        [("two", True), (3, False), ("3", False)],
+        ids=["str-two", "int-3", "str-3"],
     )
     def test_nc_without_names(self, make_dataset, nc, invalid):
         # The loader skips its check without names. Doctor reports
