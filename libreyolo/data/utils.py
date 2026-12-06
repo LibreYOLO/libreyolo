@@ -403,7 +403,7 @@ def load_data_config(
         FileNotFoundError: If the dataset YAML cannot be found.
         ValueError: If the configuration is invalid, including, when
             ``validate_classes`` is set, an ``nc`` that is not a whole number
-            or differs from the number of ``names``.
+            (see ``parse_nc``) or differs from the number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
@@ -521,13 +521,42 @@ def load_data_config(
     return config
 
 
+def parse_nc(nc: object, yaml_path: str | os.PathLike) -> int:
+    """Read a dataset YAML's ``nc`` as a class count.
+
+    YAML can deliver ``nc`` as a non-negative int, a whole-number float
+    (``2.0``) or a string of decimal digits (``'2'``, ``' 2 '``); each is read
+    as that count. The value itself is not changed: callers keep ``nc`` as
+    written and use the result only to compare or to range over classes.
+
+    Raises:
+        ValueError: If ``nc`` is a bool, negative, fractional, inf or nan, a
+            non-numeric string or any other type. The message names
+            ``yaml_path``.
+    """
+    count = None
+    if isinstance(nc, bool):
+        pass  # bool is an int subclass, but `nc: true` is not a class count.
+    elif isinstance(nc, int):
+        count = nc
+    elif isinstance(nc, float) and nc.is_integer():  # False for inf and nan
+        count = int(nc)
+    elif isinstance(nc, str) and nc.strip().isdecimal():
+        count = int(nc)
+    if count is None or count < 0:
+        raise ValueError(
+            f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
+            "number of classes."
+        )
+    return count
+
+
 def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
     """Raise if a dataset YAML declares an ``nc`` that disagrees with ``names``.
 
     Skipped when the YAML root is not a mapping, when ``nc`` or ``names`` is
-    omitted, or when ``names`` is not a list, tuple or dict. ``nc`` may be an
-    int, a whole-number float or a string of digits; ``nc: 0`` with
-    ``names: []`` is a valid empty project.
+    omitted, or when ``names`` is not a list, tuple or dict. ``nc`` is read
+    by ``parse_nc``; ``nc: 0`` with ``names: []`` is a valid empty project.
     """
     if not isinstance(config, dict):
         return
@@ -535,18 +564,7 @@ def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
     names = config.get("names")
     if nc is None or not isinstance(names, (list, tuple, dict)):
         return
-    count = None
-    if isinstance(nc, int) and not isinstance(nc, bool):
-        count = nc
-    elif isinstance(nc, float) and nc.is_integer():
-        count = int(nc)
-    elif isinstance(nc, str) and nc.strip().isdecimal():
-        count = int(nc)
-    if count is None:
-        raise ValueError(
-            f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
-            "number of classes."
-        )
+    count = parse_nc(nc, yaml_path)
     if count != len(names):
         raise ValueError(
             f"Dataset YAML {yaml_path} declares nc={count} but 'names' has "

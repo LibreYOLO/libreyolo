@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
 
+from ...data.utils import parse_nc
 from ..config import DoctorConfig
 from ..report import Finding, Severity
 from ..snapshot import DatasetSnapshot
@@ -20,20 +21,34 @@ def check_missing_names(snap: DatasetSnapshot, cfg: DoctorConfig) -> Iterator[Fi
         )
 
 
+@register("config.invalid_nc")
+def check_invalid_nc(snap: DatasetSnapshot, cfg: DoctorConfig) -> Iterator[Finding]:
+    raw_nc = snap.raw_config.get("nc")
+    if raw_nc is None:
+        return
+    try:
+        parse_nc(raw_nc, snap.yaml_path)
+    except ValueError as exc:
+        yield Finding("config.invalid_nc", Severity.ERROR, str(exc))
+
+
 @register("config.nc_names_mismatch")
 def check_nc_names_mismatch(
     snap: DatasetSnapshot, cfg: DoctorConfig
 ) -> Iterator[Finding]:
     raw_nc = snap.raw_config.get("nc")
-    # YAML can deliver nc as a float (e.g. "nc: 5.0"); treat it numerically.
-    if isinstance(raw_nc, bool) or not isinstance(raw_nc, (int, float)):
+    if raw_nc is None or not snap.names:
         return
-    if snap.names and raw_nc != len(snap.names):
+    try:
+        nc = parse_nc(raw_nc, snap.yaml_path)
+    except ValueError:
+        return  # config.invalid_nc reports it
+    if nc != len(snap.names):
         yield Finding(
             "config.nc_names_mismatch",
             Severity.ERROR,
-            f"nc={raw_nc} but 'names' defines {len(snap.names)} classes.",
-            details={"nc": raw_nc, "names": len(snap.names)},
+            f"nc={nc} but 'names' defines {len(snap.names)} classes.",
+            details={"nc": nc, "names": len(snap.names)},
         )
 
 

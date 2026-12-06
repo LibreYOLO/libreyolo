@@ -103,6 +103,26 @@ class TestLabelChecks:
         (f,) = findings_for(report, "labels.class_out_of_range")
         assert f.count == 2
 
+    def test_class_out_of_range_with_digit_string_nc(self, make_dataset):
+        ds = make_dataset()
+        clean(ds)
+        ds.set_yaml(nc="2")
+        ds.label("train", "a.txt", "2 0.5 0.5 0.2 0.2\n")
+        report = run_fast(ds)
+        (f,) = findings_for(report, "labels.class_out_of_range")
+        assert f.count == 1 and "[0, 2)" in f.message
+
+    def test_class_out_of_range_uses_names_when_nc_is_invalid(self, make_dataset):
+        ds = make_dataset()
+        clean(ds)
+        ds.set_yaml(nc="two")
+        ds.label("train", "a.txt", "2 0.5 0.5 0.2 0.2\n")
+        report = run_fast(ds)
+        (f,) = findings_for(report, "labels.class_out_of_range")
+        assert f.count == 1 and "[0, 2)" in f.message
+        assert "config.invalid_nc" in finding_ids(report)
+        assert "config.nc_names_mismatch" not in finding_ids(report)
+
     def test_pixel_coords_flagged(self, make_dataset):
         ds = make_dataset()
         clean(ds)
@@ -196,6 +216,18 @@ class TestBalanceChecks:
         assert "bird" in zero.message
         (few,) = findings_for(report, "balance.class_few_instances")
         assert "dog" in few.message
+
+    @pytest.mark.parametrize("nc", ["3", True])
+    def test_zero_instances_with_string_or_invalid_nc(self, make_dataset, nc):
+        # A digit string is read as the count; an invalid nc falls back to
+        # the number of names. Either way the check keeps running.
+        ds = make_dataset(nc=3, names=["cat", "dog", "bird"])
+        ds.set_yaml(nc=nc)
+        ds.sample("train", "a.jpg", boxes="0 0.5 0.5 0.2 0.2\n1 0.3 0.3 0.1 0.1\n")
+        ds.sample("val", "c.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        report = run_fast(ds)
+        (zero,) = findings_for(report, "balance.class_zero_instances")
+        assert "bird" in zero.message
 
     def test_imbalance_warns_past_ratio(self, make_dataset):
         ds = make_dataset()

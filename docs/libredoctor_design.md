@@ -77,7 +77,8 @@ and truncates file lists; `--json` emits everything.
 | id | severity | what |
 |---|---|---|
 | `config.missing_names` | ERROR | `names` missing or empty |
-| `config.nc_names_mismatch` | ERROR | `nc` != len(`names`) |
+| `config.invalid_nc` | ERROR | `nc` is not a whole number of classes (bool, negative, fractional, inf/nan, non-numeric): reported instead of `config.nc_names_mismatch`, and the class-range checks use len(`names`) |
+| `config.nc_names_mismatch` | ERROR | `nc`, read as training reads it (int, whole float or digit string, e.g. `'3'`), != len(`names`) |
 | `config.missing_split` | ERROR/WARN | `train` missing (E); `val` missing (W) |
 | `config.path_not_found` | ERROR | split dirs / list files don't exist, a configured directory contains no images (every entry of a list split is validated individually), or the split resolves to zero images (e.g. an empty .txt list) |
 | `config.duplicate_names` | WARNING | two class ids share a name |
@@ -95,7 +96,7 @@ and truncates file lists; `--json` emits everything.
 |---|---|---|
 | `labels.syntax` | ERROR | fewer than 5 fields, non-numeric, NaN/inf, or more than 5 fields without a valid polygon (odd coordinate count or fewer than 3 x,y pairs) |
 | `labels.polygon_line` | INFO | valid polygon rows (>5 fields, even coordinate count, at least 3 x,y pairs): accepted exactly as training accepts them (polygon extent becomes the box), but usually a segmentation export |
-| `labels.class_out_of_range` | ERROR | class id not in `[0, nc)` |
+| `labels.class_out_of_range` | ERROR | class id not in `[0, nc)`; len(`names`) stands in for a missing or invalid `nc` |
 | `labels.coords_out_of_range` | ERROR | any coord outside `[0, 1]` — classic "pixel coords exported" symptom; box partially out (center+size spills past edge) is WARNING |
 | `labels.degenerate_box` | ERROR | width or height <= 0 |
 | `labels.tiny_object` | WARNING | box smaller than ~3 px on either side *at the requested imgsz* (default 640) |

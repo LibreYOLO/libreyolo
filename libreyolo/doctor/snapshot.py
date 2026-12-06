@@ -26,6 +26,7 @@ from tqdm import tqdm
 from ..data.utils import (
     img2label_paths,
     load_data_config,
+    parse_nc,
     polygon_to_cxcywh,
     resolve_dataset_yaml,
 )
@@ -176,6 +177,24 @@ def normalize_names(raw: Any) -> dict[int, str]:
     return {}
 
 
+def _class_count(
+    raw_nc: Any, names: dict[int, str], yaml_path: Path
+) -> Optional[int]:
+    """Number of classes the label checks range over.
+
+    The declared ``nc``, read as training reads it (``parse_nc``). When ``nc``
+    is missing or invalid (``config.invalid_nc`` reports the latter), the
+    number of ``names``, so the class-range checks keep running; None when
+    neither gives a count.
+    """
+    if raw_nc is not None:
+        try:
+            return parse_nc(raw_nc, yaml_path)
+        except ValueError:
+            pass
+    return len(names) if names else None
+
+
 def parse_label_file(
     path: Path, field_counts: Counter
 ) -> tuple[np.ndarray, list[LabelIssue], Optional[str], int]:
@@ -268,8 +287,8 @@ def build_snapshot(data: str, autodownload: bool = False) -> DatasetSnapshot:
         raise DoctorError(f"Dataset YAML {yaml_path} is not a mapping.")
 
     try:
-        # The nc/names check would stop here; the config.nc_names_mismatch
-        # finding reports it instead.
+        # The nc/names check would stop here; the config.invalid_nc and
+        # config.nc_names_mismatch findings report it instead.
         config = load_data_config(
             str(yaml_path),
             autodownload=autodownload,
@@ -312,19 +331,14 @@ def build_snapshot(data: str, autodownload: bool = False) -> DatasetSnapshot:
             )
         splits.append(SplitSnapshot(name=split_name, records=records))
 
-    nc = raw_config.get("nc")
     names = normalize_names(raw_config.get("names"))
-    if nc is None and names:
-        nc = len(names)
 
     return DatasetSnapshot(
         yaml_path=yaml_path,
         root=Path(config.get("path", yaml_path.parent)),
         raw_config=raw_config,
         config=config,
-        nc=int(nc)
-        if isinstance(nc, (int, float)) and not isinstance(nc, bool)
-        else None,
+        nc=_class_count(raw_config.get("nc"), names, yaml_path),
         names=names,
         splits=splits,
         line_field_counts=field_counts,

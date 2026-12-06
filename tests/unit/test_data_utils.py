@@ -3,6 +3,7 @@
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 import os
+import re
 import pytest
 import yaml
 from PIL import Image
@@ -19,6 +20,7 @@ from libreyolo.data.utils import (
     img2label_paths,
     is_same_file,
     load_data_config,
+    parse_nc,
     reject_self_target,
     replace_images_dir,
     resolve_default_coco_image_dir,
@@ -179,6 +181,44 @@ def test_load_data_config_rejects_nc_that_disagrees_with_names(tmp_path, nc, nam
     assert str(yaml_path) in str(exc.value)
 
 
+@pytest.mark.parametrize(
+    ("nc", "count"),
+    [(2, 2), (2.0, 2), ("2", 2), (" 2 ", 2), ("02", 2), (0, 0), (0.0, 0), (-0.0, 0)],
+)
+def test_parse_nc_reads_a_whole_number_of_classes(nc, count):
+    assert parse_nc(nc, "data.yaml") == count
+
+
+@pytest.mark.parametrize(
+    "nc",
+    [
+        True,
+        False,
+        1.5,
+        -1,
+        -2.0,
+        "-2",
+        "2.0",
+        "",
+        "two",
+        float("inf"),
+        float("-inf"),
+        float("nan"),
+        [2],
+        {"n": 2},
+    ],
+)
+def test_parse_nc_rejects_with_the_loader_message(tmp_path, nc):
+    yaml_path = tmp_path / "data.yaml"
+    message = (
+        f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
+        "number of classes."
+    )
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        parse_nc(nc, yaml_path)
+
+
 @pytest.mark.parametrize("nc", [2, 2.0, "2", " 2 "])
 def test_load_data_config_accepts_a_whole_number_nc_that_matches_names(tmp_path, nc):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
@@ -189,7 +229,9 @@ def test_load_data_config_accepts_a_whole_number_nc_that_matches_names(tmp_path,
     assert config["names"] == ["cat", "dog"]
 
 
-@pytest.mark.parametrize("nc", [1.5, True, "two", [2]])
+@pytest.mark.parametrize(
+    "nc", [1.5, True, "two", [2], -1, -2.0, "-2", float("inf"), float("nan")]
+)
 def test_load_data_config_rejects_an_nc_that_is_not_a_whole_number(tmp_path, nc):
     yaml_path = _write_class_yaml(tmp_path, nc=nc, names=["cat", "dog"])
 
