@@ -598,7 +598,7 @@ def parse_names_keys(names: dict, yaml_path: str | os.PathLike) -> dict[int, obj
             raise ValueError(
                 f"Dataset YAML {yaml_path} has 'names' keys "
                 f"{raw_key_of[class_id]!r} and {key!r}, which are the same class "
-                f"id {class_id}."
+                f"id {class_id}; class ids are zero-indexed and contiguous."
             )
         raw_key_of[class_id] = key
         by_id[class_id] = value

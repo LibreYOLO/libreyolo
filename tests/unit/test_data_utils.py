@@ -479,7 +479,8 @@ def test_parse_names_keys_rejects_keys_that_name_the_same_class_id(
     yaml_path = tmp_path / "data.yaml"
     message = (
         f"Dataset YAML {yaml_path} has 'names' keys {first!r} and {second!r}, "
-        f"which are the same class id {class_id}."
+        f"which are the same class id {class_id}; class ids are zero-indexed and "
+        "contiguous."
     )
 
     with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
@@ -508,7 +509,7 @@ def test_parse_names_keys_rejects_a_digit_string_past_the_int_digit_limit(tmp_pa
         ("{0.0: a}", "has 'names' key 0.0, which is not a class id"),
         (
             "{0: a, '0': b}",
-            "has 'names' keys 0 and '0', which are the same class id 0.",
+            "has 'names' keys 0 and '0', which are the same class id 0;",
         ),
     ],
     ids=["gap", "one-based", "bool", "yaml11-bool", "float", "collision"],
