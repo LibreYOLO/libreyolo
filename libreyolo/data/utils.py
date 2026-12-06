@@ -542,7 +542,10 @@ def parse_nc(nc: object, yaml_path: str | os.PathLike) -> int:
     elif isinstance(nc, float) and nc.is_integer():  # False for inf and nan
         count = int(nc)
     elif isinstance(nc, str) and nc.strip().isdecimal():
-        count = int(nc)
+        try:
+            count = int(nc)
+        except ValueError:  # past Python's int-from-string digit limit
+            pass
     if count is None or count < 0:
         raise ValueError(
             f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "

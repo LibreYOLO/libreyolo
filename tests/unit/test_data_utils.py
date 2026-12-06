@@ -201,6 +201,7 @@ def test_parse_nc_reads_a_whole_number_of_classes(nc, count):
         "2.0",
         "",
         "two",
+        pytest.param("9" * 5000, id="past-int-digit-limit"),
         float("inf"),
         float("-inf"),
         float("nan"),
