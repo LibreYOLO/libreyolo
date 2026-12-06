@@ -287,8 +287,8 @@ def build_snapshot(data: str, autodownload: bool = False) -> DatasetSnapshot:
         raise DoctorError(f"Dataset YAML {yaml_path} is not a mapping.")
 
     try:
-        # The nc/names check would stop here; the config.invalid_nc and
-        # config.nc_names_mismatch findings report it instead.
+        # The names/nc checks would stop here; the config.names_not_contiguous,
+        # config.invalid_nc and config.nc_names_mismatch findings report them.
         config = load_data_config(
             str(yaml_path),
             autodownload=autodownload,

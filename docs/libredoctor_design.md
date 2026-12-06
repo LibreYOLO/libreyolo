@@ -76,9 +76,10 @@ and truncates file lists; `--json` emits everything.
 
 | id | severity | what |
 |---|---|---|
-| `config.missing_names` | ERROR | `names` missing or empty |
+| `config.missing_names` | ERROR | `names` missing or empty; a mapping with no int keys (`{a: x}`) is `config.names_not_contiguous` instead |
+| `config.names_not_contiguous` | ERROR | the raw `names` mapping keys are not the class ids `0..N-1` (gap, 1-based, bool or non-integer key, `0` and `'0'` together), read with the loader's `parse_names_keys` and reported with its message; reported instead of `config.nc_names_mismatch`, as the loader checks the keys first |
 | `config.invalid_nc` | ERROR | `nc` is not a whole number of classes (bool, negative, fractional, inf/nan, non-numeric): reported instead of `config.nc_names_mismatch`, and the class-range checks use len(`names`) |
-| `config.nc_names_mismatch` | ERROR | `nc`, read as training reads it (int, whole float or digit string, e.g. `'3'`), != len(`names`) |
+| `config.nc_names_mismatch` | ERROR | `nc`, read as training reads it (int, whole float or digit string, e.g. `'3'`), != len(`names`); not reported when `config.invalid_nc` or `config.names_not_contiguous` is |
 | `config.missing_split` | ERROR/WARN | `train` missing (E); `val` missing (W) |
 | `config.path_not_found` | ERROR | split dirs / list files don't exist, a configured directory contains no images (every entry of a list split is validated individually), or the split resolves to zero images (e.g. an empty .txt list) |
 | `config.duplicate_names` | WARNING | two class ids share a name |

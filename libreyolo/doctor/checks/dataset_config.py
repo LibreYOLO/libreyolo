@@ -3,8 +3,9 @@
 from collections import Counter
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Optional
 
-from ...data.utils import parse_nc
+from ...data.utils import parse_names_keys, parse_nc
 from ..config import DoctorConfig
 from ..report import Finding, Severity
 from ..snapshot import DatasetSnapshot
@@ -13,12 +14,39 @@ from . import register
 
 @register("config.missing_names")
 def check_missing_names(snap: DatasetSnapshot, cfg: DoctorConfig) -> Iterator[Finding]:
-    if not snap.names:
+    # {a: x} normalizes to no names; config.names_not_contiguous reports it.
+    if not snap.names and _names_keys_error(snap) is None:
         yield Finding(
             "config.missing_names",
             Severity.ERROR,
             "The YAML defines no class names ('names' is missing or empty).",
         )
+
+
+def _names_keys_error(snap: DatasetSnapshot) -> Optional[str]:
+    """The loader's error for the raw ``names`` keys, or None when they are valid.
+
+    Reads the raw keys: ``snap.names`` (``normalize_names``) reads ``true``
+    as 1 and ``'0'`` as 0 and drops a key such as ``a``, so it cannot show
+    these errors.
+    """
+    raw_names = snap.raw_config.get("names")
+    if not isinstance(raw_names, dict):
+        return None
+    try:
+        parse_names_keys(raw_names, snap.yaml_path)
+    except ValueError as exc:
+        return str(exc)
+    return None
+
+
+@register("config.names_not_contiguous")
+def check_names_not_contiguous(
+    snap: DatasetSnapshot, cfg: DoctorConfig
+) -> Iterator[Finding]:
+    error = _names_keys_error(snap)
+    if error is not None:
+        yield Finding("config.names_not_contiguous", Severity.ERROR, error)
 
 
 @register("config.invalid_nc")
@@ -43,6 +71,8 @@ def check_nc_names_mismatch(
         nc = parse_nc(raw_nc, snap.yaml_path)
     except ValueError:
         return  # config.invalid_nc reports it
+    if _names_keys_error(snap) is not None:
+        return  # config.names_not_contiguous reports it, as the loader does
     if nc != len(snap.names):
         yield Finding(
             "config.nc_names_mismatch",
