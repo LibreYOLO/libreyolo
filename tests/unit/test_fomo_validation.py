@@ -574,3 +574,21 @@ class TestFOMOValidatorDatasetClasses:
         expected = FOMOLoss(num_classes=2)(logits, expected_grid)["total_loss"].item()
         assert validator.val_loss_total == pytest.approx(expected)
         assert validator.batch_count == 1
+
+    def test_validation_loss_counts_a_background_only_batch(self) -> None:
+        from libreyolo.models.fomo.loss import FOMOLoss
+
+        validator = self._validator()
+        validator._init_metrics()
+        torch.manual_seed(0)
+        logits = torch.randn(1, 3, 12, 12)
+        validator.last_logits = logits
+        targets = torch.zeros(1, 1, 5)  # padding row only: no points
+
+        validator._update_metrics(self._empty_preds(), targets, [(96, 96)])
+
+        expected = FOMOLoss(num_classes=2)(
+            logits, torch.zeros(1, 12, 12, dtype=torch.long)
+        )["total_loss"].item()
+        assert validator.batch_count == 1
+        assert validator.val_loss_total == pytest.approx(expected)
