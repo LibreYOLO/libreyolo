@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import warnings
 from pathlib import Path
 from typing import List
 
@@ -734,6 +736,77 @@ def _write_out_of_range_point_dataset(root: Path) -> Path:
     )
     return data_yaml
 
+
+
+def _write_class_point_dataset(root: Path, label_text: str, **fields) -> Path:
+    """The one-image point dataset with ``label_text`` and these class fields."""
+    data_yaml = _write_point_dataset(root)
+    (root / "labels" / "val" / "sample.txt").write_text(label_text, encoding="utf-8")
+    data_yaml.write_text(
+        yaml.safe_dump(
+            {"path": str(root).replace("\\", "/"), "val": "images/val", **fields}
+        ),
+        encoding="utf-8",
+    )
+    return data_yaml
+
+
+def _point_config(data_yaml: Path, root: Path) -> ValidationConfig:
+    return ValidationConfig(
+        data=str(data_yaml),
+        batch_size=1,
+        imgsz=64,
+        num_workers=0,
+        verbose=False,
+        save_dir=str(root / "val_run"),
+    )
+
+
+def test_point_validator_counts_names_without_nc(tmp_path, caplog):
+    """A names-only YAML takes its class count from names, not the model (#1100)."""
+    data_yaml = _write_class_point_dataset(
+        tmp_path,
+        "0 0.5 0.5 0.1 0.1\n1 0.3 0.3 0.1 0.1\n",
+        names={0: "a", 1: "b"},
+    )
+    validator = PointValidator(_DummyPointModel(), _point_config(data_yaml, tmp_path))
+
+    with caplog.at_level(logging.WARNING), warnings.catch_warnings(record=True) as w:
+        warnings.simplefilter("always")
+        loader = validator._setup_dataloader()
+
+    assert validator.nc == 2
+    assert "class count (1) differs from dataset class count (2)" in caplog.text
+    assert loader.dataset.num_classes == 2
+    assert loader.dataset.load_anno(0).shape[0] == 2
+    assert not [x for x in w if "out of range" in str(x.message)]
+
+
+@pytest.mark.parametrize("nc", ["2", 2.0])
+def test_point_validator_reads_nc_as_a_class_count(tmp_path, nc):
+    data_yaml = _write_class_point_dataset(
+        tmp_path,
+        "0 0.5 0.5 0.1 0.1\n1 0.3 0.3 0.1 0.1\n",
+        nc=nc,
+        names={0: "a", 1: "b"},
+    )
+    validator = PointValidator(_DummyPointModel(), _point_config(data_yaml, tmp_path))
+
+    validator.run()
+
+    assert validator.nc == 2
+    assert type(validator.nc) is int
+
+
+def test_point_validator_keeps_the_model_count_without_class_fields(tmp_path, caplog):
+    data_yaml = _write_class_point_dataset(tmp_path, "0 0.5 0.5 0.1 0.1\n")
+    validator = PointValidator(_DummyPointModel(), _point_config(data_yaml, tmp_path))
+
+    with caplog.at_level(logging.WARNING):
+        validator._setup_dataloader()
+
+    assert validator.nc == 1
+    assert "differs" not in caplog.text
 
 @pytest.mark.parametrize("source", ["data", "data_dir"])
 def test_point_validator_drops_out_of_range_classes(tmp_path, source):
