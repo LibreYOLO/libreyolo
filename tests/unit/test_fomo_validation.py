@@ -421,3 +421,127 @@ class TestLibreFOMOValidationEndToEnd:
         labels = loader.dataset.load_anno(0)
         assert labels.shape[0] == 1
         assert int(labels[0, 4]) == 0
+
+
+class TestFOMOValidatorDatasetClasses:
+    """A dataset with more classes than the FOMO head (#1100)."""
+
+    @staticmethod
+    def _validator(nc: int = 2, **kwargs):
+        from libreyolo.validation import ValidationConfig
+        from libreyolo.validation.fomo_validator import FOMOValidator
+
+        config = ValidationConfig(data="unused.yaml", device="cpu", verbose=False)
+        return FOMOValidator(
+            _make_random_fomo(size="s", nc=nc),
+            config,
+            conf_thresholds=(0.5, 0.9),
+            nms_radii=(1, 2),
+            **kwargs,
+        )
+
+    @staticmethod
+    def _empty_preds() -> list[dict]:
+        return [
+            {
+                "xy_norm": np.zeros((0, 2), dtype=np.float64),
+                "scores": np.zeros(0, dtype=np.float64),
+                "classes": np.zeros(0, dtype=np.int64),
+            }
+        ]
+
+    @pytest.mark.parametrize("fields", [{}, {"nc": 3}], ids=["names-only", "explicit-nc"])
+    def test_validation_runs_with_classes_past_the_head(
+        self, tmp_path: Path, fields: dict
+    ) -> None:
+        import math
+
+        import yaml
+
+        from libreyolo.validation import FOMOValidator, ValidationConfig
+
+        data_yaml = _write_tiny_point_dataset(tmp_path, imgsz=96)
+        data_yaml.write_text(
+            yaml.safe_dump(
+                {
+                    "path": str(tmp_path).replace("\\", "/"),
+                    "train": "images/train",
+                    "val": "images/val",
+                    "names": {0: "a", 1: "b", 2: "c"},
+                    **fields,
+                }
+            ),
+            encoding="utf-8",
+        )
+        (tmp_path / "labels" / "val" / "sample.txt").write_text(
+            "0 0.5 0.5 0.05 0.05\n2 0.25 0.25 0.05 0.05\n", encoding="utf-8"
+        )
+        config = ValidationConfig(
+            data=str(data_yaml),
+            batch_size=1,
+            imgsz=96,
+            num_workers=0,
+            verbose=False,
+            device="cpu",
+            save_dir=str(tmp_path / "val_out"),
+        )
+        validator = FOMOValidator(_make_random_fomo(size="s", nc=2), config)
+
+        metrics = validator.run()
+
+        assert validator.nc == 3
+        assert math.isfinite(metrics["metrics/val_loss"])
+
+    def test_grid_stats_count_a_class_past_the_head_as_missed(self) -> None:
+        validator = self._validator()
+        validator._init_metrics()
+        validator.nc = 3
+        logits = torch.zeros(1, 3, 12, 12)
+        logits[0, 0] = 20.0
+        logits[0, 1, 6, 6] = 40.0  # class 0 found at its cell
+        validator.last_logits = logits
+        targets = torch.tensor(
+            [[[2.0, 0.25, 0.25, 0.05, 0.05], [0.0, 0.5, 0.5, 0.05, 0.05]]],
+            dtype=torch.float32,
+        )
+
+        validator._update_metrics(self._empty_preds(), targets, [(96, 96)])
+
+        for stats in validator.grid_stats.values():
+            assert (stats["tp"], stats["fp"], stats["fn"]) == (1.0, 0.0, 1.0)
+        assert validator.batch_count == 1
+        assert np.isfinite(validator.val_loss_total)
+
+    def test_validation_loss_skips_a_batch_of_only_classes_past_the_head(self) -> None:
+        validator = self._validator(grid_size=1)
+        validator._init_metrics()
+        validator.nc = 3
+        validator.last_logits = torch.zeros(1, 3, 1, 1)
+        targets = torch.tensor([[[2.0, 0.5, 0.5, 0.05, 0.05]]], dtype=torch.float32)
+
+        validator._update_metrics(self._empty_preds(), targets, [(96, 96)])
+
+        assert validator.batch_count == 0
+        assert validator.val_loss_total == 0.0
+
+    def test_validation_loss_unchanged_for_classes_in_the_head(self) -> None:
+        from libreyolo.models.fomo.loss import FOMOLoss
+
+        validator = self._validator()
+        validator._init_metrics()
+        torch.manual_seed(0)
+        logits = torch.randn(1, 3, 12, 12)
+        validator.last_logits = logits
+        targets = torch.tensor(
+            [[[0.0, 0.5, 0.5, 0.05, 0.05], [1.0, 0.25, 0.25, 0.05, 0.05]]],
+            dtype=torch.float32,
+        )
+        expected_grid = torch.zeros(1, 12, 12, dtype=torch.long)
+        expected_grid[0, 6, 6] = 1
+        expected_grid[0, 3, 3] = 2
+
+        validator._update_metrics(self._empty_preds(), targets, [(96, 96)])
+
+        expected = FOMOLoss(num_classes=2)(logits, expected_grid)["total_loss"].item()
+        assert validator.val_loss_total == pytest.approx(expected)
+        assert validator.batch_count == 1
