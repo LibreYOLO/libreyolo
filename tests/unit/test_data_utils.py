@@ -647,6 +647,7 @@ def test_resolve_dataset_nc_rejects_nc_with_the_loader_message(tmp_path, nc):
 def test_resolve_dataset_nc_reads_a_loaded_config(
     tmp_path, names_text, fields, expected
 ):
+    fields = dict(fields)
     load_kwargs = {
         key: fields.pop(key) for key in ("single_cls", "classes") if key in fields
     }

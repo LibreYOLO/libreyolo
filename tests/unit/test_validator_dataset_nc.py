@@ -85,7 +85,7 @@ def test_names_only_yaml_validates_the_dataset_classes(tmp_path, caplog, nb_clas
     )
 
 
-@pytest.mark.parametrize("nc", [3, "3", 3.0])
+@pytest.mark.parametrize("nc", [3, "3", 3.0], ids=["int", "str", "float"])
 def test_explicit_nc_is_unchanged(tmp_path, caplog, nc):
     validator, loader, out_of_range = _setup(
         _write_detect_yaml(tmp_path, nc=nc), 80, caplog
@@ -129,6 +129,13 @@ def test_single_cls_is_unchanged(tmp_path, caplog, nb_classes):
 
 
 def test_classes_subset_keeps_the_names_count(tmp_path, caplog):
-    validator, _, _ = _setup(_write_detect_yaml(tmp_path), 3, caplog, classes=[0, 2])
+    validator, _, _ = _setup(_write_detect_yaml(tmp_path), 80, caplog, classes=[0, 2])
 
     assert validator.nc == 3
+
+
+def test_invalid_nc_without_names_raises_the_loader_error(tmp_path, caplog):
+    yaml_path = _write_detect_yaml(tmp_path, names=None, nc=True)
+
+    with pytest.raises(ValueError, match="which is not a whole number of classes"):
+        _setup(yaml_path, 80, caplog)
