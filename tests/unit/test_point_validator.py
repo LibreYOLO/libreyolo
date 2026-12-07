@@ -737,7 +737,6 @@ def _write_out_of_range_point_dataset(root: Path) -> Path:
     return data_yaml
 
 
-
 def _write_class_point_dataset(root: Path, label_text: str, **fields) -> Path:
     """The one-image point dataset with ``label_text`` and these class fields."""
     data_yaml = _write_point_dataset(root)
@@ -807,6 +806,7 @@ def test_point_validator_keeps_the_model_count_without_class_fields(tmp_path, ca
 
     assert validator.nc == 1
     assert "differs" not in caplog.text
+
 
 @pytest.mark.parametrize("source", ["data", "data_dir"])
 def test_point_validator_drops_out_of_range_classes(tmp_path, source):
