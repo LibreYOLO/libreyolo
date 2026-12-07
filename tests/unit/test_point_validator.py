@@ -808,6 +808,29 @@ def test_point_validator_keeps_the_model_count_without_class_fields(tmp_path, ca
     assert "differs" not in caplog.text
 
 
+def test_point_validator_warns_when_the_model_has_more_classes(tmp_path, caplog):
+    data_yaml = _write_class_point_dataset(
+        tmp_path, "0 0.5 0.5 0.1 0.1\n", names={0: "a"}
+    )
+    model = _DummyPointModel()
+    model.nb_classes = 3
+    validator = PointValidator(model, _point_config(data_yaml, tmp_path))
+
+    with caplog.at_level(logging.WARNING):
+        validator._setup_dataloader()
+
+    assert validator.nc == 1
+    assert "class count (3) differs from dataset class count (1)" in caplog.text
+
+
+def test_point_validator_rejects_an_invalid_nc(tmp_path):
+    data_yaml = _write_class_point_dataset(tmp_path, "0 0.5 0.5 0.1 0.1\n", nc=True)
+    validator = PointValidator(_DummyPointModel(), _point_config(data_yaml, tmp_path))
+
+    with pytest.raises(ValueError, match="which is not a whole number of classes"):
+        validator._setup_dataloader()
+
+
 @pytest.mark.parametrize("source", ["data", "data_dir"])
 def test_point_validator_drops_out_of_range_classes(tmp_path, source):
     """Both dataset branches bound class ids instead of loading them for the clip."""
