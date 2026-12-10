@@ -405,7 +405,14 @@ def _callee(call: ast.Call) -> str:
 def test_every_torch_load_in_the_library_is_weights_only():
     offenders = []
     for path in sorted(LIBREYOLO_ROOT.rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        source = path.read_text(encoding="utf-8")
+        if (
+            "torch.load" not in source
+            and "load_state_dict_from_url" not in source
+            and "load_trusted_torch_file" not in source
+        ):
+            continue
+        tree = ast.parse(source, filename=str(path))
         for node in ast.walk(tree):
             if not isinstance(node, ast.Call):
                 continue

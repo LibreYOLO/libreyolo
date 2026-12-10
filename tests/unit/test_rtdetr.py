@@ -388,3 +388,117 @@ def test_rtdetr_effective_lr_is_absolute_under_accumulation():
 
     assert trainer._accum_steps == 16
     assert trainer.effective_lr == pytest.approx(0.001)
+
+
+# --- Consolidated from test_rtdetr_backbone.py ---
+
+import pytest
+
+from libreyolo.models.rtdetr.backbone import PResNet
+
+
+
+def test_presnet_pretrained_uses_logger_not_print(monkeypatch):
+    calls = {}
+
+    monkeypatch.setattr("torch.hub.load_state_dict_from_url", lambda url, **kwargs: {})
+    monkeypatch.setattr(PResNet, "load_state_dict", lambda self, state: None)
+    monkeypatch.setattr(
+        "builtins.print",
+        lambda *args, **kwargs: (_ for _ in ()).throw(
+            AssertionError("print should not be called")
+        ),
+    )
+    monkeypatch.setattr(
+        "libreyolo.models.rtdetr.backbone.logger.info",
+        lambda message, depth: calls.update({"message": message, "depth": depth}),
+    )
+
+    PResNet(depth=18, pretrained=True)
+
+    assert calls == {"message": "Loaded PResNet%d state_dict", "depth": 18}
+
+
+# --- Consolidated from test_rtdetr_train_eval_geometry.py ---
+
+import numpy as np
+import pytest
+
+from libreyolo.models.rtdetr.transforms import RTDETRTrainTransform
+from libreyolo.validation.preprocessors import (
+    RTDETRv2ValPreprocessor,
+    RTDETRValPreprocessor,
+)
+
+# Non-square image: H=480, W=800 (4:2.4). BGR uint8, cv2 convention.
+ORIG_H, ORIG_W = 480, 800
+TARGET = 640
+# Known box in original pixel coords: [x1, y1, x2, y2, class].
+BOX = [100.0, 50.0, 300.0, 200.0, 0.0]
+
+
+def _image():
+    rng = np.random.default_rng(0)
+    return rng.integers(0, 256, size=(ORIG_H, ORIG_W, 3), dtype=np.uint8)
+
+
+def _train_norm_box():
+    """Normalized [x1, y1, x2, y2] from the training transform (aug disabled)."""
+    transform = RTDETRTrainTransform(
+        max_labels=10, flip_prob=0.0, vertical_flip_prob=0.0, hsv_prob=0.0
+    )
+    targets = np.array([BOX], dtype=np.float32)
+    img_out, padded = transform(_image(), targets, (TARGET, TARGET))
+
+    # Output image is the square model canvas with no padding rows.
+    assert img_out.shape == (3, TARGET, TARGET)
+    assert 0.0 <= float(img_out.min()) and float(img_out.max()) <= 1.0
+
+    # Output row is [class, x1, y1, x2, y2] normalized.
+    assert padded[0, 0] == BOX[4]
+    return padded[0, 1:5].astype(np.float64)
+
+
+def _val_norm_box(preproc_cls):
+    """Normalized [x1, y1, x2, y2] from a val preprocessor's stretch geometry."""
+    preproc = preproc_cls(img_size=(TARGET, TARGET), max_labels=10)
+    targets = np.array([BOX], dtype=np.float32)
+    _img_out, padded = preproc(_image(), targets, (TARGET, TARGET))
+    # Val preprocessors emit pixel [x1, y1, x2, y2, class] on the resized canvas.
+    return padded[0, :4].astype(np.float64) / TARGET
+
+
+@pytest.mark.unit
+def test_train_matches_val_stretch_geometry():
+    train_box = _train_norm_box()
+
+    # Analytic pure-stretch mapping: normalized coord == pixel / original dim.
+    expected = np.array(
+        [
+            BOX[0] / ORIG_W,
+            BOX[1] / ORIG_H,
+            BOX[2] / ORIG_W,
+            BOX[3] / ORIG_H,
+        ],
+        dtype=np.float64,
+    )
+
+    # Train transform is a genuine stretch (matches the analytic mapping),
+    # which by construction differs from letterbox on a non-square image.
+    np.testing.assert_allclose(train_box, expected, atol=1e-4)
+
+    # Train geometry == v1 and v2 val preprocessor geometry.
+    np.testing.assert_allclose(
+        train_box, _val_norm_box(RTDETRValPreprocessor), atol=1e-4
+    )
+    np.testing.assert_allclose(
+        train_box, _val_norm_box(RTDETRv2ValPreprocessor), atol=1e-4
+    )
+
+
+@pytest.mark.unit
+def test_train_transform_declares_unresized_optin():
+    # The stretch geometry relies on receiving the original (un-letterboxed)
+    # image from the dataset; guard that opt-in so a refactor can't silently
+    # reintroduce a letterbox-then-stretch double resize.
+    assert RTDETRTrainTransform.wants_unresized_image is True

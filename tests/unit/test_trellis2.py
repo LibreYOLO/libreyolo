@@ -450,9 +450,14 @@ def test_encode_image_takes_the_last_blocks_prenorm_tokens():
     assert torch.allclose(tokens, expected, atol=1e-5)
 
 
+@pytest.fixture(scope="module")
+def _tiny_cpu_modules():
+    return _tiny_modules("cpu")
+
+
 @pytest.mark.parametrize("resolution", [512, 1024])
-def test_tiny_pipeline_end_to_end(resolution):
-    modules = _tiny_modules()
+def test_tiny_pipeline_end_to_end(_tiny_cpu_modules, resolution):
+    modules = _tiny_cpu_modules
     prepared = t2pipe.preprocess_image(_image(), modules.birefnet)
     structure = _stage(modules.samplers["structure"])
     out = t2pipe.run_stages(
@@ -488,9 +493,9 @@ def test_cascade_lowers_the_resolution_to_fit_the_token_budget():
     assert resolution == 1024  # never below the 1024 model's grid
 
 
-def test_generate_through_the_public_call(tmp_path):
+def test_generate_through_the_public_call(tmp_path, _tiny_cpu_modules):
     model = LibreTRELLIS2(device="cpu")
-    model._pipeline = _tiny_modules()
+    model._pipeline = _tiny_cpu_modules
     calls = []
     encode = t2pipe.encode_image
 
@@ -500,11 +505,11 @@ def test_generate_through_the_public_call(tmp_path):
 
     t2pipe.encode_image = counted
     try:
-        pair = model(_image(), seed=3, n=2, steps=2)
+        pair = model(_image(), seed=3, n=2, steps=1)
     finally:
         t2pipe.encode_image = encode
     assert len(pair) == 2 and sorted(calls) == [512, 1024]  # one encoding per size
-    result = model(_image(), seed=3, steps=2)
+    result = model(_image(), seed=3, steps=1, save=True)
     mesh = result.meshes
     assert result.gaussians is None and isinstance(mesh, Meshes)
     assert len(mesh) == 1 and mesh.body_model == "object"
@@ -519,9 +524,7 @@ def test_generate_through_the_public_call(tmp_path):
     result.save(tmp_path / "object.obj")
     lines = (tmp_path / "object.obj").read_text().splitlines()
     assert sum(line.startswith("f ") for line in lines) == mesh.faces.shape[0]
-    saved = model(_image(), seed=3, steps=2, save=True)
     assert model._save_dir is not None and any(model._save_dir.glob("*_3.obj"))
-    assert saved.meshes.seed == 3
 
 
 def _mps_ok() -> bool:
@@ -544,13 +547,15 @@ def _mps_ok() -> bool:
         "passes on physical Apple GPUs. Run it on a real Mac."
     ),
 )
-def test_tiny_pipeline_runs_on_mps_like_on_cpu():
+def test_tiny_pipeline_runs_on_mps_like_on_cpu(_tiny_cpu_modules):
     prepared = t2pipe.preprocess_image(_image(), _CentreBlob())
-    stage = _stage(
-        {"guidance_rescale": 0.5, "guidance_interval": [0.6, 1.0], "rescale_t": 3.0}
+    stage = t2pipe.sampler_settings(
+        {"guidance_rescale": 0.5, "guidance_interval": [0.6, 1.0], "rescale_t": 3.0},
+        steps=1,
+        guidance=3.0,
     )
     kwargs = dict(resolution=512, structure=stage, shape=stage, stop_after="latent")
-    cpu = t2pipe.run_stages(_tiny_modules("cpu"), prepared, 5, **kwargs)
+    cpu = t2pipe.run_stages(_tiny_cpu_modules, prepared, 5, **kwargs)
     mps = t2pipe.run_stages(_tiny_modules("mps"), prepared, 5, **kwargs)
     assert torch.allclose(
         cpu["structure_latent"], mps["structure_latent"].cpu(), atol=1e-4

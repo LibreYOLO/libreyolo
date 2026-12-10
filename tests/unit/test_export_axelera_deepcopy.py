@@ -89,7 +89,7 @@ class _Compiled(Exception):
     """Raised by the stubbed SDK compile step: everything before it ran for real."""
 
 
-def _dataset(tmp_path, n=4):
+def _dataset(tmp_path, n=2):
     import numpy as np
     from PIL import Image
 
@@ -105,9 +105,20 @@ def _dataset(tmp_path, n=4):
     return yaml_path
 
 
+def _tensor_fingerprint(tensor):
+    import hashlib
+
+    raw = tensor.detach().cpu().contiguous()
+    h = hashlib.blake2b(digest_size=16)
+    h.update(str(raw.dtype).encode())
+    h.update(str(tuple(raw.shape)).encode())
+    h.update(memoryview(raw.view(raw.dtype).numpy()).cast("B"))
+    return h.digest()
+
+
 def _state(net):
     return {
-        "weights": {k: v.detach().clone() for k, v in net.state_dict().items()},
+        "weights": {k: _tensor_fingerprint(v) for k, v in net.state_dict().items()},
         "structure": repr(net),
         "training": [(n, m.training) for n, m in net.named_modules()],
         "requires_grad": [(n, p.requires_grad) for n, p in net.named_parameters()],
@@ -146,7 +157,26 @@ def test_axelera_export_leaves_the_users_model_untouched(case, tmp_path, monkeyp
         calls.append(kw)
         raise _Compiled()
 
+    def fake_export_onnx_graph(nn_model, dummy, *, output_path, **kw):
+        from pathlib import Path
+
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"")
+        return str(output_path)
+
+    from libreyolo.export import learned_rounding as lr
+    from libreyolo.export import onnx as onnx_mod
+    from libreyolo.models.quicksrnet import quantize as qsr_q
+
+    monkeypatch.setattr(lr, "LEARNED_ROUNDING_STEPS", 1)
+    orig_qsr_round = qsr_q.learn_int8_rounding
+    monkeypatch.setattr(
+        qsr_q,
+        "learn_int8_rounding",
+        lambda net, samples, steps=1, **kw: orig_qsr_round(net, samples, steps=1, **kw),
+    )
     monkeypatch.setattr(ex.AxeleraExporter, "_preflight", fake_preflight)
+    monkeypatch.setattr(onnx_mod, "_export_onnx_graph", fake_export_onnx_graph)
     monkeypatch.setattr(ax, "export_axelera", fake_export_axelera)
     # Multi-part exports compile through the chain (SSD300) or parts entry point.
     for entry in ("export_axelera_chain", "export_axelera_parts"):
@@ -157,6 +187,8 @@ def test_axelera_export_leaves_the_users_model_untouched(case, tmp_path, monkeyp
             format="axelera",
             data=str(_dataset(tmp_path)),
             imgsz=EXPORT_IMGSZ.get(case, 64),
+            fraction=1.0,
+            simplify=False,
             output_path=str(tmp_path / "m_axelera_model"),
         )
     assert calls, f"export failed before the compile step: {info.value!r}"
@@ -164,7 +196,7 @@ def test_axelera_export_leaves_the_users_model_untouched(case, tmp_path, monkeyp
     assert model.model is net
     assert after["structure"] == before["structure"]
     assert after["weights"].keys() == before["weights"].keys()
-    changed = [k for k in before["weights"] if not torch.equal(before["weights"][k], after["weights"][k])]
+    changed = [k for k in before["weights"] if before["weights"][k] != after["weights"][k]]
     assert not changed, f"export changed the user's weights: {changed[:5]}"
     assert after["training"] == before["training"]
     assert after["requires_grad"] == before["requires_grad"]

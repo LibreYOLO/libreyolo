@@ -74,3 +74,148 @@ def test_validator_slices_native_detection_list():
         {"boxes": torch.ones(2, 4), "scores": torch.ones(2), "labels": torch.ones(2)}
     ]
     assert validator._slice_batch_predictions(predictions, 0) is predictions[0]
+
+
+# --- Consolidated from test_faster_rcnn_can_load.py ---
+
+import pytest
+import torch
+
+
+
+def _faster_rcnn_state() -> dict[str, torch.Tensor]:
+    return {
+        "backbone.body.0.0.weight": torch.zeros(1),
+        "rpn.head.conv.0.0.weight": torch.zeros(1),
+        "roi_heads.box_predictor.cls_score.weight": torch.zeros(91, 1),
+        "roi_heads.box_predictor.bbox_pred.weight": torch.zeros(364, 1),
+    }
+
+
+def _resnet18_state() -> dict[str, torch.Tensor]:
+    state = {
+        "conv1.weight": torch.zeros(1),
+        "fc.weight": torch.zeros(1000, 1),
+    }
+    for stage in range(1, 5):
+        for block in range(2):
+            state[f"layer{stage}.{block}.conv1.weight"] = torch.zeros(1)
+    return state
+
+
+def _rtdetr_state() -> dict[str, torch.Tensor]:
+    return {
+        "backbone.res_layers.0.blocks.0.conv1.weight": torch.zeros(1),
+        "encoder.input_proj.0.conv.weight": torch.zeros(1),
+        "decoder.input_proj.0.conv.weight": torch.zeros(1),
+        "decoder.dec_score_head.0.weight": torch.zeros(80, 1),
+    }
+
+
+def _l2cs_state() -> dict[str, torch.Tensor]:
+    return {
+        "fc_yaw_gaze.weight": torch.zeros(90, 1),
+        "fc_pitch_gaze.weight": torch.zeros(90, 1),
+    }
+
+
+@pytest.mark.parametrize(
+    ("class_name", "state_factory"),
+    [
+        ("LibreResNet", _resnet18_state),
+        ("LibreRTDETR", _rtdetr_state),
+        ("LibreRTDETRv2", _rtdetr_state),
+        ("LibreL2CS", _l2cs_state),
+    ],
+)
+def test_faster_rcnn_and_sibling_reject_each_other(class_name, state_factory):
+    import libreyolo
+    from libreyolo import LibreFasterRCNN
+
+    sibling = getattr(libreyolo, class_name)
+    sibling_state = state_factory()
+    faster_state = _faster_rcnn_state()
+    assert sibling.can_load(sibling_state) is True
+    assert LibreFasterRCNN.can_load(sibling_state) is False
+    assert LibreFasterRCNN.can_load(faster_state) is True
+    assert sibling.can_load(faster_state) is False
+
+
+@pytest.mark.parametrize(
+    "extra_key",
+    [
+        "roi_heads.mask_predictor.mask_fcn_logits.weight",
+        "roi_heads.keypoint_predictor.kps_score_lowres.weight",
+    ],
+)
+def test_faster_rcnn_rejects_mask_and_keypoint_heads(extra_key):
+    from libreyolo import LibreFasterRCNN
+
+    state = _faster_rcnn_state()
+    state[extra_key] = torch.zeros(1)
+    assert LibreFasterRCNN.can_load(state) is False
+
+
+# --- Consolidated from test_faster_rcnn_postprocess.py ---
+
+import numpy as np
+import pytest
+import torch
+
+from libreyolo.postprocess.faster_rcnn import postprocess
+from libreyolo.utils.coco import COCO91_TO_COCO80
+
+
+
+def test_coco_sparse_labels_are_contiguous_and_do_not_consume_budget():
+    outputs = [
+        {
+            "boxes": torch.tensor(
+                [[-1.0, -2.0, 20.0, 22.0], [1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]]
+            ),
+            "scores": torch.tensor([0.99, 0.90, 0.80]),
+            # 12 is an unused COCO category id; 1 and 90 map to 0 and 79.
+            "labels": torch.tensor([12, 1, 90]),
+        }
+    ]
+    result = postprocess(
+        outputs,
+        conf_thres=0.1,
+        original_size=(10, 10),
+        max_det=2,
+        class_map=COCO91_TO_COCO80,
+    )
+    assert result["num_detections"] == 2
+    np.testing.assert_array_equal(result["classes"], np.array([0, 79]))
+    np.testing.assert_allclose(result["scores"], np.array([0.9, 0.8]))
+    np.testing.assert_allclose(
+        result["boxes"], np.array([[1, 2, 3, 4], [5, 6, 7, 8]])
+    )
+
+
+def test_custom_head_labels_are_shifted_past_background():
+    outputs = {
+        "boxes": torch.tensor([[0.0, 0.0, 8.0, 9.0], [1.0, 1.0, 4.0, 4.0]]),
+        "scores": torch.tensor([0.75, 0.2]),
+        "labels": torch.tensor([3, 1]),
+    }
+    result = postprocess(outputs, conf_thres=0.5, max_det=10)
+    assert result["num_detections"] == 1
+    assert result["classes"].dtype == np.int64
+    np.testing.assert_array_equal(result["classes"], np.array([2]))
+
+
+def test_empty_output_uses_canonical_shapes_and_dtypes():
+    result = postprocess(
+        (
+            torch.zeros((1, 0, 4)),
+            torch.zeros((1, 0)),
+            torch.zeros((1, 0), dtype=torch.int64),
+        )
+    )
+    assert result["num_detections"] == 0
+    assert result["boxes"].shape == (0, 4)
+    assert result["scores"].shape == (0,)
+    assert result["classes"].shape == (0,)
+    assert result["boxes"].dtype == np.float32
+    assert result["classes"].dtype == np.int64

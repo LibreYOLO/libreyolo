@@ -16,34 +16,40 @@ pytestmark = [pytest.mark.unit, pytest.mark.dpflow]
 ROOT = Path(__file__).resolve().parents[2]
 
 
+_CONVERTER_CACHE = None
+
+
 def _converter():
-    weights_dir = ROOT / "weights"
-    sys.path.insert(0, str(weights_dir))
-    try:
-        spec = importlib.util.spec_from_file_location(
-            "convert_dpflow_weights", weights_dir / "convert_dpflow_weights.py"
-        )
-        module = importlib.util.module_from_spec(spec)
-        assert spec.loader is not None
-        spec.loader.exec_module(module)
-        return module
-    finally:
-        sys.path.pop(0)
-
-
-@pytest.fixture(scope="module")
-def native_state():
-    from libreyolo.models.dpflow._vendor.dpflow import DPFlow
-
-    torch.manual_seed(0)
-    return DPFlow().state_dict()
+    global _CONVERTER_CACHE
+    if _CONVERTER_CACHE is None:
+        weights_dir = ROOT / "weights"
+        sys.path.insert(0, str(weights_dir))
+        try:
+            spec = importlib.util.spec_from_file_location(
+                "convert_dpflow_weights", weights_dir / "convert_dpflow_weights.py"
+            )
+            module = importlib.util.module_from_spec(spec)
+            assert spec.loader is not None
+            spec.loader.exec_module(module)
+            _CONVERTER_CACHE = module
+        finally:
+            sys.path.pop(0)
+    return _CONVERTER_CACHE
 
 
 @pytest.fixture(scope="module")
 def model():
     from libreyolo import LibreDPFlow
 
-    return LibreDPFlow(None, size="m", device="cpu")
+    torch.manual_seed(0)
+    m = LibreDPFlow(None, size="m", device="cpu")
+    m.model.eval()
+    return m
+
+
+@pytest.fixture(scope="module")
+def native_state(model):
+    return model.model.state_dict()
 
 
 def test_registration_and_filenames():
@@ -174,7 +180,7 @@ def test_preprocess_caps_the_long_side_only_above_imgsz(model):
 
 def test_imgsz_runs_the_network_on_the_capped_canvas(model):
     rng = np.random.default_rng(0)
-    frames = [Image.fromarray(rng.integers(0, 255, (90, 140, 3), dtype=np.uint8)) for _ in range(2)]
+    frames = [Image.fromarray(rng.integers(0, 255, (96, 128, 3), dtype=np.uint8)) for _ in range(2)]
     seen = []
     forward_flow = model._forward_flow
 
@@ -184,11 +190,11 @@ def test_imgsz_runs_the_network_on_the_capped_canvas(model):
 
     model._forward_flow = record
     try:
-        results = list(model.predict(frames, imgsz=70))
+        results = list(model.predict(frames, imgsz=80))
     finally:
         del model._forward_flow
-    assert seen == [(2, 3, 45, 70)]
-    assert tuple(results[0].flow.data.shape) == (90, 140, 2)
+    assert seen == [(2, 3, 60, 80)]
+    assert tuple(results[0].flow.data.shape) == (96, 128, 2)
     assert torch.isfinite(torch.as_tensor(results[0].flow.data)).all()
 
 
@@ -207,12 +213,12 @@ def test_postprocess_rescales_vectors_to_original_canvas(model):
 
 def test_pair_predict_returns_flow_on_original_canvas(model):
     rng = np.random.default_rng(0)
-    frames = [Image.fromarray(rng.integers(0, 255, (45, 70, 3), dtype=np.uint8)) for _ in range(3)]
+    frames = [Image.fromarray(rng.integers(0, 255, (64, 64, 3), dtype=np.uint8)) for _ in range(3)]
     results = list(model.predict(frames))
     assert len(results) == 2
     for r in results:
         assert r.boxes is None
-        assert tuple(r.flow.data.shape) == (45, 70, 2)
+        assert tuple(r.flow.data.shape) == (64, 64, 2)
         assert torch.isfinite(torch.as_tensor(r.flow.data)).all()
 
 
@@ -226,17 +232,15 @@ def test_single_image_and_train_are_rejected(model):
         model.train(data="x.yaml")
 
 
-def test_torch_corr_mode_matches_allpairs(native_state):
+def test_torch_corr_mode_matches_allpairs(model, native_state):
     from libreyolo.models.dpflow._vendor.dpflow import DPFlow
 
     torch.manual_seed(0)
-    a, b = torch.rand(1, 3, 48, 64), torch.rand(1, 3, 48, 64)
-    allpairs = DPFlow().eval()
-    allpairs.load_state_dict(native_state)
+    a, b = torch.rand(1, 3, 64, 64), torch.rand(1, 3, 64, 64)
     local = DPFlow(corr_mode="torch").eval()
     local.load_state_dict(native_state)
     with torch.no_grad():
-        ref = allpairs(a, b)
+        ref = model.model(a, b)
         alt = local(a, b)
-    assert ref.shape == (1, 2, 48, 64)
+    assert ref.shape == (1, 2, 64, 64)
     assert torch.allclose(ref, alt, atol=1e-3)

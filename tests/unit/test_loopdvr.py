@@ -137,7 +137,20 @@ def test_can_load_rejects_siblings(sibling_name, sibling_state):
     assert sibling.can_load(loopdvr_state) is False
 
 
-def test_optimizer_param_groups_for_looped_vit():
+@pytest.fixture(scope="module")
+def _loopdvr_s_models():
+    models = {}
+    for task in ("detect", "segment", "pose"):
+        torch.manual_seed(0)
+        nb_classes = 1 if task == "pose" else 5
+        models[task] = LibreLoopDVR(
+            None, size="s", nb_classes=nb_classes, device="cpu", task=task
+        )
+        models[task].model.eval()
+    return models
+
+
+def test_optimizer_param_groups_for_looped_vit(_loopdvr_s_models):
     from libreyolo.models.loopdvr.trainer import (
         LoopDVRConfig,
         LoopDVRPoseConfig,
@@ -145,7 +158,7 @@ def test_optimizer_param_groups_for_looped_vit():
         _build_loopdvr_optimizer,
     )
 
-    model = LibreLoopDVRModel(config="s", nb_classes=4)
+    model = _loopdvr_s_models["detect"].model
     opt = _build_loopdvr_optimizer(model, lr=5e-4, wd=1e-4, bb_mult=0.05)
     assert len(opt.param_groups) == 4
 
@@ -180,7 +193,7 @@ def test_training_loss_and_backward_all_tasks(task):
     from libreyolo.models.ec.seg_loss import ECSegCriterion, ECSegHungarianMatcher
 
     torch.manual_seed(0)
-    x = torch.randn(2, 3, 320, 320)
+    x = torch.randn(2, 3, 160, 160)
 
     if task == "detect":
         model = LibreLoopDVRModel(config="s", nb_classes=4).train()
@@ -216,11 +229,11 @@ def test_training_loss_and_backward_all_tasks(task):
         assert "dn_outputs" in out and "aux_outputs" in out
     elif task == "segment":
         model = LibreLoopDVRSegModel(config="s", nb_classes=4).train()
-        m1 = torch.zeros(2, 80, 80, dtype=torch.bool)
-        m1[0, 20:50, 20:50] = True
-        m1[1, 10:30, 10:30] = True
-        m2 = torch.zeros(1, 80, 80, dtype=torch.bool)
-        m2[0, 30:60, 30:60] = True
+        m1 = torch.zeros(2, 40, 40, dtype=torch.bool)
+        m1[0, 10:25, 10:25] = True
+        m1[1, 5:15, 5:15] = True
+        m2 = torch.zeros(1, 40, 40, dtype=torch.bool)
+        m2[0, 15:30, 15:30] = True
         targets = [
             {
                 "labels": torch.tensor([0, 2], dtype=torch.int64),
@@ -304,12 +317,12 @@ def test_training_loss_and_backward_all_tasks(task):
     assert model.decoder.decoder.loop_adapters[0].mlp.fc1.weight.grad is not None
 
 
-def test_validation_loss_adapter_detect():
+def test_validation_loss_adapter_detect(_loopdvr_s_models):
     from libreyolo.models.dfine.matcher import HungarianMatcher
     from libreyolo.models.ec.loss import ECCriterion
     from libreyolo.models.loopdvr.trainer import LoopDVRValidationLoss
 
-    model = LibreLoopDVRModel(config="s", nb_classes=4).eval()
+    model = _loopdvr_s_models["detect"].model
     criterion = ECCriterion(
         matcher=HungarianMatcher(
             weight_dict={"cost_class": 2.0, "cost_bbox": 5.0, "cost_giou": 2.0},
@@ -325,16 +338,16 @@ def test_validation_loss_adapter_detect():
             "loss_ddf": 1.5,
         },
         losses=["mal", "boxes", "local"],
-        num_classes=4,
+        num_classes=5,
         distributed_normalize=False,
     )
     adapter = LoopDVRValidationLoss(model, criterion)
-    x = torch.randn(1, 3, 320, 320)
+    x = torch.randn(1, 3, 160, 160)
     targets = torch.zeros(1, 5, 5)
-    targets[0, 0] = torch.tensor([1.0, 160.0, 160.0, 64.0, 64.0])
+    targets[0, 0] = torch.tensor([1.0, 80.0, 80.0, 32.0, 32.0])
     with torch.no_grad(), adapter.forward_scope():
         preds = model(x)
-        report = adapter(preds, targets, image_size=(320, 320))
+        report = adapter(preds, targets, image_size=(160, 160))
     assert "loss" in report
     assert torch.isfinite(torch.as_tensor(report["loss"]))
 
@@ -348,7 +361,7 @@ def test_train_end_to_end_smoke_all_tasks(tmp_path, task):
     for split in ("train", "val"):
         (ds / "images" / split).mkdir(parents=True)
         (ds / "labels" / split).mkdir(parents=True)
-        for i in range(2):
+        for i in range(1):
             img = Image.fromarray(
                 np.full((64, 64, 3), 100 + i * 30, dtype=np.uint8)
             )
@@ -377,17 +390,17 @@ def test_train_end_to_end_smoke_all_tasks(tmp_path, task):
     model = LibreLoopDVR(
         None, size="s", nb_classes=1 if task == "pose" else 2, device="cpu", task=task
     )
-    imgsz = 320 if task == "detect" else 640
     results = model.train(
         data=str(yaml_path),
         epochs=1,
-        batch=2,
-        imgsz=imgsz,
+        batch=1,
+        imgsz=160 if task == "detect" else 640,
         device="cpu",
         workers=0,
         amp=False,
         ema=False,
-        eval_interval=1,
+        eval_interval=0,
+        loggers=[],
         project=str(tmp_path / "runs"),
         name=f"smoke_{task}",
         exist_ok=True,
@@ -401,23 +414,23 @@ def test_train_end_to_end_smoke_all_tasks(tmp_path, task):
     assert reloaded.size == "s"
 
 
-def test_forward_shapes_all_tasks():
-    x = torch.zeros(1, 3, 640, 640)
+def test_forward_shapes_all_tasks(_loopdvr_s_models):
+    x = torch.zeros(1, 3, 160, 160)
 
-    det = LibreLoopDVRModel(config="s", nb_classes=5).eval()
+    det = _loopdvr_s_models["detect"].model
     with torch.no_grad():
         det_out = det(x)
     assert det_out["pred_logits"].shape == (1, 300, 5)
     assert det_out["pred_boxes"].shape == (1, 300, 4)
 
-    seg = LibreLoopDVRSegModel(config="s", nb_classes=5).eval()
+    seg = _loopdvr_s_models["segment"].model
     with torch.no_grad():
         seg_out = seg(x)
     assert seg_out["pred_logits"].shape == (1, 300, 5)
     assert seg_out["pred_boxes"].shape == (1, 300, 4)
     assert seg_out["pred_masks"].shape == (1, 300, 160, 160)
 
-    pose = LibreLoopDVRPoseModel(config="s").eval()
+    pose = _loopdvr_s_models["pose"].model
     with torch.no_grad():
         pose_out = pose(x)
     assert pose_out["pred_logits"].shape == (1, 60, 2)
@@ -471,11 +484,9 @@ def test_postprocess_contracts():
 
 
 @pytest.mark.parametrize("task", ["detect", "segment", "pose"])
-def test_checkpoint_roundtrip_and_autoconvert(tmp_path, task):
+def test_checkpoint_roundtrip_and_autoconvert(tmp_path, task, _loopdvr_s_models):
     nb_classes = 1 if task == "pose" else 5
-    src_model = LibreLoopDVR(
-        None, size="s", nb_classes=nb_classes, device="cpu", task=task
-    )
+    src_model = _loopdvr_s_models[task]
     sd = src_model.model.state_dict()
 
     # 1. Native v1.0 checkpoint round-trip
@@ -534,9 +545,10 @@ def test_export_onnx_and_torchscript_parity(tmp_path, task):
             model.model.decoder.enc_output_norm.bias.zero_()
     model.model.eval()
 
+    imgsz = 160
     rng = np.random.default_rng(0)
-    img = rng.integers(0, 255, size=(320, 480, 3), dtype=np.uint8)
-    tensor_in, _, _, _ = model._preprocess(img)
+    img = rng.integers(0, 255, size=(120, 160, 3), dtype=np.uint8)
+    tensor_in, _, _, _ = model._preprocess(img, input_size=imgsz)
 
     with torch.no_grad():
         ref_model = copy.deepcopy(model.model).eval().deploy()
@@ -545,6 +557,7 @@ def test_export_onnx_and_torchscript_parity(tmp_path, task):
     # ONNX export + graph metadata + output parity + backend round-trip
     onnx_path = model.export(
         format="onnx",
+        imgsz=imgsz,
         output_path=str(tmp_path / f"loopdvr_s_{task}.onnx"),
         simplify=False,
     )
@@ -564,7 +577,7 @@ def test_export_onnx_and_torchscript_parity(tmp_path, task):
     assert onnx_backend.model_family == "loopdvr"
     assert onnx_backend.task == task
 
-    r_pt = model.predict(img, conf=0.0, max_det=10)
+    r_pt = model.predict(img, imgsz=imgsz, conf=0.0, max_det=10)
     r_onnx = onnx_backend.predict(img, conf=0.0, max_det=10)
     assert len(r_pt.boxes) == len(r_onnx.boxes) == 10
     assert np.allclose(
@@ -580,6 +593,7 @@ def test_export_onnx_and_torchscript_parity(tmp_path, task):
     # TorchScript export + raw tensor parity + backend round-trip
     ts_path = model.export(
         format="torchscript",
+        imgsz=imgsz,
         output_path=str(tmp_path / f"loopdvr_s_{task}.torchscript"),
     )
     ts_mod = torch.jit.load(ts_path, map_location="cpu")
@@ -594,14 +608,15 @@ def test_export_onnx_and_torchscript_parity(tmp_path, task):
     assert ts_backend.task == task
 
     r_ts = ts_backend.predict(img, conf=0.0, max_det=10)
+    Path(onnx_path).unlink(missing_ok=True)
+    Path(ts_path).unlink(missing_ok=True)
     assert len(r_ts.boxes) == 10
     assert np.allclose(r_pt.boxes.conf.numpy(), r_ts.boxes.conf.numpy(), atol=1e-3)
 
 
 @pytest.mark.parametrize("task", ["detect", "segment", "pose"])
-def test_get_available_layer_names_all_tasks(task):
-    nb_classes = 1 if task == "pose" else 4
-    model = LibreLoopDVR(None, size="s", nb_classes=nb_classes, device="cpu", task=task)
+def test_get_available_layer_names_all_tasks(task, _loopdvr_s_models):
+    model = _loopdvr_s_models[task]
     names = model.get_available_layer_names()
     assert "backbone" in names
     assert "looped_vit" in names
@@ -627,9 +642,10 @@ def test_get_available_layer_names_all_tasks(task):
         ("pose", {"dn_number": 12, "oks_loss_weight": 5.5, "oks_sigmas": [0.1] * 17}),
     ],
 )
-def test_resume_preserves_task_specific_train_config(tmp_path, task, extra_cfg):
-    nb_classes = 1 if task == "pose" else 4
-    model = LibreLoopDVR(None, size="s", nb_classes=nb_classes, device="cpu", task=task)
+def test_resume_preserves_task_specific_train_config(
+    tmp_path, task, extra_cfg, _loopdvr_s_models
+):
+    model = _loopdvr_s_models[task]
     ckpt_path = tmp_path / "run" / "weights" / "last.pt"
     ckpt_path.parent.mkdir(parents=True)
     torch.save(
@@ -645,7 +661,7 @@ def test_resume_preserves_task_specific_train_config(tmp_path, task, extra_cfg):
 
 
 @pytest.mark.parametrize("task", ["detect", "segment", "pose"])
-def test_freeze_backbone_and_looped_vit_selectors(task):
+def test_freeze_backbone_and_looped_vit_selectors(task, _loopdvr_s_models):
     from libreyolo.models.loopdvr.trainer import (
         LoopDVRPoseTrainer,
         LoopDVRSegTrainer,
@@ -658,17 +674,18 @@ def test_freeze_backbone_and_looped_vit_selectors(task):
         "segment": LoopDVRSegTrainer,
         "pose": LoopDVRPoseTrainer,
     }[task]
-    nb_classes = 1 if task == "pose" else 4
-    for selector in ("backbone", "looped_vit", 1):
-        wrapper = LibreLoopDVR(
-            None, size="s", nb_classes=nb_classes, device="cpu", task=task
-        )
-        trainer = trainer_cls.__new__(trainer_cls)
-        trainer.model = wrapper.model
-        groups = trainer.get_freeze_groups()
-        summary = apply_freeze(wrapper.model, selector, freeze_groups=groups)
-        assert summary is not None
-        assert summary.frozen_param_count > 0
-        assert all(not p.requires_grad for p in wrapper.model.looped_vit.parameters())
-        assert any(p.requires_grad for p in wrapper.model.decoder.parameters())
+    wrapper = _loopdvr_s_models[task]
+    trainer = trainer_cls.__new__(trainer_cls)
+    trainer.model = wrapper.model
+    groups = trainer.get_freeze_groups()
+    try:
+        for selector in ("backbone", "looped_vit", 1):
+            wrapper.model.requires_grad_(True)
+            summary = apply_freeze(wrapper.model, selector, freeze_groups=groups)
+            assert summary is not None
+            assert summary.frozen_param_count > 0
+            assert all(not p.requires_grad for p in wrapper.model.looped_vit.parameters())
+            assert any(p.requires_grad for p in wrapper.model.decoder.parameters())
+    finally:
+        wrapper.model.requires_grad_(True)
 

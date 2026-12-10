@@ -15,13 +15,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])

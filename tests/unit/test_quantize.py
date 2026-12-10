@@ -779,7 +779,7 @@ def test_new_recipe_wiring_on_models(yolo9t):
     assert info["module_counts"].get("conv_fp8", 0) > 0
     yolo9t.model.eval()
     with torch.no_grad():
-        out = yolo9t.model(torch.randn(1, 3, 640, 640))
+        out = yolo9t.model(torch.randn(1, 3, 64, 64))
     assert torch.isfinite(_leaf(out)).all()
 
 
@@ -788,7 +788,7 @@ def test_bf16_recipe_roundtrip(tmp_path):
     m.quantize(recipe="bf16", verbose=False)
     m.model.eval()
     with torch.no_grad():
-        out = m.model(torch.randn(1, 3, 640, 640))
+        out = m.model(torch.randn(1, 3, 64, 64))
     assert _leaf(out).dtype == torch.float32
     path = tmp_path / "LibreYOLO9t-bf16.pt"
     m.save(str(path))
@@ -839,7 +839,7 @@ def test_unknown_recipe_rejected(yolo9t):
 def test_quantized_forward_and_qat_gradients(yolo9t):
     yolo9t.quantize(recipe="int8", calib=None, verbose=False)
     yolo9t.model.train()
-    out = yolo9t.model(torch.randn(1, 3, 640, 640))
+    out = yolo9t.model(torch.randn(1, 3, 64, 64))
     tensors = out.values() if isinstance(out, dict) else out
     loss = sum(
         t.float().abs().mean()
@@ -944,7 +944,7 @@ class _StubCalibLoader:
 
         rng = np.random.default_rng(0)
         for _ in range(2):
-            yield rng.random((1, 3, 640, 640), dtype=np.float32)
+            yield rng.random((1, 3, 64, 64), dtype=np.float32)
 
 
 @pytest.mark.parametrize("algorithm", ["mse", "entropy"])
@@ -965,7 +965,7 @@ def test_quantize_e2e_histogram_algorithms(monkeypatch, yolo9t, algorithm):
     assert all(float(m._q_act_hi) > float(m._q_act_lo) for m in quant)
     yolo9t.model.eval()
     with torch.no_grad():
-        out = yolo9t.model(torch.randn(1, 3, 640, 640))
+        out = yolo9t.model(torch.randn(1, 3, 64, 64))
     assert torch.isfinite(_leaf(out)).all()
 
 
@@ -982,7 +982,12 @@ def test_quantized_onnx_export_with_histogram_scales(tmp_path, monkeypatch, yolo
     yolo9t.save(str(ckpt))
     reloaded = LibreYOLO9(str(ckpt), size="t", device="cpu")
     assert reloaded.quant_info()["calib_algorithm"] == "mse"
-    path = reloaded.export(format="onnx", simplify=False)
+    path = reloaded.export(
+        format="onnx",
+        imgsz=64,
+        output_path=str(tmp_path / "yolo9t-int8-mse.onnx"),
+        simplify=False,
+    )
     graph = onnx.load(path).graph
     n_q = sum(1 for n in graph.node if n.op_type == "QuantizeLinear")
     assert n_q > 100, f"expected QDQ pairs with mse-calibrated scales, got {n_q}"
@@ -1007,7 +1012,12 @@ def test_quantized_onnx_export_emits_qdq(tmp_path, yolo9t):
     ckpt = tmp_path / "LibreYOLO9t-int8.pt"
     yolo9t.save(str(ckpt))
     reloaded = LibreYOLO9(str(ckpt), size="t", device="cpu")
-    path = reloaded.export(format="onnx", simplify=False)
+    path = reloaded.export(
+        format="onnx",
+        imgsz=64,
+        output_path=str(tmp_path / "yolo9t-int8.onnx"),
+        simplify=False,
+    )
     graph = onnx.load(path).graph
     n_q = sum(1 for n in graph.node if n.op_type == "QuantizeLinear")
     n_dq = sum(1 for n in graph.node if n.op_type == "DequantizeLinear")
@@ -1020,7 +1030,7 @@ def test_quantized_onnx_export_emits_qdq(tmp_path, yolo9t):
 
 def test_dequantize_restores_exact_float_forward(yolo9t):
     yolo9t.model.eval()
-    x = torch.randn(1, 3, 640, 640)
+    x = torch.randn(1, 3, 64, 64)
     with torch.no_grad():
         ref = yolo9t.model(x)
     yolo9t.quantize(recipe="int8", calib=None, verbose=False)
@@ -1046,7 +1056,7 @@ def test_fp16_dequantize_restores_float_dtype(yolo9t):
     assert next(yolo9t.model.parameters()).dtype == torch.float32
     yolo9t.model.eval()
     with torch.no_grad():
-        out = yolo9t.model(torch.randn(1, 3, 640, 640))
+        out = yolo9t.model(torch.randn(1, 3, 64, 64))
     leaf = next(iter(out.values())) if isinstance(out, dict) else out
     while isinstance(leaf, (tuple, list)):
         leaf = leaf[0]
@@ -1076,7 +1086,7 @@ def test_finalized_pt_export_roundtrip(tmp_path, yolo9t):
 
     yolo9t.quantize(recipe="int8", calib=None, verbose=False)
     yolo9t.model.eval()
-    x = torch.randn(1, 3, 640, 640)
+    x = torch.randn(1, 3, 64, 64)
     with torch.no_grad():
         ref = _leaf(yolo9t.model(x))
 
@@ -1259,7 +1269,7 @@ def test_fp16_roundtrip_keeps_float32_io(tmp_path, yolo9t):
     yolo9t.quantize(recipe="fp16", verbose=False)
     yolo9t.model.eval()
     with torch.no_grad():
-        out = yolo9t.model(torch.randn(1, 3, 640, 640))
+        out = yolo9t.model(torch.randn(1, 3, 64, 64))
     leaf = next(iter(out.values())) if isinstance(out, dict) else out
     while isinstance(leaf, (tuple, list)):
         leaf = leaf[0]
@@ -1509,6 +1519,7 @@ def test_birefnet_nvfp4_save_load_roundtrip(tmp_path, birefnet_t):
     # The real user path: metadata dispatch picks family+size, then the quant
     # manifest rebuilds the quantized structure before the state dict loads.
     reloaded = LibreYOLO(str(path), device="cpu")
+    path.unlink()
     info = reloaded.quant_info()
     assert info["recipe"] == "nvfp4"
     assert reloaded.size == "t"

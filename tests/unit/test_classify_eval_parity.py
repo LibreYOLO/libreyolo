@@ -305,7 +305,7 @@ def test_onnx_export_predict_and_val_match_native(family, tmp_path):
     """Round trip through a real export: backend predict and val == native."""
     pytest.importorskip("onnxruntime")
     model = _model(family)
-    path = model.export(format="onnx", output_path=str(tmp_path / f"{family}.onnx"))
+    path = model.export(format="onnx", simplify=False, output_path=str(tmp_path / f"{family}.onnx"))
     backend = libreyolo.LibreYOLO(path, device="cpu")
     native = model._preprocess(_IMAGE)[0][0]
     predicted = backend._preprocess_classify(_IMAGE, model.input_size, "auto")[0][0]

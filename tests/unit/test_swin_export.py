@@ -9,13 +9,9 @@ import torch
 pytestmark = [pytest.mark.unit, pytest.mark.swin]
 
 
-@pytest.mark.parametrize("format", ["onnx", "torchscript"])
-def test_swin_cpu_export_predict_parity(tmp_path, format):
-    if format == "onnx":
-        pytest.importorskip("onnx")
-        pytest.importorskip("onnxruntime")
-
-    from libreyolo import LibreSwin, LibreYOLO
+@pytest.fixture(scope="module")
+def _swin_fixture():
+    from libreyolo import LibreSwin
 
     torch.manual_seed(6)
     model = LibreSwin(size="t", nb_classes=5, device="cpu")
@@ -23,6 +19,18 @@ def test_swin_cpu_export_predict_parity(tmp_path, format):
         0, 256, size=(249, 271, 3), dtype=np.uint8
     )
     expected = model.predict(image).probs.data.cpu()
+    return model, image, expected
+
+
+@pytest.mark.parametrize("format", ["onnx", "torchscript"])
+def test_swin_cpu_export_predict_parity(tmp_path, format, _swin_fixture):
+    if format == "onnx":
+        pytest.importorskip("onnx")
+        pytest.importorskip("onnxruntime")
+
+    from libreyolo import LibreYOLO
+
+    model, image, expected = _swin_fixture
     suffix = ".onnx" if format == "onnx" else ".torchscript"
     artifact = model.export(
         format=format,

@@ -134,10 +134,13 @@ class TestMoGe2Preprocess:
 
 @pytest.fixture(scope="module")
 def moge_small():
-    """A random-init ViT-S wrapper; no network or checkpoint is required."""
+    """A random-init 2-block ViT-S wrapper; no network or checkpoint is required."""
     from libreyolo.models.moge2.model import LibreMoGe2
 
-    return LibreMoGe2(None, size="s", task="normal", device="cpu")
+    model = LibreMoGe2(None, size="s", task="normal", device="cpu")
+    model.model.encoder.backbone.blocks = model.model.encoder.backbone.blocks[:2]
+    model.model.encoder.intermediate_layers = [0, 1]
+    return model
 
 
 class TestMoGe2Forward:

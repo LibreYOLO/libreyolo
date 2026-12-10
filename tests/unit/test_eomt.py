@@ -818,7 +818,7 @@ def test_val_smoke_uses_split_inference_path(fake_eomt_net, tmp_path):
         data=str(yaml_path),
         imgsz=512,
         batch=2,
-        workers=4,
+        workers=0,
         save_dir=str(tmp_path / "val_out"),
         save_plots=True,
         data_dir=None,
@@ -864,6 +864,7 @@ def test_val_augment_smoke(fake_eomt_net, tmp_path):
     metrics = model.val(
         data=str(yaml_path),
         imgsz=512,
+        workers=0,
         augment=True,
         save_dir=str(tmp_path / "val_out"),
         verbose=False,

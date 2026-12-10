@@ -16,13 +16,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])
@@ -37,19 +34,24 @@ def _seg_model(nc=80, size=160):
     )
 
 
-def _seg_checkpoint(path, nc=2):
-    model = _seg_model(nc, 640)
+@pytest.fixture(scope="module")
+def _seg_2cls_sd():
+    return _seg_model(2, size=640).state_dict()
+
+
+def _seg_checkpoint(path, state_dict=None, nc=2, size=640):
+    sd = state_dict if state_dict is not None else _seg_model(nc, size).state_dict()
     ckpt = wrap_libreyolo_checkpoint(
-        model.state_dict(),
+        sd,
         model_family="gtr",
         size="s",
         nc=nc,
         names={i: f"c{i}" for i in range(nc)},
         task="segment",
-        imgsz=640,
+        imgsz=size,
     )
     torch.save(ckpt, path)
-    return model
+    return sd
 
 
 def test_mask_head_emits_quarter_resolution_logits():
@@ -88,19 +90,19 @@ def test_seg_filename_download_url_is_pinned():
     )
 
 
-def test_seg_checkpoint_loads_strictly_and_predicts_masks(tmp_path):
+def test_seg_checkpoint_loads_strictly_and_predicts_masks(tmp_path, _seg_2cls_sd):
     path = tmp_path / "LibreGTRs-seg.pt"
-    model = _seg_checkpoint(path)
+    _seg_checkpoint(path, state_dict=_seg_2cls_sd)
     loaded = LibreYOLO(str(path), device="cpu")
     assert isinstance(loaded, LibreGTR) and loaded.task == "segment"
     assert loaded.model.has_mask_head
-    for key, value in model.state_dict().items():
+    for key, value in _seg_2cls_sd.items():
         torch.testing.assert_close(
             value, loaded.model.state_dict()[key], rtol=0, atol=0
         )
 
     image = np.random.default_rng(0).integers(0, 255, (120, 200, 3), dtype=np.uint8)
-    result = loaded.predict(image, conf=0.0, max_det=5)
+    result = loaded.predict(image, imgsz=160, conf=0.0, max_det=5)
     assert len(result.boxes) == 5
     assert result.masks.data.shape == (5, 120, 200)
 
@@ -163,40 +165,48 @@ def test_seg_training_step_and_lora_recipe():
     assert any(n.startswith(SEG_HEAD_PREFIX) for n in trainable)
 
 
-def _write_seg_dataset(root, count=4):
+def _write_seg_dataset(root, train_count=2, val_count=1):
     import cv2
     import yaml
 
-    (root / "images").mkdir()
-    (root / "labels").mkdir()
     rng = np.random.default_rng(0)
-    for i in range(count):
-        image = rng.integers(0, 255, (96 + 16 * i, 128, 3), dtype=np.uint8)
-        cv2.imwrite(str(root / "images" / f"{i}.jpg"), image)
-        (root / "labels" / f"{i}.txt").write_text(
-            f"{i % 2} 0.3 0.3 0.7 0.3 0.7 0.6 0.3 0.6\n"
-        )
+    for split, count in (("train", train_count), ("val", val_count)):
+        (root / "images" / split).mkdir(parents=True)
+        (root / "labels" / split).mkdir(parents=True)
+        for i in range(count):
+            image = rng.integers(0, 255, (96 + 16 * i, 128, 3), dtype=np.uint8)
+            cv2.imwrite(str(root / "images" / split / f"{i}.jpg"), image)
+            (root / "labels" / split / f"{i}.txt").write_text(
+                f"{i % 2} 0.3 0.3 0.7 0.3 0.7 0.6 0.3 0.6\n"
+            )
     data = root / "data.yaml"
     data.write_text(
         yaml.safe_dump(
-            {"path": str(root), "train": "images", "val": "images", "names": ["a", "b"]}
+            {
+                "path": str(root),
+                "train": "images/train",
+                "val": "images/val",
+                "names": ["a", "b"],
+            }
         )
     )
     return data
 
 
 def test_seg_training_runs_end_to_end(tmp_path):
-    data = _write_seg_dataset(tmp_path)
+    data = _write_seg_dataset(tmp_path, train_count=1, val_count=1)
     model = LibreGTR(None, size="s", task="segment", device="cpu")
     results = model.train(
         data=str(data),
         epochs=1,
-        batch=2,
+        batch=1,
         imgsz=160,
         device="cpu",
         workers=0,
         warmup_iters=0,
         ema=False,
+        save_plots=False,
+        loggers=[],
         project=str(tmp_path / "runs"),
         name="seg",
     )
@@ -249,11 +259,11 @@ def test_detect_weights_initialize_segment_only_as_explicit_transfer(tmp_path):
         )
 
 
-def test_seg_torchscript_export_reloads_and_predicts(tmp_path):
+def test_seg_torchscript_export_reloads_and_predicts(tmp_path, _seg_2cls_sd):
     import numpy as np
 
     path = tmp_path / "LibreGTRs-seg.pt"
-    _seg_checkpoint(path)
+    _seg_checkpoint(path, state_dict=_seg_2cls_sd)
     model = LibreYOLO(str(path), device="cpu")
     exported = model.export(
         format="torchscript", imgsz=160, output_path=str(tmp_path / "m.torchscript")

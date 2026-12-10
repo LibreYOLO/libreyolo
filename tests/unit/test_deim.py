@@ -158,9 +158,42 @@ def test_deim_export_wrapper_returns_tuple():
     export_model.eval()
 
     with torch.no_grad():
-        out = export_model(torch.zeros(1, 3, 640, 640))
+        out = export_model(torch.zeros(1, 3, 256, 256))
 
     assert isinstance(out, tuple)
     assert len(out) == 2
     assert out[0].shape == (1, 300, 80)
     assert out[1].shape == (1, 300, 4)
+
+
+def test_eval_forward_accepts_runtime_size_different_from_eval_spatial_size():
+    """Eval must rebuild fixed-size encoder/decoder constants for runtime imgsz."""
+    from libreyolo.models.deim.nn import LibreDEIMModel
+
+    model = LibreDEIMModel(config="s", nb_classes=2, eval_spatial_size=(192, 192)).eval()
+    for hw in ((160, 160), (224, 224)):
+        with torch.no_grad():
+            out = model(torch.randn(1, 3, *hw))
+        assert out["pred_boxes"].shape[-1] == 4
+
+
+def test_eval_rectangular_size_with_native_token_count_matches_dynamic():
+    """A rect grid can share the native buffer's token count (2x8 == 4x4 at stride 32).
+
+    Constants must be rebuilt from the grid shape, not the token count, or
+    the encoder/decoder silently apply wrong-grid embeddings and anchors.
+    """
+    from libreyolo.models.deim.nn import LibreDEIMModel
+
+    fixed = LibreDEIMModel(config="s", nb_classes=2, eval_spatial_size=(128, 128)).eval()
+    dynamic = LibreDEIMModel(config="s", nb_classes=2, eval_spatial_size=None).eval()
+    dynamic.load_state_dict(fixed.state_dict(), strict=False)
+
+    x = torch.randn(1, 3, 64, 256)
+    with torch.no_grad():
+        out_fixed = fixed(x)
+        out_dynamic = dynamic(x)
+    for key in ("pred_logits", "pred_boxes"):
+        torch.testing.assert_close(
+            out_fixed[key], out_dynamic[key], rtol=1e-4, atol=1e-5
+        )

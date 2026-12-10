@@ -53,29 +53,33 @@ def test_rejects_foreign_checkpoints():
     assert not LibreSwinIR.can_load(yolo_like)
 
 
-def test_forward_and_predict_crop_padding():
+@pytest.fixture(scope="module")
+def _swinir_s():
     model = LibreSwinIR(size="s", device="cpu")
     model.model.eval()
+    return model
+
+
+def test_forward_and_predict_crop_padding(_swinir_s):
     with torch.no_grad():
-        output = model.model(torch.zeros(1, 3, 8, 16))
+        output = _swinir_s.model(torch.zeros(1, 3, 8, 16))
     assert tuple(output.shape) == (1, 3, 32, 64)
 
     image = Image.fromarray(np.zeros((7, 9, 3), dtype=np.uint8), mode="RGB")
-    result = model.predict(image)
+    result = _swinir_s.predict(image)
     assert result.restore_scale == 4
     assert result.restored.array.shape == (28, 36, 3)
     assert result.restored.array.dtype == np.uint8
 
 
-def test_tiled_predict_shape():
-    model = LibreSwinIR(size="s", device="cpu")
+def test_tiled_predict_shape(_swinir_s):
     image = Image.fromarray(np.zeros((16, 24, 3), dtype=np.uint8), mode="RGB")
-    result = model.predict(image, tile=8, tile_pad=8)
+    result = _swinir_s.predict(image, tile=8, tile_pad=8)
     assert result.restored.array.shape == (64, 96, 3)
 
 
-def test_concurrent_predictions_keep_per_call_tiling(monkeypatch):
-    model = LibreSwinIR(size="s", device="cpu")
+def test_concurrent_predictions_keep_per_call_tiling(_swinir_s, monkeypatch):
+    model = _swinir_s
     first_ready = threading.Event()
     second_forward = threading.Event()
     release_second = threading.Event()
@@ -133,10 +137,9 @@ def test_postprocess_crop_scale_and_quantization():
     assert np.all(restored[..., 2] == 128)
 
 
-def test_factory_loads_wrapped_checkpoint(tmp_path):
-    source = LibreSwinIR(size="s", device="cpu")
+def test_factory_loads_wrapped_checkpoint(tmp_path, _swinir_s):
     checkpoint = wrap_libreyolo_checkpoint(
-        source.model.state_dict(),
+        _swinir_s.model.state_dict(),
         model_family="swinir",
         size="s",
         task="restore",
@@ -154,10 +157,9 @@ def test_factory_loads_wrapped_checkpoint(tmp_path):
     assert loaded.task == "restore"
 
 
-def test_upstream_params_wrapper_autoconverts(tmp_path):
-    source = LibreSwinIR(size="s", device="cpu")
+def test_upstream_params_wrapper_autoconverts(tmp_path, _swinir_s):
     raw_path = tmp_path / "002_lightweightSR_DIV2K_s64w8_SwinIR-S_x4.pth"
-    torch.save({"params": source.model.state_dict()}, raw_path)
+    torch.save({"params": _swinir_s.model.state_dict()}, raw_path)
     converted = autoconvert_upstream_checkpoint(str(raw_path))
     assert converted is not None
     assert converted.endswith("-LibreSwinIRs-restore.pt")
@@ -165,14 +167,31 @@ def test_upstream_params_wrapper_autoconverts(tmp_path):
     assert isinstance(loaded, LibreSwinIR)
 
 
-def test_training_is_explicitly_out_of_scope():
-    model = LibreSwinIR(size="s", device="cpu")
+def test_training_is_explicitly_out_of_scope(_swinir_s):
     with pytest.raises(NotImplementedError, match="inference and validation only"):
-        model.train(data="unused.yaml")
+        _swinir_s.train(data="unused.yaml")
+
+
+@pytest.fixture(scope="module")
+def _swinir_export_ref(_swinir_s):
+    from libreyolo.export.exporter import OnnxExporter
+
+    torch.manual_seed(0)
+    tensor = torch.rand(1, 3, 16, 16)
+    with OnnxExporter(_swinir_s)._model_context(
+        "cpu", False, False, 1, (16, 16)
+    ) as (wrapped, _):
+        with torch.no_grad():
+            expected = wrapped(tensor).detach().cpu().numpy()
+    image = np.random.default_rng(16).integers(
+        0, 256, size=(16, 16, 3), dtype=np.uint8
+    )
+    native = _swinir_s.predict(image).restored.array
+    return tensor, expected, image, native
 
 
 @pytest.mark.parametrize("format", ["onnx", "torchscript", "openvino", "tflite"])
-def test_fixed_canvas_export_predict_parity(tmp_path, format):
+def test_fixed_canvas_export_predict_parity(tmp_path, _swinir_s, _swinir_export_ref, format):
     if format == "onnx":
         pytest.importorskip("onnx")
         pytest.importorskip("onnxruntime")
@@ -182,17 +201,8 @@ def test_fixed_canvas_export_predict_parity(tmp_path, format):
         pytest.importorskip("onnx2tf")
         pytest.importorskip("ai_edge_litert")
 
-    from libreyolo.export.exporter import OnnxExporter
-
-    torch.manual_seed(0)
-    model = LibreSwinIR(size="s", device="cpu")
-    model.model.eval()
-    tensor = torch.rand(1, 3, 64, 64)
-    with OnnxExporter(model)._model_context(
-        "cpu", False, False, 1, (64, 64)
-    ) as (wrapped, _):
-        with torch.no_grad():
-            expected = wrapped(tensor).detach().cpu().numpy()
+    model = _swinir_s
+    tensor, expected, image, native = _swinir_export_ref
 
     output_path = tmp_path / {
         "onnx": "swinir.onnx",
@@ -202,7 +212,7 @@ def test_fixed_canvas_export_predict_parity(tmp_path, format):
     }[format]
     artifact = model.export(
         format=format,
-        imgsz=64,
+        imgsz=16,
         dynamic=False,
         simplify=False,
         output_path=str(output_path),
@@ -216,10 +226,6 @@ def test_fixed_canvas_export_predict_parity(tmp_path, format):
     )
     np.testing.assert_allclose(actual, expected, rtol=rtol, atol=atol)
 
-    image = np.random.default_rng(64).integers(
-        0, 256, size=(64, 64, 3), dtype=np.uint8
-    )
-    native = model.predict(image).restored.array
     exported = backend.predict(image).restored.array
     mse = np.mean(
         (native.astype(np.float64) - exported.astype(np.float64)) ** 2
@@ -227,5 +233,5 @@ def test_fixed_canvas_export_predict_parity(tmp_path, format):
     psnr = float("inf") if mse == 0 else 20.0 * np.log10(255.0 / np.sqrt(mse))
     assert psnr > 40.0
     assert backend.restore_scale == 4
-    assert exported.shape == (256, 256, 3)
+    assert exported.shape == (64, 64, 3)
     assert exported.dtype == np.uint8

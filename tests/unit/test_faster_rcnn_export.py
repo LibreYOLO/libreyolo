@@ -165,6 +165,7 @@ def test_official_n_onnx_and_backend_parity(tmp_path):
         imgsz=320,
         batch=1,
         dynamic=True,
+        simplify=False,
         device="cpu",
     )
 

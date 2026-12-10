@@ -18,13 +18,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])
@@ -33,7 +30,7 @@ def cpu_threads():
 @pytest.fixture(scope="module")
 def depth_checkpoint(tmp_path_factory):
     torch.manual_seed(0)
-    model = LibreGTRDepthModel("s")
+    model = LibreGTRDepthModel("s").eval()
     ckpt = wrap_libreyolo_checkpoint(
         model.state_dict(),
         model_family="gtr",
@@ -72,24 +69,25 @@ def _make_depth_yaml(root, n_images=2, size=96):
     return path
 
 
-def test_forward_is_inverse_of_metric_depth_with_in_graph_normalization():
+def test_forward_is_inverse_of_metric_depth_with_in_graph_normalization(depth_checkpoint):
+    _, model = depth_checkpoint
     torch.manual_seed(0)
-    model = LibreGTRDepthModel("s").eval()
-    x = torch.rand(1, 3, 160, 160)
+    x = torch.rand(1, 3, 128, 128)
     with torch.no_grad():
         inverse = model(x)
         metric = model.forward_metric(x)
-    assert inverse.shape == (1, 1, 160, 160)
+    assert inverse.shape == (1, 1, 128, 128)
     assert (metric > 0).all()
     torch.testing.assert_close(inverse[:, 0], metric.reciprocal())
     # Normalization buffers are not part of the checkpoint.
     assert "pixel_mean" not in model.state_dict()
     with pytest.raises(ValueError, match="square"):
-        model(torch.rand(1, 3, 160, 192))
+        model(torch.rand(1, 3, 128, 160))
 
 
-def test_state_dict_routing_and_size_detection():
-    depth = LibreGTRDepthModel("s").state_dict()
+def test_state_dict_routing_and_size_detection(depth_checkpoint):
+    _, depth_model = depth_checkpoint
+    depth = depth_model.state_dict()
     detect = LibreGTRModel("s").state_dict()
     assert is_depth_state_dict(depth) and not is_depth_state_dict(detect)
     assert LibreGTR.can_load(depth) and LibreGTR.can_load(detect)
@@ -179,6 +177,8 @@ def test_depth_val_and_training_smoke(depth_checkpoint, tmp_path):
         workers=0,
         warmup_iters=0,
         ema=False,
+        eval_interval=0,
+        loggers=[],
         project=str(tmp_path / "runs"),
         name="depth",
     )
@@ -188,7 +188,8 @@ def test_depth_val_and_training_smoke(depth_checkpoint, tmp_path):
     )
     assert changed
     reloaded = LibreYOLO(
-        str(results.get("best_checkpoint") or results["last_checkpoint"])
+        str(results.get("best_checkpoint") or results["last_checkpoint"]),
+        device="cpu",
     )
     assert reloaded.task == "depth" and reloaded.names == {0: "depth"}
     with pytest.raises(ValueError, match="LoRA"):

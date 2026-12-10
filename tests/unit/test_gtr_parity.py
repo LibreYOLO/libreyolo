@@ -99,8 +99,6 @@ def test_upstream_graph_alignment_with_portable_operators(monkeypatch):
             merge(result, config(path.parent / include))
         return merge(result, content)
 
-    old_threads = torch.get_num_threads()
-    torch.set_num_threads(2)
     for size in ("s", "m", "l", "x"):
         torch.manual_seed(45)
         ours = LibreGTRModel(size, eval_spatial_size=(640, 640)).eval()
@@ -137,4 +135,3 @@ def test_upstream_graph_alignment_with_portable_operators(monkeypatch):
             diff = (a[k] - b[k]).abs().max().item()
             print(size, k, diff, flush=True)
             assert diff == 0
-    torch.set_num_threads(old_threads)

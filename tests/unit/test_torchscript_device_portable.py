@@ -19,14 +19,22 @@ import libreyolo
 pytestmark = pytest.mark.unit
 
 
+@pytest.fixture(scope="module")
+def _yolo9_models():
+    return {
+        cls_name: getattr(libreyolo, cls_name)(None, size="t", device="cpu")
+        for cls_name in ("LibreYOLO9", "LibreYOLO9E2E", "LibreYOLO9P2")
+    }
+
+
 @pytest.mark.parametrize("half", [False, True], ids=["fp32", "fp16"])
 @pytest.mark.parametrize("cls_name", ["LibreYOLO9", "LibreYOLO9E2E", "LibreYOLO9P2"])
-def test_traced_graph_bakes_no_device(cls_name, half, tmp_path):
-    model = getattr(libreyolo, cls_name)(None, size="t", device="cpu")
+def test_traced_graph_bakes_no_device(_yolo9_models, cls_name, half, tmp_path):
+    model = _yolo9_models[cls_name]
     path = model.export(
         format="torchscript",
         output_path=str(tmp_path / "m.torchscript"),
-        imgsz=320,
+        imgsz=64,
         half=half,
     )
 
@@ -37,12 +45,12 @@ def test_traced_graph_bakes_no_device(cls_name, half, tmp_path):
 
 
 @pytest.mark.skipif(not torch.backends.mps.is_available(), reason="needs a second device")
-def test_cpu_traced_export_runs_on_another_device(tmp_path):
-    model = libreyolo.LibreYOLO9(None, size="t", device="cpu")
+def test_cpu_traced_export_runs_on_another_device(_yolo9_models, tmp_path):
+    model = _yolo9_models["LibreYOLO9"]
     path = model.export(
-        format="torchscript", output_path=str(tmp_path / "m.torchscript"), imgsz=320
+        format="torchscript", output_path=str(tmp_path / "m.torchscript"), imgsz=64
     )
-    x = torch.randn(1, 3, 320, 320)
+    x = torch.randn(1, 3, 64, 64)
 
     on_cpu = torch.jit.load(path, map_location="cpu")(x)
     on_mps = torch.jit.load(path, map_location="mps")(x.to("mps"))
