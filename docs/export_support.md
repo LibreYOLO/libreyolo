@@ -126,7 +126,7 @@ in preflight.
 | picodet | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | available | available | ✓ | ✓ |  |  | ✓ |
 | picosam3 | segment | ✓ |  |  |  |  |  |  |  | available |  |  |  |  |  |
 | pidnet | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  | available | ✓ | ✓ | ✓ |  | ✓ |
-| ppdoclayoutv3 | detect | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| ppdoclayoutv3 | detect | ✓ | ✓ | available | available | available |  |  |  |  | available |  |  |  |  |
 | ppliteseg | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | available | ✓ |  |  |  |  |
 | ppocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | ppyoloe | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
@@ -271,10 +271,10 @@ A check mark applies only under any constraint listed here.
 - `deim` / `detect` / `onnx`: DETR query rows are aligned as an unordered set for parity
 - `deim` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `deim` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `deim` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `deim` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `deim` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `deimv2` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
-- `deimv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `deimv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `deimv2` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `deit` / `classify` / `onnx`: CPU FP32, fixed 224x224 input; ONNX uses opset 17
 - `deit` / `classify` / `torchscript`: CPU FP32 with fixed 224x224 input
@@ -310,10 +310,10 @@ A check mark applies only under any constraint listed here.
 - `dfine` / `detect` / `openvino`: fixed export canvas
 - `dfine` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `dfine` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `dfine` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `dfine` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `dfine` / `detect` / `coreai`: fixed export canvas; trained LibreDFINEn weights are covered on macOS 27 by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `dfine` / `segment` / `openvino`: fixed export canvas
-- `dfine` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `dfine` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `dinodetr` / `detect` / `onnx`: FP32, fixed square input, ONNX opset 17
 - `dinov2` / `semantic` / `onnx`: fixed 518x518 input
 - `dinov2` / `semantic` / `torchscript`: fixed 518x518 input
@@ -334,7 +334,7 @@ A check mark applies only under any constraint listed here.
 - `ec` / `detect` / `openvino`: fixed export canvas
 - `ec` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `ec` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `ec` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `ec` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `ec` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `ec` / `pose` / `onnx`: fixed 640x640 input
 - `ec` / `pose` / `torchscript`: fixed 640x640 input
@@ -346,7 +346,7 @@ A check mark applies only under any constraint listed here.
 - `ec` / `segment` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1; fixed input shape large enough for the top-300 query selection
 - `ec` / `segment` / `openvino`: fixed 640x640 input
 - `ec` / `segment` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
-- `ec` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `ec` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `efficientdet` / `detect` / `onnx`: FP32, batch 1, fixed per-variant square input
 - `efficientdet` / `detect` / `torchscript`: FP32, batch 1, fixed per-variant square input
 - `efficientdet` / `detect` / `tensorrt`: TensorRT 10.16, FP32, batch 1, fixed per-variant square input; TensorRT's ITopK limit uses 3840 candidates instead of the native 5000-candidate budget
@@ -409,13 +409,13 @@ A check mark applies only under any constraint listed here.
 - `lingbotvision` / `semantic` / `coreai`: fixed family-native canvases (PIDNet 1024, LingBotVision 512); trained LibrePIDNets-sem and LibreLingBotVisions-sem checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; exported backends already implement the shared dense-logit resize and argmax contract
 - `loopdvr` / `detect` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `detect` / `torchscript`: FP32; static square input; no custom CUDA plugin
-- `loopdvr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `loopdvr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `loopdvr` / `pose` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `pose` / `torchscript`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `loopdvr` / `segment` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `segment` / `torchscript`: FP32; static square input; no custom CUDA plugin
-- `loopdvr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `loopdvr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `lwdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (default, HTP v68+) and FP16 (HTP v69+)
 - `mask_rcnn` / `detect` / `onnx`: ONNX Runtime, FP32, opset 18, batch 1, dynamic source H/W; upstream aspect resize, class-wise NMS, RoIAlign, and mask paste are embedded
 - `mask_rcnn` / `segment` / `onnx`: ONNX Runtime, FP32, opset 18, batch 1, dynamic source H/W; upstream aspect resize, class-wise NMS, RoIAlign, and mask paste are embedded
@@ -468,7 +468,6 @@ A check mark applies only under any constraint listed here.
 - `pidnet` / `semantic` / `coreai`: fixed family-native canvases (PIDNet 1024, LingBotVision 512); trained LibrePIDNets-sem and LibreLingBotVisions-sem checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; exported backends already implement the shared dense-logit resize and argmax contract
 - `ppdoclayoutv3` / `detect` / `onnx`: FP32, fixed 800x800 input, ONNX opset 17
 - `ppdoclayoutv3` / `detect` / `torchscript`: FP32, fixed 800x800 input
-- `ppdoclayoutv3` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `ppliteseg` / `semantic` / `onnx`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
 - `ppliteseg` / `semantic` / `torchscript`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
 - `ppliteseg` / `semantic` / `tensorrt`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
@@ -505,12 +504,12 @@ A check mark applies only under any constraint listed here.
 - `retinanet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (default, HTP v68+) and FP16 (HTP v69+)
 - `rfdetr` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rfdetr` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `rfdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `rfdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `rfdetr` / `detect` / `coreai`: fixed export canvas; trained LibreRFDETRn weights are covered on macOS 27 against the graph the exporter itself prepares, using direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin. Conversion needed _rebake_rfdetr_pos_embed in export/coreai.py: the backbone bakes its position embedding for its configured 384 canvas, so exporting at any other size left an antialiased bicubic in the graph and the converter has no lowering for aten._upsample_bicubic2d_aa. The rebake re-runs the model's OWN baking path for the actual canvas, so the interpolation happens eagerly, outside the graph, computing exactly what it computed before. NOTE the reference. This family is verified against the exporter's prepared graph, not against ONNX, and the difference is not a detail: at a 640 canvas the rfdetr ONNX artifact disagrees with that same prepared graph by 9.3e-01. Core AI's rebake preserves the antialiased resize the eager model performs, whereas the ONNX path disables antialiasing (the model checks torch.onnx.is_in_onnx_export). Which artifact is right is an ONNX question and is not settled here, but ONNX cannot be used as the reference for this family at a non-native canvas.
 - `rfdetr` / `segment` / `onnx`: fixed task-native input resolution
 - `rfdetr` / `segment` / `torchscript`: fixed task-native input resolution
 - `rfdetr` / `segment` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed task-native input shape; segment and pose use Apache-2.0 trained checkpoints
-- `rfdetr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `rfdetr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `rfdetr` / `pose` / `onnx`: fixed task-native input resolution
 - `rfdetr` / `pose` / `torchscript`: fixed task-native input resolution
 - `rfdetr` / `pose` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed task-native input shape; segment and pose use Apache-2.0 trained checkpoints
@@ -525,12 +524,12 @@ A check mark applies only under any constraint listed here.
 - `rtdetr` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rtdetr` / `detect` / `openvino`: fixed export canvas
 - `rtdetr` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `rtdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `rtdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `rtdetr` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtdetrv2` / `detect` / `onnx`: fixed export canvas; same-device CPU raw parity after one shared unordered-query permutation; published Apache-2.0 trained checkpoint covered by non-square public predict parity
 - `rtdetrv2` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rtdetrv2` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `rtdetrv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `rtdetrv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `rtdetrv2` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtdetrv2` / `obb` / `onnx`: FP32, batch 1, fixed 1024x1024 input canvas
 - `rtdetrv2` / `obb` / `torchscript`: FP32, batch 1, fixed 1024x1024 input canvas
@@ -540,7 +539,7 @@ A check mark applies only under any constraint listed here.
 - `rtdetrv4` / `detect` / `openvino`: fixed export canvas
 - `rtdetrv4` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `rtdetrv4` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
-- `rtdetrv4` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `rtdetrv4` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `rtdetrv4` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtmdet` / `detect` / `tensorrt`: TensorRT 10.16 FP32 with a fixed canvas; YOLO1 requires 448x448
 - `rtmdet` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
@@ -588,7 +587,7 @@ A check mark applies only under any constraint listed here.
 - `teed` / `edge` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed input shape
 - `teed` / `edge` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (default, HTP v68+) and FP16 (HTP v69+)
 - `teed` / `edge` / `tflite`: LiteRT 2.1.2 CPU FP32, batch 1, fixed input shape
-- `tinyformer` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `tinyformer` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `unet` / `semantic` / `onnx`: fixed rectangle. Measured at the 512x1024 training crop: UNet-s exported and run through the factory reload at batch 1 gives raw-logit cosine 1.000000 vs eager and identical semantic masks on 3 COCO val2017 images. The 1024x2048 frame exports the same graph at a larger canvas but was not run here (host memory)
 - `unet` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (default, HTP v68+) and FP16 (HTP v69+)
 - `vgg` / `classify` / `onnx`: FP32, batch 1, fixed 224x224 input
@@ -790,6 +789,7 @@ These converter paths are callable with the recorded validation context.
 - `ppdoclayoutv3` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `ppdoclayoutv3` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
 - `ppdoclayoutv3` / `detect` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
+- `ppdoclayoutv3` / `detect` / `qnn`: AOT EPContext compilation and QnnBackend reload work on Hexagon HTP FP16, but one raw output head drifts (cosine 0.85) on the parity image, so detection parity is not yet validated. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `ppliteseg` / `semantic` / `axelera`: INT8 export compiled with Axelera's toolchain; the whole PP-LiteSeg graph runs on the Metis AIPU after exact graph rewrites (channel reductions as 1x1 convolutions, pyramid-pool resizes as factor-2/3 steps, wide pool windows staged, and each UAFM blend as x * sigmoid(z) + skip * sigmoid(-z): the native 1 - sigmoid(z) breaks under INT8) and the host upsamples the class logits. Supported, not validated: PP-LiteSeg is trained on Cityscapes, so the paired measurement is fidelity to FP32 on 1000 COCO val2017 images (device labels against FP32 labels: mIoU t50 0.850, b50 0.857, t75 0.807, b75 0.848; docs/axelera.md). Constraint: supported sizes: t50, b50, t75, b75 (measured fidelity, SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 512x1024 (t50, b50) or 768x1536 (t75, b75) input
 - `ppyoloe` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `ppyoloe` / `detect` / `ncnn`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.

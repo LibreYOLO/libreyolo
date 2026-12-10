@@ -5808,24 +5808,13 @@ _add(
 _add(
     "validated",
     (
-        "rfdetr",
-        "ec",
-        "deimv2",
-        "dfine",
         "rtmdet",
-        "deim",
-        "rtdetr",
-        "rtdetrv2",
-        "rtdetrv4",
         "efficientdet",
         "deformable_detr",
-        "ppdoclayoutv3",
-        "tinyformer",
         "detr",
         "yolo1",
         "yolo2",
         "yolo3",
-        "loopdvr",
         "gtr",
     ),
     ("detect",),
@@ -5839,7 +5828,44 @@ _add(
 )
 _add(
     "validated",
-    ("ec", "dfine", "rfdetr", "loopdvr", "gtr"),
+    (
+        "rfdetr",
+        "ec",
+        "deimv2",
+        "dfine",
+        "deim",
+        "rtdetr",
+        "rtdetrv2",
+        "rtdetrv4",
+        "tinyformer",
+        "loopdvr",
+    ),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and detection parity "
+        "verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP in "
+        "tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("ec", "dfine", "rfdetr", "loopdvr"),
+    ("segment",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and box + instance-mask "
+        "parity verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP "
+        "in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("gtr",),
     ("segment",),
     ("qnn",),
     reason=(
@@ -5870,6 +5896,19 @@ _add(
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and keypoint "
         "parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("ppdoclayoutv3",),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but one raw output head drifts (cosine 0.85) on the parity "
+        "image, so detection parity is not yet validated."
     ),
     since="1.8",
     constraint=_QNN_FP16_CONSTRAINT,

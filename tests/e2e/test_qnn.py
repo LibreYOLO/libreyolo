@@ -88,8 +88,25 @@ _W8A16_DETECTORS = [
     pytest.param("retinanet", "r50", "LibreRetinaNetr50.pt", "qcs6490", 0.8, marks=pytest.mark.retinanet),
     pytest.param("fcos", "r50", "LibreFCOSr50.pt", "79", 0.8, marks=pytest.mark.fcos),
     pytest.param("fcos", "r50", "LibreFCOSr50.pt", "qcs6490", 0.8, marks=pytest.mark.fcos),
-    # RF-DETR W8A16 relies on shared Concat qparams for its layout chains.
+    # DETR-style families: W8A16 validated on HTP v69+ (target 79).
+    # RF-DETR relies on shared Concat qparams for its layout chains.
     pytest.param("rfdetr", "n", "LibreRFDETRn.pt", "79", 0.8, marks=pytest.mark.rfdetr),
+    pytest.param("rtdetrv4", "s", "LibreRTDETRv4s.pt", "79", 0.8, marks=pytest.mark.rtdetrv4),
+    pytest.param("rtdetrv2", "r18", "LibreRTDETRv2r18.pt", "79", 0.8, marks=pytest.mark.rtdetrv2),
+    pytest.param("rtdetr", "r18", "LibreRTDETRr18.pt", "79", 0.8, marks=pytest.mark.rtdetr),
+    pytest.param("dfine", "n", "LibreDFINEn.pt", "79", 0.8, marks=pytest.mark.dfine),
+    pytest.param("deim", "n", "LibreDEIMn.pt", "79", 0.8, marks=pytest.mark.deim),
+    pytest.param("deimv2", "pico", "LibreDEIMv2pico.pt", "79", 0.8, marks=pytest.mark.deimv2),
+    pytest.param("ec", "s", "LibreECs.pt", "79", 0.8, marks=pytest.mark.ec),
+    pytest.param("tinyformer", "s", "LibreTinyFormers.pt", "79", 0.8, marks=pytest.mark.tinyformer),
+    pytest.param("loopdvr", "s", "LibreLoopDVRs.pt", "79", 0.8, marks=pytest.mark.loopdvr),
+]
+
+_W8A16_SEG_MODELS = [
+    pytest.param("ec", "s", "LibreECs-seg.pt", "79", marks=pytest.mark.ec),
+    pytest.param("dfine", "n", "LibreDFINEn-seg.pt", "79", marks=pytest.mark.dfine),
+    pytest.param("rfdetr", "n", "LibreRFDETRn-seg.pt", "79", marks=pytest.mark.rfdetr),
+    pytest.param("loopdvr", "s", "LibreLoopDVRs-seg.pt", "79", marks=pytest.mark.loopdvr),
 ]
 
 _W8A16_CLASSIFY_MODELS = [
@@ -189,6 +206,20 @@ _FP16_CLASSIFY_MODELS = [
 _FP16_ZERO_SHOT_MODELS = [
     pytest.param("clip", "b32", "LibreCLIPb32-cls.pt", marks=pytest.mark.clip),
     pytest.param("siglip2", "b16", "LibreSigLIP2b16-cls.pt", marks=pytest.mark.siglip2),
+    pytest.param("pe", "t16", "LibrePEt16-cls.pt"),
+]
+
+# Frozen zero-shot classifiers and image towers at W8A16 need HTP v69+.
+_W8A16_ZERO_SHOT_MODELS = [
+    pytest.param("clip", "b32", "LibreCLIPb32-cls.pt", "79", marks=pytest.mark.clip),
+    pytest.param("siglip2", "b16", "LibreSigLIP2b16-cls.pt", "79", marks=pytest.mark.siglip2),
+    pytest.param("pe", "t16", "LibrePEt16-cls.pt", "79"),
+]
+
+# Families whose decoded output needs domain images (scenes for normals);
+# parity is checked on the raw graph outputs instead.
+_FP16_RAW_OUTPUT_MODELS = [
+    pytest.param("moge3", "l", "LibreMoGe3l-normal.pt", 420),
 ]
 
 _FP16_SEMANTIC_MODELS = [
@@ -213,6 +244,7 @@ _FP16_RESTORE_MODELS = [
     pytest.param("quicksrnet", "m2", "LibreQuickSRNetm2-restore.pt", 40.0, marks=pytest.mark.quicksrnet),
     pytest.param("realesrgan", "x4t", "LibreRealESRGANx4t-restore.pt", 40.0),
     pytest.param("nafnet", "l", "LibreNAFNetl-restore-sidd.pt", 25.0),
+    pytest.param("swinir", "s", "LibreSwinIRs-restore.pt", 30.0),
 ]
 
 
@@ -1185,3 +1217,157 @@ def test_qnn_w8a16_point_edge_gaze_parity(target, sample_image, tmp_path):
         g_nat = [_to_np(t) for t in l2cs.model(torch.from_numpy(g_blob))]
     g_qnn = l2cs_qnn._run_inference(g_blob)
     assert all(_cosine(a, b) >= 0.95 for a, b in zip(g_nat, g_qnn))
+
+
+@requires_qnn
+@pytest.mark.external_data
+@pytest.mark.parametrize(
+    ("family", "size", "weight_name", "target"), _W8A16_ZERO_SHOT_MODELS
+)
+def test_qnn_w8a16_zero_shot_classify_and_embed_parity(
+    family, size, weight_name, target, sample_image, tmp_path
+):
+    weight = require_test_weights(weight_name)
+    calib_yaml = _make_calib_yaml(sample_image, tmp_path)
+
+    cls_model = LibreYOLO(weight, device="cpu")
+    cls_model.set_classes(["architecture", "dog", "cat", "pizza"])
+    native_cls = cls_model.predict(sample_image)
+    cls_out = cls_model.export(
+        format="qnn",
+        name=target,
+        quantize="w8a16",
+        data=calib_yaml,
+        output_path=str(tmp_path / f"{family}_{size}_cls_w8a16_qnn.onnx"),
+    )
+    assert _read_metadata(cls_out)["qnn_precision"] == "w8a16"
+    cls_qnn = LibreYOLO(cls_out)
+    assert isinstance(cls_qnn, QnnBackend)
+    runtime_cls = cls_qnn.predict(sample_image)
+    assert int(native_cls.probs.top1) == int(runtime_cls.probs.top1)
+    assert _cosine(_to_np(native_cls.probs.data), _to_np(runtime_cls.probs.data)) >= 0.98
+
+    emb_model = LibreYOLO(weight, task="embed", device="cpu")
+    native_emb = emb_model.predict(sample_image)
+    emb_out = emb_model.export(
+        format="qnn",
+        name=target,
+        quantize="w8a16",
+        data=calib_yaml,
+        output_path=str(tmp_path / f"{family}_{size}_embed_w8a16_qnn.onnx"),
+    )
+    emb_qnn = LibreYOLO(emb_out)
+    assert isinstance(emb_qnn, QnnBackend)
+    runtime_emb = emb_qnn.predict(sample_image)
+    assert (
+        _cosine(_to_np(native_emb.embeddings.data), _to_np(runtime_emb.embeddings.data))
+        >= 0.98
+    )
+
+
+@requires_qnn
+def test_qnn_w8a16_dinov2_classify_and_embed_parity(sample_image, tmp_path):
+    from libreyolo import LibreDINOv2
+
+    torch.manual_seed(0)
+    calib_yaml = _make_calib_yaml(sample_image, tmp_path)
+
+    cls_model = LibreDINOv2(size="s", task="classify", nb_classes=10, device="cpu")
+    cls_model.model.eval()
+    native_cls = cls_model.predict(sample_image)
+    cls_out = cls_model.export(
+        format="qnn",
+        name="79",
+        quantize="w8a16",
+        data=calib_yaml,
+        output_path=str(tmp_path / "dinov2_cls_w8a16_qnn.onnx"),
+    )
+    runtime_cls = LibreYOLO(cls_out).predict(sample_image)
+    assert _cosine(_to_np(native_cls.probs.data), _to_np(runtime_cls.probs.data)) >= 0.98
+
+    emb_model = LibreDINOv2(None, size="n", task="embed", device="cpu")
+    emb_model.model.eval()
+    emb_out = emb_model.export(
+        format="qnn",
+        name="79",
+        quantize="w8a16",
+        data=calib_yaml,
+        imgsz=224,
+        output_path=str(tmp_path / "dinov2_embed_w8a16_qnn.onnx"),
+    )
+    d_ref = emb_model.predict(sample_image)
+    d_cand = LibreYOLO(emb_out).predict(sample_image)
+    assert _cosine(_to_np(d_ref.embeddings.data), _to_np(d_cand.embeddings.data)) >= 0.98
+
+
+@requires_qnn
+@pytest.mark.external_data
+@pytest.mark.parametrize(
+    ("family", "size", "weight_name", "imgsz"), _FP16_RAW_OUTPUT_MODELS
+)
+def test_qnn_fp16_raw_output_parity(
+    family, size, weight_name, imgsz, sample_image, tmp_path
+):
+    weight = require_test_weights(weight_name)
+    model = LibreYOLO(weight, device="cpu")
+    model.model.eval()
+    export_kwargs = {
+        "format": "qnn",
+        "name": "79",
+        "quantize": "fp16",
+        "output_path": str(tmp_path / f"{family}_{size}_raw_fp16_qnn.onnx"),
+    }
+    if imgsz is not None:
+        export_kwargs["imgsz"] = imgsz
+    reloaded = LibreYOLO(model.export(**export_kwargs))
+    assert isinstance(reloaded, QnnBackend)
+
+    hw = reloaded._fixed_input_hw
+    assert hw is not None
+    im = Image.open(_detect_image(sample_image)).convert("RGB").resize((hw[1], hw[0]))
+    blob = (np.asarray(im, dtype=np.float32) / 255.0).transpose(2, 0, 1)[None].copy()
+    with torch.no_grad():
+        nat_tensors = _flatten_tensors(model.model(torch.from_numpy(blob)))
+    qnn_tensors = reloaded._run_inference(blob)
+    cosines = [
+        max(_cosine(nt, qt) for nt in nat_tensors if nt.shape == qt.shape)
+        for qt in qnn_tensors
+        if any(nt.shape == qt.shape for nt in nat_tensors)
+    ]
+    assert cosines and min(cosines) >= 0.99
+
+
+@requires_qnn
+@pytest.mark.external_data
+@pytest.mark.parametrize(("family", "size", "weight_name", "target"), _W8A16_SEG_MODELS)
+def test_qnn_w8a16_segment_parity(
+    family, size, weight_name, target, sample_image, tmp_path
+):
+    img = _detect_image(sample_image)
+    weight = require_test_weights(weight_name)
+    model = LibreYOLO(weight, device="cpu")
+    native = model.predict(img, conf=0.25)
+    calib_yaml = _make_calib_yaml(img, tmp_path)
+
+    exported = model.export(
+        format="qnn",
+        name=target,
+        quantize="w8a16",
+        data=calib_yaml,
+        output_path=str(tmp_path / f"{family}_{size}_{target}_seg_w8a16_qnn.onnx"),
+    )
+    assert _read_metadata(exported)["qnn_precision"] == "w8a16"
+    reloaded = LibreYOLO(exported)
+    assert isinstance(reloaded, QnnBackend)
+    runtime = reloaded.predict(img, conf=0.25)
+
+    match_rate, matched, total = match_detections(native, runtime)
+    assert match_rate >= 0.8, f"matched={matched}/{total}, rate={match_rate:.2%}"
+
+    rm = _to_np(native.masks.data) > 0.5
+    cm = _to_np(runtime.masks.data) > 0.5
+    assert len(rm) > 0 and len(cm) > 0
+    r_union, c_union = rm.any(axis=0), cm.any(axis=0)
+    union = float(np.logical_or(r_union, c_union).sum())
+    assert union > 0
+    assert float(np.logical_and(r_union, c_union).sum()) / union >= 0.9
