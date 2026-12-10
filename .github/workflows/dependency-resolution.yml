@@ -53,6 +53,9 @@ jobs:
           ref: ${{ matrix.ref }}
 
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Resolve every extra
         run: uv run --no-project --python 3.12 python tools/ci/check_dependency_resolution.py

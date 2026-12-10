@@ -55,7 +55,7 @@ typecheck:
 test: test_pr_gate
 
 test_pr_gate:
-	LIBREYOLO_PR_GATE=1 $(UV) pytest tests/unit -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
+	LIBREYOLO_PR_GATE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 $(UV) pytest tests/unit -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
 	LIBREYOLO_PR_GATE=1 $(UV) pytest tests/unit -m "unit and not external_data and not network and distributed"
 
 test_install_smoke:
@@ -63,11 +63,20 @@ test_install_smoke:
 
 test_e2e:
 	@if [ -z "$(FROM)" ]; then $(MAKE) clean; fi
-	@files=$$(find tests/e2e -name 'test_*.py' | sort); \
-	total=$$(echo "$$files" | wc -w); \
-	markers="$(MARKERS)"; \
+	@markers="$(MARKERS)"; \
 	if [ -z "$$markers" ]; then markers="$(MARKER)"; fi; \
 	if [ -z "$$markers" ]; then markers="e2e and not rf5"; fi; \
+	collect_out=$$($(UV) pytest tests/e2e -m "$$markers" --collect-only -q 2>&1); \
+	collect_rc=$$?; \
+	if [ $$collect_rc -eq 5 ]; then \
+		echo "No e2e tests matched markers: $$markers"; \
+		exit 0; \
+	elif [ $$collect_rc -ne 0 ]; then \
+		printf '%s\n' "$$collect_out"; \
+		exit $$collect_rc; \
+	fi; \
+	files=$$(printf '%s\n' "$$collect_out" | awk -F'::' '/^tests\/e2e\/.*\.py::/ { print $$1 }' | sort -u); \
+	total=$$(echo "$$files" | wc -w); \
 	resume_from="$(FROM)"; \
 	resume_name=""; \
 	if [ -n "$$resume_from" ]; then \
@@ -83,9 +92,9 @@ test_e2e:
 	echo ""; \
 	echo "══════════════════════════════════════════════════════════════"; \
 	if [ -n "$$resume_name" ]; then \
-		echo "  e2e test suite — $$total files (resuming from $$resume_name)"; \
+		echo "  e2e test suite — $$total matching files (resuming from $$resume_name)"; \
 	else \
-		echo "  e2e test suite — $$total files (each in its own process)"; \
+		echo "  e2e test suite — $$total matching files (each in its own process)"; \
 	fi; \
 	echo "  markers: $$markers"; \
 	echo "══════════════════════════════════════════════════════════════"; \

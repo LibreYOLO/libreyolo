@@ -8,7 +8,7 @@ This is the CI/test contract for LibreYOLO. Times are UTC.
 
 | Layer | Workflow / owner | Runs on | Trigger | Green means |
 | --- | --- | --- | --- | --- |
-| Unit | `.github/workflows/unit-tests.yml` | GitHub Linux, macOS, Windows; Python 3.10. Parallel via pytest-xdist; `distributed`-marked gloo tests run in a separate serial Linux-only job. | push to `dev`, PR to `dev`, manual | CPU-safe library and CLI/API behavior works. |
+| Unit | `.github/workflows/unit-tests.yml` | GitHub Linux (4 balanced shards), macOS, Windows; Python 3.10. Dev PRs run the full suite on Linux + `os-compat` & PR-diff tests on macOS/Windows; pushes to `dev`/`release` and release PRs run the full suite across all three OSes (3 shards on macOS/Windows). `distributed`-marked gloo tests run in a separate serial Linux-only job. | push to `dev`, PR to `dev`, manual | CPU-safe library and CLI/API behavior works. |
 | Install smoke | `.github/workflows/install-smoke.yml` | GitHub clean VMs; Python 3.10 | push to `dev`, PR to `dev`, manual, daily, publish | A clean user env can install, import, and start LibreYOLO. |
 | GPU e2e nightly | `.github/workflows/e2e-nightly-dev.yml` | GitHub-hosted controller; Modal L4 GPU worker | daily schedule, manual | Selected real-model GPU tests execute and pass on latest `dev`. |
 | GPU e2e manual | `.github/workflows/e2e-nightly-{release,pypi}.yml` | self-hosted `gpu`, `libreyolo-e2e` tower runner | manual | Selected real-model GPU tests execute and pass on `release` or latest PyPI when explicitly requested. |
@@ -28,9 +28,16 @@ Command:
 ```bash
 make test_pr_gate
 
-# Equivalent commands used by the GitHub workflow. The main cross-platform job
-# runs the suite in parallel, excluding the multi-rank gloo tests:
-LIBREYOLO_PR_GATE=1 uv run --no-sync pytest tests/unit -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
+# Equivalent local command. Runs the suite in parallel with 1 BLAS/OpenMP
+# thread per worker, excluding the multi-rank gloo tests:
+LIBREYOLO_PR_GATE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 uv run --no-sync pytest tests/unit -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
+
+# In GitHub Actions, tools/ci/shard_pytest.py deterministically partitions the
+# unit files across 4 Linux shards (all events), 3 macOS/Windows shards (pushes
+# to dev/release and release PRs), or the fast cross-OS compatibility slice +
+# PR-changed test files (dev PRs):
+uv run --no-sync python tools/ci/shard_pytest.py shard --shard 1 --total 4 -- -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
+uv run --no-sync python tools/ci/shard_pytest.py os-compat --base-ref origin/dev -- -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
 
 # The `distributed`-marked gloo tests run serially, in a separate Linux-only
 # job (each test mp.spawns its own ranks; gloo process-group init costs ~105s
@@ -60,13 +67,16 @@ Contract:
 - Tests that intentionally require non-local network access must use
   `@pytest.mark.network` and remain outside the PR-gate marker expression.
 
-Platform rule: the shared unit job runs on Linux, macOS, and Windows, but a
-development PR into `dev` is considered passing when that job is green on any
-one of the three. A failure of the same job on another platform is recorded in
-the PR and fixed as a follow-up. The rule applies only to that shared unit job:
-every other check (the Linux-only `distributed` job, provenance, the install
-smoke matrix, wheel and sdist checks) must pass as usual. Release PRs are the exception and require
-all three platforms green.
+Platform rule: every pull request to `dev` runs 100% of the non-distributed
+unit suite across 4 parallel Linux shards plus the cross-OS compatibility slice
+(and any unit test files changed by the PR) on macOS and Windows. Pushes to
+`dev`/`release` and release PRs run 100% of the suite across all three OSes
+(sharded 4 ways on Linux and 3 ways on macOS/Windows). A development PR into
+`dev` is considered passing when the full Linux shards are green; a failure
+isolated to macOS/Windows is recorded in the PR and fixed as a follow-up. Every
+other check (the Linux-only `distributed` job, provenance, the install smoke
+matrix, wheel and sdist checks) must pass as usual. Release PRs are the
+exception and require all three platforms green.
 
 New unit tests are in the PR gate by default. If a test cannot satisfy this
 contract, prefer a local fixture or mock. If real external data is essential,
