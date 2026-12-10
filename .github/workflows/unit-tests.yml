@@ -94,7 +94,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.base_ref != 'release'
     name: ${{ matrix.os }} / Python ${{ matrix.python-version }} (os-compat)
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:

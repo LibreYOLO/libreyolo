@@ -146,7 +146,7 @@ def _export(model, fmt, tmp_path):
     ],
 )
 def test_center_pad_export_matches_pt_on_non_square_image(
-    tmp_path, _models_by_pad, _center_onnx, fmt
+    tmp_path, _models_by_pad, request, fmt
 ):
     from libreyolo import LibreYOLO
 
@@ -154,7 +154,11 @@ def test_center_pad_export_matches_pt_on_non_square_image(
     image = _CACHED_IMAGE
     expected = model.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
 
-    exported = _center_onnx if fmt == "onnx" else _export(model, fmt, tmp_path)
+    exported = (
+        request.getfixturevalue("_center_onnx")
+        if fmt == "onnx"
+        else _export(model, fmt, tmp_path)
+    )
     backend = LibreYOLO(exported, device="cpu")
     actual = backend.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
 

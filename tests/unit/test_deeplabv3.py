@@ -257,17 +257,10 @@ class TestDeepLabv3Inference:
 
 # --- Consolidated from test_deeplabv3_axelera.py ---
 
-from pathlib import Path
-
-import pytest
-import torch
-
-from tests.unit.test_axelera_backend import _dataset, _install_fake_sdk
-
-
-
 @pytest.fixture(scope="module")
 def sdk():
+    from tests.unit.test_axelera_backend import _install_fake_sdk
+
     with pytest.MonkeyPatch.context() as monkeypatch:
         yield _install_fake_sdk(monkeypatch)
 
@@ -280,9 +273,12 @@ def _model():
 
 
 def test_the_whole_graph_runs_on_metis(sdk, tmp_path, monkeypatch):
+    from pathlib import Path
+
     import yaml
 
     import libreyolo.export.axelera as axelera
+    from tests.unit.test_axelera_backend import _dataset
 
     recipes = dict(axelera.AXELERA_SIZE_RECIPES)
     recipes[("deeplabv3", "semantic", "r50")] = {"aspp_shift": True}

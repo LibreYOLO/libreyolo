@@ -63,6 +63,10 @@ HEAVY_FILE_WEIGHTS: dict[str, int] = {
     "tests/unit/test_ddrnet.py": 110_000,
     "tests/unit/test_pidnet.py": 110_000,
     "tests/unit/test_hrnet.py": 110_000,
+    "tests/unit/test_ddp_coordinator.py": 220_000,
+    "tests/unit/test_main_guard.py": 150_000,
+    "tests/unit/test_ddp_distributed.py": 140_000,
+    "tests/unit/test_yolo9_int8_onnx_export.py": 110_000,
     "tests/unit/test_quantize.py": 110_000,
 }
 

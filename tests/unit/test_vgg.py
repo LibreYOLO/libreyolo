@@ -205,23 +205,17 @@ def test_export_rejects_non_native_resolution(tmp_path, _compact_vgg_model):
 
 # --- Consolidated from test_vgg_axelera.py ---
 
-from pathlib import Path
-
-import pytest
-import torch
-import torch.nn as nn
-
-from tests.unit.test_axelera_backend import _dataset, _install_fake_sdk
-
-
-
 @pytest.fixture(scope="module")
 def sdk():
+    from tests.unit.test_axelera_backend import _install_fake_sdk
+
     with pytest.MonkeyPatch.context() as monkeypatch:
         yield _install_fake_sdk(monkeypatch)
 
 
 def _model(size="19bn"):
+    import torch.nn as nn
+
     from libreyolo import LibreVGG
 
     torch.manual_seed(0)
@@ -238,9 +232,12 @@ def _model(size="19bn"):
 
 def test_the_whole_graph_runs_on_metis(sdk, tmp_path, monkeypatch):
     pytest.importorskip("onnxruntime")
+    from pathlib import Path
+
     import yaml
 
     import libreyolo.export.axelera as axelera
+    from tests.unit.test_axelera_backend import _dataset
 
     recipes = dict(axelera.AXELERA_SIZE_RECIPES)
     recipes.pop(("vgg", "classify", "19bn"), None)
