@@ -53,40 +53,55 @@ class OBBMSDeformableAttention(MSDeformableAttention):
             value = value * value_mask.to(value.dtype).unsqueeze(-1)
         value = value.reshape(bs, len_v, self.num_heads, self.head_dim)
 
+        total_pts = sum(self.num_points_list)
         sampling_offsets = self.sampling_offsets(query).reshape(
-            bs, len_q, self.num_heads, sum(self.num_points_list), 2
+            bs * len_q, self.num_heads, total_pts, 2
         )
         attention_weights = self.attention_weights(query).reshape(
-            bs, len_q, self.num_heads, sum(self.num_points_list)
+            bs, len_q, self.num_heads, total_pts
         )
         attention_weights = F.softmax(attention_weights, dim=-1)
 
+        # Compute OBB trig and rotated extents in pure 4D (bs, len_q, num_levels, *)
+        # before expanding to per-level sampling points and heads. This avoids 5D
+        # Cos/Sin/Mul/Add ops (rejected by QNN Hexagon HTP compilers) and cuts trig
+        # evaluations by num_heads * num_points.
         references = reference_points.expand(-1, -1, self.num_levels, -1)
-        expanded = []
-        for level, num_points in enumerate(self.num_points_list):
-            ref = references[:, :, level : level + 1, :]
-            expanded.append(ref.unsqueeze(2).repeat(1, 1, 1, num_points, 1))
-        expanded_references = torch.cat(expanded, dim=3)
+        angle = references[..., 4:5] * math.pi
+        cos_a = torch.cos(angle)
+        sin_a = torch.sin(angle)
+        wh = references[..., 2:4] * self.offset_scale
+        w = wh[..., :1]
+        h = wh[..., 1:2]
+        rot_ext = torch.cat(
+            [cos_a * w - sin_a * h, sin_a * w + cos_a * h], dim=-1
+        )
+        ref_xy = references[..., :2]
 
+        exp_xy = torch.cat(
+            [
+                ref_xy[:, :, level : level + 1, :].repeat(1, 1, num_points, 1)
+                for level, num_points in enumerate(self.num_points_list)
+            ],
+            dim=2,
+        )
+        exp_ext = torch.cat(
+            [
+                rot_ext[:, :, level : level + 1, :].repeat(1, 1, num_points, 1)
+                for level, num_points in enumerate(self.num_points_list)
+            ],
+            dim=2,
+        )
         point_scale = (
             self.num_points_scale
             if torch.jit.is_tracing()
             else self.num_points_scale.to(device=query.device, dtype=query.dtype)
-        ).view(1, 1, 1, -1, 1)
-        angle = expanded_references[..., 4:] * math.pi
-        angle = angle.expand(-1, -1, self.num_heads, -1, -1)
-        cos_a = torch.cos(angle)
-        sin_a = torch.sin(angle)
-        rotation = torch.cat([cos_a, -sin_a, sin_a, cos_a], dim=-1)
-        rotation = rotation.reshape(*rotation.shape[:-1], 2, 2)
-        wh = (expanded_references[..., 2:4] * self.offset_scale).expand(
-            -1, -1, self.num_heads, -1, -1
-        )
-        rotated_extent = torch.einsum("...ij,...j->...i", rotation, wh)
+        ).view(1, 1, total_pts, 1)
+        scaled_ext = (exp_ext * point_scale).reshape(bs * len_q, 1, total_pts, 2)
+        exp_xy_4d = exp_xy.reshape(bs * len_q, 1, total_pts, 2)
         sampling_locations = (
-            expanded_references[..., :2]
-            + sampling_offsets * point_scale * rotated_extent
-        )
+            exp_xy_4d + sampling_offsets * scaled_ext
+        ).reshape(bs, len_q, self.num_heads, total_pts, 2)
 
         output = self.ms_deformable_attn_core(
             value,

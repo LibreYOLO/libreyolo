@@ -771,16 +771,17 @@ class LibreGTR(LibreDFINE):
         return results
 
     def export(self, format="onnx", **kwargs):
-        """Export a fixed-resolution FP32 graph using portable attention."""
-        if format == "pt" and getattr(self, "_quant_manifest", None):
+        """Export a fixed-resolution graph using portable attention."""
+        fmt = str(format).lower()
+        if fmt == "pt" and getattr(self, "_quant_manifest", None):
             return super().export(format=format, **kwargs)
-        if format not in ("onnx", "torchscript"):
+        if fmt not in ("onnx", "torchscript", "qnn"):
             raise NotImplementedError(
-                "GTR currently exports to ONNX and TorchScript only"
+                "GTR currently exports to ONNX, TorchScript, and QNN only"
             )
         if kwargs.get("dynamic", False):
             raise ValueError("GTR export requires dynamic=False")
-        if kwargs.get("half", False):
+        if fmt != "qnn" and kwargs.get("half", False):
             raise ValueError("GTR portable export currently requires FP32")
         kwargs["dynamic"] = False
         if self.task == "semantic":

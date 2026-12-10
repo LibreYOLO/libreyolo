@@ -119,8 +119,21 @@ class CalibrationDataLoader:
             raise FileNotFoundError(f"Cannot read image: {img_path}")
         img_rgb = cv2.cvtColor(img, cv2.COLOR_BGR2RGB)
 
-        result, _ = self._preprocess_fn(img_rgb, self.imgsz)
-        return result
+        try:
+            result, _ = self._preprocess_fn(img_rgb, self.imgsz)
+        except (TypeError, cv2.error):
+            if (
+                isinstance(self.imgsz, (tuple, list))
+                and len(self.imgsz) == 2
+                and self.imgsz[0] == self.imgsz[1]
+            ):
+                result, _ = self._preprocess_fn(img_rgb, int(self.imgsz[0]))
+            else:
+                raise
+        arr = np.asarray(result)
+        if arr.ndim == 4 and arr.shape[0] == 1:
+            arr = arr[0]
+        return arr
 
     def __iter__(self) -> Iterator[np.ndarray]:
         """Yield batches of calibration data as numpy arrays."""

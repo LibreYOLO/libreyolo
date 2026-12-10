@@ -214,23 +214,24 @@ class BoxAttention(nn.Module):
     ) -> torch.Tensor:
         batch, count = query.shape[:2]
         n = sum(self.points)
-        offsets = self.sampling_offsets(query).reshape(batch, count, self.heads, n, 2)
+        offsets = self.sampling_offsets(query).reshape(batch, count, self.heads * n, 2)
         weights = (
             self.attention_weights(query)
             .reshape(batch, count, self.heads, n)
             .softmax(-1)
         )
-        offset = (
-            offsets
-            * self.num_points_scale.to(query.dtype)[:, None]
-            * reference[:, :, None, None, 2:]
-            * 0.5
+        scale = (
+            self.num_points_scale.to(query.dtype)
+            .repeat(self.heads)
+            .reshape(1, 1, self.heads * n, 1)
         )
-        locations = reference[:, :, None, None, :2] + offset
+        offset = offsets * scale * reference[:, :, None, 2:] * 0.5
+        locations = reference[:, :, None, :2] + offset
         grids = (
             (2 * locations - 1)
-            .permute(0, 2, 1, 3, 4)
-            .flatten(0, 1)
+            .reshape(batch, count, self.heads, n * 2)
+            .permute(0, 2, 1, 3)
+            .reshape(batch * self.heads, count, n, 2)
             .split(self.points, dim=-2)
         )
         samples = []
@@ -715,30 +716,40 @@ class PoseAttention(nn.Module):
         shapes: list[tuple[int, int]],
     ) -> torch.Tensor:
         batch, count = query.shape[:2]
+        total_pts = self.levels * self.points
         offsets = self.sampling_offsets(query).reshape(
-            batch, count, self.heads, self.levels, self.points, 2
+            batch, count, self.heads * total_pts, 2
         )
         weights = self.attention_weights(query).reshape(
-            batch, count, self.heads, self.levels * self.points
+            batch, count, self.heads, total_pts
         )
         weights = (
             weights.softmax(-1)
             .transpose(1, 2)
-            .reshape(batch * self.heads, 1, count, -1)
+            .reshape(batch * self.heads, 1, count, total_pts)
         )
         sizes = (
-            torch.tensor(shapes, device=query.device)
+            torch.tensor(shapes, device=query.device, dtype=query.dtype)
             .flip([1])
-            .reshape(1, 1, 1, self.levels, 1, 2)
+            .repeat_interleave(self.points, dim=0)
+            .repeat(self.heads, 1)
+            .reshape(1, 1, self.heads * total_pts, 2)
         )
-        locations = reference.flatten(1, 2)[:, :, None, None, None, :] + offsets / sizes
-        grids = (2 * locations - 1).transpose(1, 2).flatten(0, 1)
+        locations = reference.flatten(1, 2).unsqueeze(2) + offsets / sizes
+        grids = (
+            (2 * locations - 1)
+            .reshape(batch, count, self.heads, total_pts * 2)
+            .transpose(1, 2)
+            .reshape(batch * self.heads, count, total_pts, 2)
+        )
         sampled = []
         for index, shape in enumerate(shapes):
+            start = index * self.points
+            end = start + self.points
             sampled.append(
                 F.grid_sample(
                     values[index].unflatten(2, shape),
-                    grids[:, :, index],
+                    grids[:, :, start:end, :],
                     mode="bilinear",
                     padding_mode="zeros",
                     align_corners=False,
@@ -849,14 +860,19 @@ class PoseGroups(nn.Module):
         self.register_buffer("dim_t", 10000 ** (2 * (frequencies // 2) / (dim // 2)))
 
     def query_position(self, coordinates: torch.Tensor) -> torch.Tensor:
+        batch, queries, joints, _ = coordinates.shape
+        flat = coordinates.reshape(batch * queries, joints, 2)
+
         def embedding(axis: torch.Tensor) -> torch.Tensor:
             phase = axis * (2 * math.pi) / self.dim_t
             return torch.stack(
-                (phase[..., 0::2].sin(), phase[..., 1::2].cos()), dim=4
-            ).flatten(3)
+                (phase[..., 0::2].sin(), phase[..., 1::2].cos()), dim=3
+            ).flatten(2)
 
-        y, x = embedding(coordinates[..., 1:2]), embedding(coordinates[..., :1])
-        return self.half_pose_ref_point_head(torch.cat((y, x), dim=3))
+        y, x = embedding(flat[..., 1:2]), embedding(flat[..., :1])
+        return self.half_pose_ref_point_head(torch.cat((y, x), dim=2)).reshape(
+            batch, queries, joints, -1
+        )
 
 
 class PoseDecoder(nn.Module):
@@ -1010,7 +1026,8 @@ class PoseDecoder(nn.Module):
             )
             values = values.split([h * w for h, w in shapes], dim=-1)
             bins = regression_bins(self.reg_max, self.up, self.reg_scale)
-            previous, corners = 0, 0
+            previous_output: torch.Tensor | None = None
+            corners: torch.Tensor | None = None
             for layer_idx, group_idx in enumerate(self.decoder.layer_to_group):
                 coords = references[:, :, 1:]
                 pos = self.decoder.query_position(coords)
@@ -1018,15 +1035,23 @@ class PoseDecoder(nn.Module):
                     output, pos, references, values, shapes
                 )
                 output = self.decoder.loop_adapters[layer_idx](output)
-                joints = output[:, :, 1:]
                 if layer_idx == 0:
+                    joints = output[:, :, 1:]
                     base = (
                         self.pre_pose_embed(joints) + inverse_sigmoid(coords, 1e-3)
                     ).sigmoid()
-                corners = self.pose_embed[group_idx](joints + previous) + corners
+                    pose_input = joints
+                else:
+                    # Sum full (B, Q, 1+J, D) tensors before slicing joint tokens:
+                    # mathematically identical to output[:, :, 1:] + prev[:, :, 1:],
+                    # and avoids a Qualcomm QNN HTP stride/aliasing bug on Add of
+                    # two non-zero-offset 4D dim-2 Slice views.
+                    pose_input = (output + previous_output)[:, :, 1:]
+                delta = self.pose_embed[group_idx](pose_input)
+                corners = delta if corners is None else corners + delta
                 coords = base + expectation(corners, bins) / self.reg_scale.abs()
                 references = torch.cat([coords.mean(2, keepdim=True), coords], dim=2)
-                previous = joints
+                previous_output = output
             final_group = self.decoder.layer_to_group[-1]
             scores = self.lqe_embed[final_group](
                 self.class_embed[final_group](output[:, :, 0]), coords, feats[0]

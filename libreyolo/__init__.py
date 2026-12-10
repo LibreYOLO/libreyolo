@@ -214,6 +214,7 @@ def __getattr__(name):
         "LibreEnsemble": (".ensemble", "LibreEnsemble"),
         "ExternalDetector": (".ensemble", "ExternalDetector"),
         "OnnxBackend": (".backends.onnx", "OnnxBackend"),
+        "QnnBackend": (".backends.qnn", "QnnBackend"),
         "OpenVINOBackend": (".backends.openvino", "OpenVINOBackend"),
         "AxeleraBackend": (".backends.axelera", "AxeleraBackend"),
         "PaddleBackend": (".backends.paddle", "PaddleBackend"),
@@ -553,6 +554,7 @@ __all__ = [
     "ExternalDetector",
     # Lazy-loaded
     "OnnxBackend",
+    "QnnBackend",
     "OpenVINOBackend",
     "AxeleraBackend",
     "PaddleBackend",

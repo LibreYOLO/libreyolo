@@ -246,6 +246,7 @@ _FIXED_SQUARE_EXPORT_FAMILIES = {
     "lwdetr",
     "moge2",
     "moge3",
+    "pe",
     "ppdoclayoutv3",
     "riodetrv2",
     "rtdetr",
@@ -279,6 +280,7 @@ _RECTANGULAR_EXPORT_FORMATS = {
     "ncnn",
     "onnx",
     "openvino",
+    "qnn",
     "tensorrt",
     "tflite",
     "torchscript",
@@ -2915,9 +2917,9 @@ class BaseExporter(ABC):
                 encoder.export()
                 rfdetr_export_activated = True
             dfine_wrapped = True
-        elif family in {"clip", "siglip2"} and task == "embed":
+        elif family in {"clip", "siglip2", "pe"} and task == "embed":
             image_tower = (
-                nn_model.visual if family == "clip" else nn_model.vision_model
+                nn_model.visual if family in {"clip", "pe"} else nn_model.vision_model
             )
             nn_model = _ImageEmbeddingExportWrapper(image_tower).to(device)
             nn_model.eval()
@@ -2936,7 +2938,7 @@ class BaseExporter(ABC):
             nn_model.eval()
             video_export_frames = int(getattr(self.model, "clip_frames", 16))
             dfine_wrapped = True
-        elif family in {"clip", "siglip2"} and task == "classify":
+        elif family in {"clip", "siglip2", "pe"} and task == "classify":
             text_embeds = getattr(self.model, "_text_embeds", None)
             if text_embeds is None:
                 raise RuntimeError(
@@ -2948,6 +2950,10 @@ class BaseExporter(ABC):
                 from ..models.clip.export import _FrozenCLIPClassifier
 
                 nn_model = _FrozenCLIPClassifier(nn_model.visual, weight).to(device)
+            elif family == "pe":
+                from ..models.pe.export import _FrozenPEClassifier
+
+                nn_model = _FrozenPEClassifier(nn_model.visual, weight).to(device)
             else:
                 from ..models.siglip2.export import _FrozenSigLIP2Classifier
 
@@ -6889,3 +6895,165 @@ class CoreMLExporter(BaseExporter):
             metadata=metadata,
             model_family=self.model._get_model_name(),
         )
+
+
+class QnnExporter(BaseExporter):
+    """Compile a static ONNX graph into an embedded Qualcomm QNN EPContext model."""
+
+    format_name = "qnn"
+    suffix = "_qnn.onnx"
+    requires_onnx = False
+    supports_int8 = True
+    supports_fp16 = True
+    apply_model_half = False
+    supports_embedded_nms = False
+    default_int8_calibration_data = True
+
+    def __call__(
+        self,
+        *,
+        output_path: Optional[str] = None,
+        imgsz: Optional[Union[int, Tuple[int, int]]] = None,
+        opset: Optional[int] = None,
+        simplify: bool = True,
+        dynamic: bool = False,
+        half: bool = False,
+        int8: bool = False,
+        batch: int = 1,
+        device: Optional[str] = None,
+        data: Optional[str] = None,
+        fraction: Optional[float] = None,
+        allow_download_scripts: bool = False,
+        verbose: bool = False,
+        quantize: Optional[Union[int, str]] = None,
+        name: Optional[Union[str, int]] = None,
+        target: Optional[Union[str, int]] = None,
+        **kwargs,
+    ) -> str:
+        from .qnn import (
+            DEFAULT_QNN_OPSET,
+            resolve_qnn_precision,
+            resolve_qnn_target,
+        )
+
+        if dynamic:
+            raise ValueError(
+                "QNN export requires static input shapes (dynamic=False)."
+            )
+        if int(batch) < 1:
+            raise ValueError(f"batch must be >= 1, got {batch}.")
+
+        resolved_target = resolve_qnn_target(name=name, target=target)
+        resolved_precision = resolve_qnn_precision(
+            quantize=quantize,
+            half=half,
+            int8=int8,
+            target=resolved_target,
+        )
+
+        effective_opset = DEFAULT_QNN_OPSET if opset is None else int(opset)
+        if effective_opset < 13:
+            raise ValueError(
+                f"QNN export requires ONNX opset >= 13, got opset={effective_opset}."
+            )
+
+        self._qnn_target = resolved_target
+        self._qnn_precision = resolved_precision
+
+        return super().__call__(
+            output_path=output_path,
+            imgsz=imgsz,
+            opset=effective_opset,
+            simplify=simplify,
+            dynamic=False,
+            half=(resolved_precision == "fp16"),
+            int8=(resolved_precision == "w8a16"),
+            batch=int(batch),
+            device=device,
+            data=data,
+            fraction=fraction,
+            allow_download_scripts=allow_download_scripts,
+            verbose=verbose,
+            quantize=None,
+            **kwargs,
+        )
+
+    def _auto_output_path(self, half: bool, int8: bool) -> str:
+        stem = self._auto_output_stem()
+        if half:
+            return str(Path("weights") / f"{stem}_fp16{self.suffix}")
+        return str(Path("weights") / f"{stem}{self.suffix}")
+
+    def _preflight(self, *, half: bool, int8: bool, data: Optional[str], **kwargs):
+        from .qnn import DEFAULT_QNN_PRECISION, check_qnn_export_available
+
+        super()._preflight(half=half, int8=int8, data=data, **kwargs)
+        precision = getattr(
+            self,
+            "_qnn_precision",
+            "fp16" if half else DEFAULT_QNN_PRECISION,
+        )
+        check_qnn_export_available(precision=precision)
+
+    def _export(
+        self,
+        nn_model,
+        dummy,
+        *,
+        output_path,
+        metadata,
+        calibration_data,
+        half,
+        int8,
+        opset,
+        simplify,
+        nhwc: bool = True,
+        calibrate_method: str = "MinMax",
+        per_channel: bool = True,
+        optimization_mode: int = 3,
+        nodes_to_exclude=None,
+        provider_options=None,
+        **kwargs,
+    ):
+        from .qnn import (
+            DEFAULT_QNN_PRECISION,
+            export_qnn,
+            resolve_qnn_target,
+        )
+
+        imgsz = (dummy.shape[-2], dummy.shape[-1])
+        target = getattr(self, "_qnn_target", None) or resolve_qnn_target()
+        precision = getattr(
+            self,
+            "_qnn_precision",
+            "fp16" if half else DEFAULT_QNN_PRECISION,
+        )
+        onnx_metadata = self._build_onnx_metadata(
+            dynamic=False,
+            half=(precision == "fp16"),
+            imgsz=imgsz,
+        )
+        return export_qnn(
+            nn_model,
+            dummy,
+            output_path=output_path,
+            target=target,
+            precision=precision,
+            opset=opset,
+            simplify=simplify,
+            metadata=onnx_metadata,
+            calibration_data=calibration_data,
+            nhwc=nhwc,
+            calibrate_method=calibrate_method,
+            per_channel=per_channel,
+            optimization_mode=optimization_mode,
+            nodes_to_exclude=nodes_to_exclude,
+            provider_options=provider_options,
+        )
+
+    def _print_summary(
+        self, result: str, precision: str, imgsz: Union[int, Tuple[int, int]]
+    ):
+        qnn_precision = getattr(self, "_qnn_precision", precision)
+        super()._print_summary(result, qnn_precision, imgsz)
+

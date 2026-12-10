@@ -290,6 +290,7 @@ def checks_cmd(
     for pkg in (
         "onnx",
         "onnxruntime",
+        "onnxruntime-qnn",
         "tensorrt",
         "openvino",
         "paddlepaddle",

@@ -275,18 +275,26 @@ class Attention(nn.Module):
 
     def forward(self, x, rope_sincos=None):
         B, N, C = x.shape
-        qkv = self.qkv(x).reshape(B, N, 3, self.num_heads, C // self.num_heads)
-        q, k, v = qkv.unbind(2)
-        q, k, v = [t.transpose(1, 2) for t in (q, k, v)]
+        head_dim = C // self.num_heads
+        # Split in 3D [B, N, 3*C] -> three [B, N, C] instead of 5D unbind so
+        # Hexagon HTP avoids slow 5D Split_to_slice kernels (~28 ms across 12 blocks).
+        q, k, v = self.qkv(x).split(C, dim=-1)
+        q = q.reshape(B, N, self.num_heads, head_dim).transpose(1, 2)
+        k = k.reshape(B, N, self.num_heads, head_dim).transpose(1, 2)
+        v = v.reshape(B, N, self.num_heads, head_dim).transpose(1, 2)
 
         if rope_sincos is not None:
             sin, cos = rope_sincos
-            q_cls, q_patch = q[:, :, :1, :], q[:, :, 1:, :]
-            k_cls, k_patch = k[:, :, :1, :], k[:, :, 1:, :]
-            q_patch = apply_rope(q_patch, sin, cos)
-            k_patch = apply_rope(k_patch, sin, cos)
-            q = torch.cat((q_cls, q_patch), dim=2)
-            k = torch.cat((k_cls, k_patch), dim=2)
+            if sin.shape[2] == N:
+                q = apply_rope(q, sin, cos)
+                k = apply_rope(k, sin, cos)
+            else:
+                q_cls, q_patch = q[:, :, :1, :], q[:, :, 1:, :]
+                k_cls, k_patch = k[:, :, :1, :], k[:, :, 1:, :]
+                q_patch = apply_rope(q_patch, sin, cos)
+                k_patch = apply_rope(k_patch, sin, cos)
+                q = torch.cat((q_cls, q_patch), dim=2)
+                k = torch.cat((k_cls, k_patch), dim=2)
 
         x = F.scaled_dot_product_attention(q, k, v, dropout_p=self.attn_drop)
         x = x.transpose(1, 2).reshape(B, N, C)
@@ -426,7 +434,15 @@ class VisionTransformer(nn.Module):
         x_embed = x_embed.flatten(2).transpose(1, 2)
         register_token = self.register_token.expand(x_embed.shape[0], -1, -1)
         x = torch.cat((register_token, x_embed), dim=1)
-        rope_sincos = self.rope_embed(H=H, W=W)
+        sin, cos = self.rope_embed(H=H, W=W)
+        # Pre-pad register token slot with identity rotation (sin=0, cos=1) once
+        # instead of slicing/concatenating q and k inside every attention block.
+        zero_pad = torch.zeros_like(sin[:, :, :1, :])
+        one_pad = torch.ones_like(cos[:, :, :1, :])
+        rope_sincos = (
+            torch.cat((zero_pad, sin), dim=2),
+            torch.cat((one_pad, cos), dim=2),
+        )
 
         for i, blk in enumerate(self.blocks):
             x = blk(x, rope_sincos=rope_sincos)

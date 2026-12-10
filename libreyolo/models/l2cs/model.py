@@ -297,12 +297,28 @@ class LibreL2CS(BaseModel):
 
     @staticmethod
     def _get_preprocess_numpy():
-        # The standard detection-shaped numpy preprocess is not applicable —
-        # gaze preprocessing operates on per-face crops inside the runner.
-        raise NotImplementedError(
-            "LibreL2CS preprocesses per face inside GazeInferenceRunner; "
-            "see libreyolo.models.l2cs.utils.preprocess_face_crops."
-        )
+        import cv2
+        import numpy as np
+
+        from .utils import _IMAGENET_MEAN, _IMAGENET_STD
+
+        mean = np.asarray(_IMAGENET_MEAN, dtype=np.float32).reshape(3, 1, 1)
+        std = np.asarray(_IMAGENET_STD, dtype=np.float32).reshape(3, 1, 1)
+
+        def _preprocess_l2cs_numpy(
+            img_rgb: np.ndarray, input_size: int | tuple[int, int] = 448
+        ) -> tuple[np.ndarray, float]:
+            if isinstance(input_size, (tuple, list)):
+                h, w = int(input_size[0]), int(input_size[1])
+            else:
+                h = w = int(input_size)
+            resized = cv2.resize(img_rgb, (w, h), interpolation=cv2.INTER_LINEAR)
+            arr = resized.astype(np.float32) / 255.0
+            arr = np.transpose(arr, (2, 0, 1))
+            arr = (arr - mean) / std
+            return np.ascontiguousarray(arr, dtype=np.float32), 1.0
+
+        return _preprocess_l2cs_numpy
 
     def _preprocess(self, *args, **kwargs):
         raise NotImplementedError(
@@ -386,10 +402,11 @@ class LibreL2CS(BaseModel):
             "executorch",
             "tensorrt",
             "openvino",
+            "qnn",
         }:
             raise NotImplementedError(
                 f"LibreL2CS export to {format!r} is not implemented. "
                 "The gaze export contract supports ONNX, TorchScript, "
-                "ExecuTorch, TensorRT, and OpenVINO only."
+                "ExecuTorch, TensorRT, OpenVINO, and QNN only."
             )
         return super().export(format=format, **kwargs)

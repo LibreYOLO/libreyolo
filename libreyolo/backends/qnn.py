@@ -1,0 +1,500 @@
+"""Qualcomm QNN (ONNX Runtime QNN EPContext) inference backend for LibreYOLO."""
+
+from __future__ import annotations
+
+import logging
+import mmap
+import sys
+from pathlib import Path
+
+import numpy as np
+
+from ..tasks import resolve_task
+from ..utils.serialization import (
+    reject_unsupported_input_kind,
+    warn_on_metadata_schema_version,
+)
+from .base import (
+    BaseBackend,
+    ImageSize,
+    MetadataImageSizeError,
+    _imgsz_hw,
+    _read_pose_metadata,
+    classify_eval_kwargs,
+)
+from .metadata import parse_export_metadata
+
+logger = logging.getLogger(__name__)
+
+_QNN_EP_REGISTERED = False
+_QNN_EP_NAME = "QNNExecutionProvider"
+_SCAN_CHUNK_BYTES = 1024 * 1024
+_SCAN_TAIL_BYTES = 128 * 1024
+_SCAN_OVERLAP_BYTES = 64
+_QNN_MARKERS = (b"QNNExecutionProvider", b"qnn_target", b"qnn_precision")
+
+
+def _scan_onnx_markers(path: Path) -> tuple[bool, bool]:
+    """Scan an ONNX file for EPContext and QNN markers without reading it whole."""
+    try:
+        file_size = path.stat().st_size
+    except OSError:
+        return False, False
+    if file_size <= 0:
+        return False, False
+
+    try:
+        with path.open("rb") as fh:
+            try:
+                with mmap.mmap(fh.fileno(), 0, access=mmap.ACCESS_READ) as mm:
+                    has_ep_context = mm.find(b"EPContext") != -1
+                    if has_ep_context:
+                        has_qnn_marker = any(mm.find(m) != -1 for m in _QNN_MARKERS)
+                        return True, has_qnn_marker
+                    # ModelProto.metadata_props sits at the tail of an ONNX file.
+                    tail_start = max(0, file_size - _SCAN_TAIL_BYTES)
+                    has_qnn_marker = any(
+                        mm.find(m, tail_start) != -1 for m in _QNN_MARKERS
+                    )
+                    return False, has_qnn_marker
+            except (OSError, ValueError):
+                # Fallback for non-mmapable streams/files: bounded chunk scan.
+                fh.seek(0)
+                has_ep_context = False
+                has_qnn_marker = False
+                overlap = b""
+                while True:
+                    chunk = fh.read(_SCAN_CHUNK_BYTES)
+                    if not chunk:
+                        break
+                    window = overlap + chunk
+                    if not has_ep_context and b"EPContext" in window:
+                        has_ep_context = True
+                    if not has_qnn_marker and any(m in window for m in _QNN_MARKERS):
+                        has_qnn_marker = True
+                    if has_ep_context and has_qnn_marker:
+                        break
+                    overlap = window[-_SCAN_OVERLAP_BYTES:]
+                return has_ep_context, has_qnn_marker
+    except OSError:
+        return False, False
+
+
+def is_qnn_onnx_model(model_path: str | Path) -> bool:
+    """Return True when ``model_path`` is a QNN EPContext ONNX model.
+
+    Checks the canonical ``_qnn.onnx`` filename suffix first (O(1), no disk I/O).
+    For renamed ``.onnx`` files (including Qualcomm AI Hub ``precompiled_qnn_onnx``
+    downloads), scans the file via mmap/bounded chunks for ``EPContext`` /
+    ``qnn_target`` markers and confirms via ONNX protobuf metadata/nodes when
+    ``onnx`` is installed.
+    """
+    path_str = str(model_path)
+    if path_str.lower().endswith("_qnn.onnx"):
+        return True
+    if not path_str.lower().endswith(".onnx"):
+        return False
+
+    path = Path(path_str)
+    if not path.is_file():
+        return False
+
+    has_ep_context, has_qnn_marker = _scan_onnx_markers(path)
+    if not (has_ep_context or has_qnn_marker):
+        return False
+
+    try:
+        import onnx
+
+        proto = onnx.load(str(path), load_external_data=False)
+        meta = {prop.key: prop.value for prop in proto.metadata_props}
+        if meta.get("format", "").lower() == "qnn" or "qnn_target" in meta:
+            return True
+        for node in proto.graph.node:
+            if node.op_type == "EPContext":
+                for attr in node.attribute:
+                    if attr.name == "source":
+                        src = attr.s.decode("utf-8", errors="ignore")
+                        if "qnn" in src.lower():
+                            return True
+                # Some precompiled QNN EPContext graphs omit the source attr
+                # but carry QNNExecutionProvider in ep_cache_context or metadata.
+                if has_qnn_marker:
+                    return True
+        return False
+    except (ImportError, OSError, ValueError, RuntimeError):
+        # If onnx is absent in a minimal runtime environment, fall back to the
+        # marker pair check (requires both EPContext and QNN marker).
+        return has_ep_context and has_qnn_marker
+
+
+def _register_qnn_runtime_ep(ort_module, qnn_ep_module) -> list:
+    """Register QNNExecutionProvider once for inference and return its devices."""
+    global _QNN_EP_REGISTERED
+    ep_name = (
+        qnn_ep_module.get_ep_name()
+        if hasattr(qnn_ep_module, "get_ep_name")
+        else getattr(qnn_ep_module, "EP_NAME", _QNN_EP_NAME)
+    )
+    if not _QNN_EP_REGISTERED:
+        try:
+            ort_module.register_execution_provider_library(
+                ep_name, qnn_ep_module.get_library_path()
+            )
+        except Exception as exc:
+            if "already registered" not in str(exc).lower():
+                raise
+        _QNN_EP_REGISTERED = True
+
+    devices = [
+        dev for dev in ort_module.get_ep_devices() if dev.ep_name == ep_name
+    ]
+    if not devices:
+        raise RuntimeError(
+            f"Registered {ep_name}, but onnxruntime.get_ep_devices() returned "
+            "no matching QNN devices."
+        )
+    return devices
+
+
+def _resolve_qnn_backend_path(qnn_ep_module, device: str) -> tuple[str, str]:
+    """Select the QNN runtime backend library and canonical device label."""
+    requested = str(device or "auto").strip().lower()
+    if requested in {"auto", "htp", "npu", "qnn"}:
+        return qnn_ep_module.get_qnn_htp_path(), "qnn:htp"
+    if requested == "cpu":
+        if hasattr(qnn_ep_module, "get_qnn_cpu_path"):
+            return qnn_ep_module.get_qnn_cpu_path(), "qnn:cpu"
+        return qnn_ep_module.get_qnn_htp_path(), "qnn:htp"
+    if requested == "gpu":
+        if hasattr(qnn_ep_module, "get_qnn_gpu_path"):
+            return qnn_ep_module.get_qnn_gpu_path(), "qnn:gpu"
+        logger.warning(
+            "QNN GPU backend is not exposed by this onnxruntime-qnn build; "
+            "using HTP backend."
+        )
+        return qnn_ep_module.get_qnn_htp_path(), "qnn:htp"
+    logger.warning(
+        "Requested device %r is not a QNN backend ('auto', 'htp', 'npu', 'cpu', 'gpu'); "
+        "using HTP backend.",
+        device,
+    )
+    return qnn_ep_module.get_qnn_htp_path(), "qnn:htp"
+
+
+class QnnBackend(BaseBackend):
+    """Qualcomm QNN EPContext inference backend via ``onnxruntime-qnn``.
+
+    Runs precompiled ``*_qnn.onnx`` (or Qualcomm AI Hub ``precompiled_qnn_onnx``)
+    models on Qualcomm Hexagon HTP (on-device Snapdragon/Dragonwing) or through
+    QNN's HTP host simulator on Linux/Windows x86_64.
+
+    Args:
+        model_path: Path to the QNN EPContext ``.onnx`` model file.
+        nb_classes: Optional fallback number of classes when omitted from metadata.
+        device: QNN backend selector: ``"auto"`` / ``"htp"`` / ``"npu"`` (default),
+            ``"cpu"``, or ``"gpu"``.
+        task: Optional canonical task override.
+    """
+
+    def __init__(
+        self,
+        model_path: str,
+        nb_classes: int | None = None,
+        device: str = "auto",
+        task: str | None = None,
+    ) -> None:
+        if not Path(model_path).exists():
+            raise FileNotFoundError(f"QNN model not found: {model_path}")
+
+        if sys.platform == "darwin":
+            raise ImportError(
+                "QNN inference requires Linux or Windows: onnxruntime-qnn does "
+                "not publish macOS wheels."
+            )
+        try:
+            import onnxruntime as ort
+        except ImportError as exc:
+            raise ImportError(
+                "QNN inference requires onnxruntime>=1.24.1 and onnxruntime-qnn>=2.0.0. "
+                'Install with: pip install "libreyolo[qnn]"'
+            ) from exc
+        try:
+            import onnxruntime_qnn as qnn_ep
+        except ImportError as exc:
+            raise ImportError(
+                "QNN inference requires onnxruntime-qnn>=2.0.0. "
+                'Install with: pip install "libreyolo[qnn]"'
+            ) from exc
+
+        devices = _register_qnn_runtime_ep(ort, qnn_ep)
+        backend_path, resolved_device = _resolve_qnn_backend_path(qnn_ep, device)
+
+        sess_options = ort.SessionOptions()
+        sess_options.add_provider_for_devices(
+            devices,
+            {"backend_path": backend_path},
+        )
+        self.session = ort.InferenceSession(str(model_path), sess_options=sess_options)
+
+        input_meta = self.session.get_inputs()[0]
+        self.input_name = input_meta.name
+        self._input_float_dtype = {
+            "tensor(float16)": np.float16,
+            "tensor(float)": np.float32,
+        }.get(input_meta.type)
+        self.output_names = [output.name for output in self.session.get_outputs()]
+
+        try:
+            runtime_metadata = dict(
+                self.session.get_modelmeta().custom_metadata_map or {}
+            )
+        except (AttributeError, RuntimeError, TypeError, ValueError):
+            runtime_metadata = {}
+
+        default_nc = nb_classes if nb_classes is not None else 80
+        (
+            model_family,
+            model_size,
+            metadata_task,
+            supported_tasks,
+            default_task,
+            names,
+            embedded_nms,
+            metadata_imgsz,
+        ) = self._read_qnn_metadata(
+            model_path, default_nc, runtime_metadata=runtime_metadata
+        )
+        pose_metadata = self._read_qnn_pose_metadata(
+            model_path, runtime_metadata=runtime_metadata
+        )
+
+        self.embedded_nms = embedded_nms
+        self.embedded_nms_raw_output_index = (
+            self.output_names.index("raw")
+            if embedded_nms and "raw" in self.output_names
+            else None
+        )
+        self.qnn_target = runtime_metadata.get("qnn_target")
+        self.qnn_precision = runtime_metadata.get("qnn_precision") or runtime_metadata.get(
+            "precision"
+        )
+
+        input_shape = input_meta.shape
+        self.input_layout = self._detect_input_layout(input_shape, runtime_metadata)
+        self._static_batch = (
+            int(input_shape[0])
+            if input_shape and isinstance(input_shape[0], int) and input_shape[0] > 0
+            else None
+        )
+        self._dynamic_batch_axis = self._static_batch is None
+        self._dynamic_spatial_axes = False
+
+        static_imgsz = self._read_static_input_imgsz(input_shape, self.input_layout)
+        self._fixed_input_hw = (
+            _imgsz_hw(static_imgsz) if static_imgsz is not None else None
+        )
+        if static_imgsz is not None:
+            imgsz = static_imgsz
+        elif metadata_imgsz is not None:
+            imgsz = metadata_imgsz
+        else:
+            imgsz = 640
+
+        resolved_task = resolve_task(
+            explicit_task=task,
+            checkpoint_task=metadata_task,
+            default_task=default_task,
+            supported_tasks=supported_tasks,
+        )
+
+        super().__init__(
+            model_path=str(model_path),
+            nb_classes=default_nc if names is None else len(names),
+            device=resolved_device,
+            imgsz=imgsz,
+            model_family=model_family,
+            names=names if names is not None else self.build_names(default_nc),
+            model_size=model_size,
+            task=resolved_task,
+            supported_tasks=supported_tasks,
+            default_task=default_task,
+            **classify_eval_kwargs(runtime_metadata),
+            letterbox_pad=runtime_metadata.get("letterbox_pad"),
+            channels=runtime_metadata.get("channels"),
+            num_bins=(
+                int(runtime_metadata["num_bins"])
+                if runtime_metadata.get("num_bins")
+                else None
+            ),
+            bin_width_deg=(
+                float(runtime_metadata["bin_width_deg"])
+                if runtime_metadata.get("bin_width_deg")
+                else None
+            ),
+            offset_deg=(
+                float(runtime_metadata["offset_deg"])
+                if runtime_metadata.get("offset_deg")
+                else None
+            ),
+            **pose_metadata,
+        )
+
+    @staticmethod
+    def _detect_input_layout(input_shape, metadata: dict) -> str:
+        declared = str(metadata.get("input_layout", "")).strip().lower()
+        if declared in {"nhwc", "nchw"}:
+            return declared
+        if len(input_shape) == 4:
+            c_nchw = input_shape[1]
+            c_nhwc = input_shape[3]
+            if (
+                isinstance(c_nhwc, int)
+                and c_nhwc in (1, 3)
+                and not (isinstance(c_nchw, int) and c_nchw in (1, 3))
+            ):
+                return "nhwc"
+        return "nchw"
+
+    @staticmethod
+    def _read_static_input_imgsz(input_shape, layout: str) -> ImageSize | None:
+        if len(input_shape) != 4:
+            return None
+        h, w = (
+            (input_shape[1], input_shape[2])
+            if layout == "nhwc"
+            else (input_shape[2], input_shape[3])
+        )
+        if not isinstance(h, int) or not isinstance(w, int) or h <= 0 or w <= 0:
+            return None
+        return h if h == w else (h, w)
+
+    @staticmethod
+    def _read_qnn_metadata(
+        model_path: str,
+        default_nb_classes: int,
+        runtime_metadata: dict | None = None,
+    ):
+        try:
+            meta = dict(runtime_metadata or {})
+            if not meta:
+                import onnx
+
+                model_proto = onnx.load(model_path, load_external_data=False)
+                meta = {prop.key: prop.value for prop in model_proto.metadata_props}
+            warn_on_metadata_schema_version(
+                meta,
+                artifact=f"QNN metadata for {model_path}",
+                logger=logger,
+            )
+            reject_unsupported_input_kind(
+                meta, artifact=f"QNN metadata for {model_path}"
+            )
+            parsed = parse_export_metadata(
+                meta,
+                artifact=f"QNN metadata for {model_path}",
+                default_nb_classes=default_nb_classes,
+            )
+        except (NotImplementedError, MetadataImageSizeError):
+            raise
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError, KeyError) as exc:
+            logger.warning("Failed to read QNN metadata from %s: %s", model_path, exc)
+            return (
+                None,
+                None,
+                "detect",
+                ("detect",),
+                "detect",
+                None,
+                False,
+                None,
+            )
+
+        return (
+            parsed.model_family,
+            parsed.model_size,
+            parsed.task,
+            parsed.supported_tasks,
+            parsed.default_task,
+            parsed.names
+            if "names" in meta or "nc" in meta or "nb_classes" in meta
+            else None,
+            parsed.embedded_nms,
+            parsed.imgsz,
+        )
+
+    @staticmethod
+    def _read_qnn_pose_metadata(
+        model_path: str,
+        runtime_metadata: dict | None = None,
+    ) -> dict:
+        try:
+            meta = dict(runtime_metadata or {})
+            if not meta:
+                import onnx
+
+                model_proto = onnx.load(model_path, load_external_data=False)
+                meta = {prop.key: prop.value for prop in model_proto.metadata_props}
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError) as exc:
+            logger.warning(
+                "Failed to read QNN pose metadata from %s: %s", model_path, exc
+            )
+            return {}
+
+        return _read_pose_metadata(meta)
+
+    def _supports_batched_inference(self) -> bool:
+        return self._dynamic_batch_axis or (
+            self._static_batch is not None and self._static_batch > 1
+        )
+
+    def _run_chunk(self, chunk: np.ndarray) -> list:
+        value = chunk
+        if self.input_layout == "nhwc" and value.ndim == 4:
+            value = np.transpose(value, (0, 2, 3, 1))
+        input_dtype = getattr(self, "_input_float_dtype", None)
+        if (
+            input_dtype is not None
+            and np.issubdtype(value.dtype, np.floating)
+            and value.dtype != input_dtype
+        ):
+            value = value.astype(input_dtype)
+        value = np.ascontiguousarray(value)
+        outputs = self.session.run(None, {self.input_name: value})
+        return [
+            output.astype(np.float32)
+            if isinstance(output, np.ndarray) and output.dtype == np.float16
+            else output
+            for output in outputs
+        ]
+
+    def _run_inference(self, blob: np.ndarray) -> list:
+        """Run QNN EPContext inference with layout conversion and static-batch handling."""
+        self._check_fixed_input_size(blob, "QNN")
+
+        static_b = self._static_batch
+        if static_b is None or blob.shape[0] == static_b:
+            return self._run_chunk(blob)
+
+        total = blob.shape[0]
+        chunks: list[list[np.ndarray]] = []
+        for start in range(0, total, static_b):
+            piece = blob[start : start + static_b]
+            actual = piece.shape[0]
+            if actual < static_b:
+                pad_shape = (static_b - actual, *piece.shape[1:])
+                padded = np.concatenate(
+                    [piece, np.zeros(pad_shape, dtype=piece.dtype)], axis=0
+                )
+                out = [np.asarray(arr)[:actual] for arr in self._run_chunk(padded)]
+            else:
+                out = [np.asarray(arr) for arr in self._run_chunk(piece)]
+            chunks.append(out)
+
+        return [
+            np.concatenate([chunk[i] for chunk in chunks], axis=0)
+            for i in range(len(chunks[0]))
+        ]
+
+
+__all__ = ["QnnBackend", "is_qnn_onnx_model"]

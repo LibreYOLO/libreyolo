@@ -305,13 +305,14 @@ class GlobalContextBlock(nn.Module):
         )
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        B, C, H, W = x.shape
+        B, _C, H, W = x.shape
 
         context_mask = self.context_weight(x).view(B, 1, H * W)
-        context_mask = F.softmax(context_mask, dim=-1)
+        context_mask = F.softmax(context_mask, dim=-1).view(B, 1, H, W)
 
-        x_flat = x.view(B, C, H * W)
-        context = torch.bmm(x_flat, context_mask.transpose(1, 2)).unsqueeze(-1)
+        # Pure 4D weighted sum is mathematically identical to bmm(x_flat, mask^T)
+        # and avoids a QNN HTP FP16 corruption on 3D MatMul -> 4D Conv.
+        context = (x * context_mask).sum(dim=(2, 3), keepdim=True)
         context = self.transform(context)
 
         return x + context

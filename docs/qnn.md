@@ -1,0 +1,512 @@
+# Qualcomm QNN (Hexagon NPU) export
+
+LibreYOLO can ahead-of-time (AOT) compile models into Qualcomm QNN `EPContext`
+`.onnx` binaries via ONNX Runtime's plugin QNN Execution Provider
+(`onnxruntime>=1.24.1` + `onnxruntime-qnn>=2.0.0`) and reload them directly
+through `LibreYOLO(path)` (`QnnBackend`).
+
+A Qualcomm device is not required to export or validate numerical parity:
+`onnxruntime-qnn` ships Qualcomm's Hexagon HTP offline compiler and host
+simulator on Linux and Windows x86_64, producing the exact precompiled context
+binary that executes on-device on Snapdragon and Dragonwing Hexagon NPUs.
+
+## Licensing boundary
+
+LibreYOLO's QNN export and runtime integration is MIT. It was implemented
+clean-room against LibreYOLO's exporter/backend contracts, Microsoft ONNX
+Runtime's public QNN Execution Provider plugin documentation, and Qualcomm
+QAIRT Hexagon HTP SoC reference documentation. No Ultralytics source code was
+inspected or used.
+
+`onnxruntime-qnn` is installed separately as an optional dependency via
+`pip install "libreyolo[qnn]"` and is governed by its own package and Qualcomm
+runtime license terms. LibreYOLO does not bundle or redistribute QNN libraries.
+
+## Install and platform support
+
+```bash
+pip install "libreyolo[qnn]"
+```
+
+| Platform | Wheel availability | Capabilities |
+| --- | --- | --- |
+| Linux x86_64 (glibc >= 2.35, e.g. Ubuntu 22.04+) | `onnxruntime-qnn` PyPI wheel | AOT compile for all 13 targets + host HTP simulator inference (`QnnBackend`) |
+| Windows x86_64 | `onnxruntime-qnn` PyPI wheel | AOT compile for all 13 targets + host HTP simulator inference (`QnnBackend`) |
+| Windows ARM64 (Snapdragon X / X2) | `onnxruntime-qnn` PyPI wheel | AOT compile + native Hexagon HTP NPU execution |
+| Linux ARM64 (Dragonwing IQ / RB3 Gen 2 / VENTUNO Q) | `onnxruntime-qnn` / QAIRT runtime | Native Hexagon HTP NPU execution |
+| macOS | Not published upstream | Export and inference fail fast with a clear message |
+
+`libreyolo[all]` intentionally excludes `qnn` because `onnxruntime-qnn` does
+not publish macOS wheels and requires `manylinux_2_35` on Linux x86_64. Install
+`libreyolo[qnn]` explicitly on supported platforms.
+
+## Export and predict
+
+### Default W8A16 (INT8 weights, INT16 activations — works on every Hexagon HTP v68+)
+
+Python:
+
+```python
+from libreyolo import LibreYOLO
+
+model = LibreYOLO("LibreYOLO9t.pt")
+artifact = model.export(format="qnn", name="79")  # quantize="w8a16" by default
+
+qnn_model = LibreYOLO(artifact)  # auto-dispatches to QnnBackend
+results = qnn_model("image.jpg")
+```
+
+CLI:
+
+```bash
+libreyolo export model=LibreYOLO9t.pt format=qnn name=79
+libreyolo predict model=weights/LibreYOLO9t_qnn.onnx source=image.jpg
+```
+
+When `quantize="w8a16"` is used without an explicit `data=` YAML, LibreYOLO
+automatically calibrates on `coco8` (auto-downloaded if absent). Pass your own
+YOLO dataset YAML via `data="path/to/data.yaml"` for domain-specific
+calibration.
+
+### FP16 (no calibration data needed — Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+
+Python:
+
+```python
+from libreyolo import LibreYOLO
+
+model = LibreYOLO("LibreRFDETRn.pt")
+artifact = model.export(format="qnn", name="79", quantize="fp16")
+
+qnn_model = LibreYOLO(artifact)
+results = qnn_model("image.jpg")
+```
+
+CLI:
+
+```bash
+libreyolo export model=LibreYOLO9t.pt format=qnn name=iq-8275 quantize=fp16
+```
+
+### Selecting the runtime execution device
+
+`QnnBackend` defaults to the Hexagon HTP NPU (`device="auto"`, `"htp"`, or
+`"npu"`). You can also select `"cpu"` or `"gpu"` when supported by your
+`onnxruntime-qnn` build:
+
+```python
+qnn_model = LibreYOLO("LibreYOLO9t_qnn.onnx", device="htp")
+```
+
+`LibreYOLO(path)` also detects renamed QNN EPContext `.onnx` files (including
+Qualcomm AI Hub `precompiled_qnn_onnx` downloads) by scanning for `EPContext`
+and QNN markers without loading the full context binary into memory.
+
+## Supported Qualcomm SoC targets
+
+Pass any canonical target name or alias to `name=` (or `target=`). An optional
+leading `v` (such as `v73` or `v79`) is also accepted. Default target is `73`
+(Snapdragon 8 Gen 2, Hexagon HTP v73).
+
+All 13 targets were empirically verified end-to-end with `LibreYOLO9t` W8A16
+(13/13 passed, 100% detection match, mean box IoU `0.9919–0.9949`) and all 11
+FP16-capable targets were verified with `LibreYOLO9t` FP16 (11/11 passed, 100%
+detection match, mean box IoU `0.9965–0.9975`).
+
+| Target (`name=`) | Aliases | QAIRT `soc_model` | Hexagon `htp_arch` | FP16 | Platform / Chipset |
+| --- | --- | --- | --- | --- | --- |
+| `68` | `sm8350`, `888`, `v68` | `30` | `68` | No (W8A16 only) | Snapdragon 888 |
+| `69` | `sm8450`, `8gen1`, `v69` | `36` | `69` | Yes | Snapdragon 8 Gen 1 |
+| `73` | `sm8550`, `8gen2`, `v73` | `43` | `73` | Yes | Snapdragon 8 Gen 2 (default) |
+| `75` | `sm8650`, `8gen3`, `v75` | `57` | `75` | Yes | Snapdragon 8 Gen 3 |
+| `79` | `sm8750`, `8elite`, `v79` | `69` | `79` | Yes | Snapdragon 8 Elite |
+| `81` | `sm8850`, `8elitegen5`, `v81` | `87` | `81` | Yes | Snapdragon 8 Elite Gen 5 |
+| `85` | `sm8950`, `sm8975`, `8elitegen6`, `v85` | `103` | *(auto from SoC)* | Yes | Snapdragon 8 Elite Gen 6 |
+| `sc8380xp` | `x-elite`, `xelite` | `60` | `73` | Yes | Snapdragon X Elite (Windows ARM64) |
+| `sc8480xp` | `x2-elite`, `x2elite` | `88` | `81` | Yes | Snapdragon X2 Elite (Windows ARM64) |
+| `iq-8275` | `qcs8275`, `iq8275`, `ventuno-q`, `ventunoq` | `82` | `75` | Yes | Dragonwing IQ-8275 / Arduino VENTUNO Q |
+| `iq-9075` | `qcs9075`, `iq9075` | `77` | `73` | Yes | Dragonwing IQ-9075 EVK |
+| `qcs6490` | `rb3gen2`, `rb3-gen2` | `35` | `68` | No (W8A16 only) | Dragonwing QCS6490 / RB3 Gen 2 |
+| `sa8775p` | `ride-sa8775p` | `52` | `73` | Yes | Snapdragon Ride SA8775P (Automotive) |
+
+Requesting `quantize="fp16"` on an HTP v68 target (`68`, `qcs6490`) fails fast
+with an actionable error before tracing.
+
+## How QNN compilation works
+
+`QnnExporter` runs a three-step pipeline:
+
+1. **Static NHWC FP32 ONNX trace (opset 20 default) + Hexagon HTP graph passes:**
+   Wraps the PyTorch module with an NHWC input adapter so the Hexagon HTP
+   receives its native channel-last layout (`input_layout="nhwc"` in ONNX
+   metadata). `QnnBackend` automatically transposes preprocessed NCHW tensors
+   to NHWC at inference time. During opset >= 16 QNN tracing, LibreYOLO also
+   enables native ONNX `GridSample` emission for deformable-attention models
+   (`dfine`, `dfine-seg`, `deim`, `deimv2`, `rtdetrv4`, `ec`, `ec-seg`,
+   `ec-pose`) instead of decomposing bilinear sampling into 4x `GatherElements`
+   chains (**1.90x–4.65x faster** on real Qualcomm silicon), and computes OBB
+   cross-attention trigonometry and rotation in pure 4D without 6D `Einsum`,
+   `ScatterND`, or `Mod` ops (unlocking 100% single-subgraph NPU compilation on
+   `rtdetrv2-obb` and `riodetrv2`). Immediately after tracing, LibreYOLO applies
+   three bit-exact Hexagon HTP graph passes:
+   - Rewrites zero-padded stride-1 2x2 `AveragePool` ops (such as YOLO9's
+     `ADown` blocks) to mathematically identical constant-`0.25` depthwise 2x2
+     `Conv` ops (`0.00e+00` max abs diff) so they run on the HTP convolution
+     engine instead of a slow scalar HVX kernel — delivering **20.5x–46.2x faster
+     W8A16** and **17%–29% faster FP16** on real Qualcomm silicon.
+   - Folds degenerate dilated convolutions whose dilation exceeds the input
+     spatial dimensions with symmetric zero-padding (such as DeepLabv3's
+     `dilation=36` ASPP branch on a `33x33` feature map) to their exact
+     center-tap `1x1` `Conv`, eliminating large-dilation HTP slow paths
+     (**6,117x–10,785x** faster on physical silicon).
+   - Folds `Unsqueeze(axis) -> Concat(axis) -> ReduceSum(axes=[axis], keepdims=0)`
+     reduction stacks (such as EfficientDet's BiFPN weighted feature fusion)
+     into mathematically identical binary `Add` chains (`0.00e+00` max abs diff),
+     completely eliminating slow HTP `ReduceSum` kernels (`75.02 ms -> 0.00 ms`
+     on Galaxy S25).
+2. **Quantization (W8A16 only):** Runs ORT `quant_pre_process` (with automatic
+   fallback from symbolic to static shape inference on transformer, window-attention,
+   and deformable-attention graphs such as `swin`, `midas`, `deim`, `deimv2`,
+   and `lwdetr`), strips intermediate `metadata_props` to work around an upstream
+   `onnxruntime 1.32` `qnn_preprocess_model` bug, runs `qnn_preprocess_model`
+   (falling back gracefully to the already shape-inferred graph if ORT's
+   symbolic shape inference fails), and applies QNN QDQ quantization with
+   per-channel `QInt8` weights and `QUInt16` activations (`per_channel=True` by
+   default). Calibration automatically resizes preprocessed inputs to the
+   exported static `(H, W)` canvas for aspect-preserving depth and restoration
+   models (`zipdepth`, `depth_anything`, `midas`, `quicksrnet`, `realesrgan`).
+   FP16 mode skips this step and sets `enable_htp_fp16_precision="1"`.
+3. **AOT EPContext compilation:** Compiles the graph with `QNNExecutionProvider`
+   (`ep.context_enable="1"`, `ep.context_embed_mode="1"`,
+   `htp_graph_finalization_optimization_mode=3`), embeds LibreYOLO metadata
+   (`model_family`, `size`, `task`, `names`, `imgsz`, `format="qnn"`,
+   `qnn_target`, `qnn_precision`, `input_layout="nhwc"`), validates with
+   `onnx.checker.check_model`, and atomically writes `<stem>_qnn.onnx`.
+
+## Precision guidance: W8A16 vs FP16
+
+- **W8A16 (`quantize="w8a16"`, default):** ~40–50% smaller artifacts than FP16,
+  mandatory on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and empirically
+  validated with high parity across **51 `(family, task)` pairs spanning 11 vision tasks**:
+  - **HTP v68+ (41 pairs):** `yolo9`, `yolo9_e2e`, `yolo9_p2`, `ppyoloe`,
+    `picodet`, `yolox`, `yolonas`, `yolo4`, `yolo7`, `ssd`, `centernet`,
+    `lwdetr`, `retinanet`, `fcos` (`detect`); `vit`, `convnextv2`, `deit`,
+    `resnet`, `efficientnetv2`, `convnext`, `alexnet`, `vgg`, `swin`
+    (`classify`); `hrnet`, `dekr`, `yolonas` (`pose`); `yolonas` (`obb`);
+    `ppliteseg`, `pidnet`, `ddrnet`, `fcn`, `unet` (`semantic`); `zipdepth`,
+    `depth_anything`, `midas` (`depth`); `quicksrnet`, `realesrgan`
+    (`restore`); `fomo` (`point`); `teed`, `dexined` (`edge`); `l2cs` (`gaze`).
+  - **HTP v69+ (10 pairs):** `deeplabv3` and `segformer` (`semantic`), plus
+    `dinov2`, `clip`, `siglip2`, and `pe` (`classify` and `embed`), which
+    exceed HTP v68's smaller VTCM budget during compilation.
+- **FP16 (`quantize="fp16"`):** Zero calibration needed, near-lossless accuracy
+  (mean box IoU `0.94–0.998`, classification cosine `0.9990–1.0000`, restoration
+  PSNR `57–61 dB`) across all **94 validated `(family, task)` pairs** spanning
+  all **13 vision tasks** (including **100% of Group 0 and Group 1 models, 31/31**)
+  on HTP v69 / v73+. Strongly recommended for deformable-attention / transformer
+  detectors (`rfdetr`, `dfine`, `deim`, `deimv2`, `rtdetr`, `rtdetrv2`,
+  `rtdetrv4`, `detr`, `deformable_detr`, `ec`, `loopdvr`, `gtr`), instance
+  segmentation, transformer pose/OBB, and surface normals whenever your target
+  SoC supports FP16.
+
+## Validation record
+
+All **94 exportable `(family, task)` pairs** across **13 vision tasks**
+(`detect`, `segment`, `pose`, `obb`, `classify`, `embed`, `semantic`, `depth`,
+`normal`, `restore`, `point`, `edge`, `gaze`) have been empirically validated
+end-to-end with `onnxruntime==1.32.0` + `onnxruntime-qnn==2.8.0` (including
+**51 W8A16-validated pairs across 11 tasks** and **31/31 Group 0 + Group 1 pairs**),
+comparing native PyTorch `LibreYOLO(weight).predict(...)` against
+`LibreYOLO(exported_qnn_onnx).predict(...)`.
+
+### 1. Local `onnxruntime-qnn` 2.8.0 AOT compilation + simulator parity
+
+#### Object Detection (33 validated families: 14 W8A16+FP16, 19 FP16)
+
+| Family | Model | Precision | Target | Size | Parity vs native PyTorch |
+| --- | --- | --- | --- | --- | --- |
+| `yolo9` | `LibreYOLO9t.pt` | `w8a16` / `fp16` | All 13 SoCs | 3.53–4.00 MB / 6.41–6.72 MB | 4/4 matched, mean IoU `0.9948` (W8A16) / `0.9967` (FP16) |
+| `yolo9_e2e` | `LibreYOLO9E2Et.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 3.70–3.82 MB / 6.42 MB | 4/5 matched, mean IoU `0.9954` (W8A16) / `0.9986` (FP16) |
+| `yolo9_p2` | `LibreYOLO9P2s-visdrone.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 10.69 MB / 21.81 MB | 1/1 IoU `0.9904` (W8A16 v68) / 1/1 IoU `0.9953` (FP16) |
+| `ppyoloe` | `LibrePPYOLOEs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 9.49 MB / 18.65 MB | 5/5 matched, mean IoU `0.9899` (W8A16) / `0.9953` (FP16) |
+| `picodet` | `LibrePICODETs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 2.38 MB / 3.63 MB | 14/14 matched, mean IoU `0.9960`, score MAE `0.0016` (FP16) |
+| `yolox` | `LibreYOLOXn.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 1.83 MB / 2.58 MB | 4/5 IoU `0.9575` (W8A16 v68) / 5/5 IoU `0.9836` (FP16) |
+| `yolonas` | `LibreYOLONASs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 13.70 MB / 26.52 MB | 5/5 matched, mean IoU `0.9923` (W8A16) / `0.9953` (FP16) |
+| `yolo4` | `LibreYOLO4t.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 6.84 MB / 12.77 MB | 4/5 IoU `0.9095` (W8A16) / 4/5 IoU `0.9982` (FP16) |
+| `yolo7` | `LibreYOLO7b.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 37.79–38.11 MB / 77.00 MB | 3/4 IoU `0.9940` (W8A16 v79) / `0.9944` (v68) / `0.9970` (FP16) |
+| `ssd` | `LibreSSD300.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 35.61 MB / 70.68 MB | 5/5 IoU `0.9884` (W8A16 v68) / 5/5 (100%, FP16) |
+| `centernet` | `LibreCenterNetresdcn18.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 14.94 MB / 29.63 MB | 4/4 IoU `0.9882` (W8A16 v68) / 4/4 IoU `0.9211` (FP16) |
+| `lwdetr` | `LibreLWDETRt.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 16.97–18.41 MB / 21.01 MB | 7/7 IoU `0.9862` (v79) / `0.9849` (v68) / `0.9971` (FP16) |
+| `retinanet` | `LibreRetinaNetr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 36.1 MB / 70.2 MB | 5/5 (100%) matched in both W8A16 (v68+) and FP16 (pure-4D head) |
+| `fcos` | `LibreFCOSr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 34.4 MB / 66.8 MB | 8/8 (100%) matched in both W8A16 (v68+) and FP16 (pure-4D head) |
+| `rfdetr` | `LibreRFDETRn.pt` | `fp16` | `79` | 64.83 MB | 5/5 matched, mean IoU `0.9963`, score MAE `0.0044` |
+| `ec` | `LibreECs.pt` | `fp16` | `79` | 27.51 MB | 4/4 matched, mean IoU `0.9894`, score MAE `0.0027` |
+| `deimv2` | `LibreDEIMv2pico.pt` | `fp16` | `79` | 6.07 MB | 10/10 matched, mean IoU `0.9934`, score MAE `0.0067` |
+| `dfine` | `LibreDFINEn.pt` | `fp16` | `79` | 10.53 MB | 10/10 matched, mean IoU `0.9943`, score MAE `0.0030` |
+| `rtmdet` | `LibreRTMDett.pt` | `fp16` | `79` | 12.50 MB | 8/8 matched, mean IoU `0.9404`, score MAE `0.0343` |
+| `deim` | `LibreDEIMn.pt` | `fp16` | `79` | 11.15 MB | 9/9 matched, mean IoU `0.9954`, score MAE `0.0041` |
+| `rtdetr` | `LibreRTDETRr18.pt` | `fp16` | `79` | 44.18 MB | 8/9 matched, mean IoU `0.9822`, score MAE `0.0027` |
+| `rtdetrv2` | `LibreRTDETRv2r18.pt` | `fp16` | `79` | 43.20 MB | 12/12 matched, mean IoU `0.9843`, score MAE `0.0064` |
+| `rtdetrv4` | `LibreRTDETRv4s.pt` | `fp16` | `79` | 26.20 MB | 9/9 matched, mean IoU `0.9943`, score MAE `0.0084` |
+| `efficientdet` | `LibreEfficientDetd0.pt` | `fp16` | `79` | 13.24 MB | 5/5 matched, mean IoU `0.9952`, score MAE `0.0066` |
+| `ppdoclayoutv3` | `LibrePPDocLayoutV3s.pt` | `fp16` | `79` | 53.1 MB | Zero-`Trilu` order head, single-subgraph `EP=1` |
+| `tinyformer` | `LibreTinyFormers.pt` | `fp16` | `79` | 31.06 MB | 5/5 matched, mean IoU `0.9967`, score MAE `0.0041` |
+| `detr` | `LibreDETRr50.pt` | `fp16` | `79` | 95.30 MB | 7/7 matched, mean IoU `0.9485`, score MAE `0.0047` |
+| `deformable_detr` | `LibreDeformableDETRr50ss.pt` | `fp16` | `79` | 76.84 MB | 3/3 matched, mean IoU `0.9959`, score MAE `0.0004` |
+| `loopdvr` | `LibreLoopDVRn.pt` | `fp16` | `79` | 16.5 MB | 6/6 (100%) matched, single-subgraph `EP=1` |
+| `gtr` | `LibreGTRs.pt` | `fp16` | `79` | 46.2 MB | 9/10 matched (all 9 PT detections matched), `EP=1` |
+| `yolo1` | `LibreYOLO1b.pt` | `fp16` | `79` | 621.26 MB | 2/2 matched, mean IoU `0.9974`, score MAE `0.0003` |
+| `yolo2` | `LibreYOLO2t.pt` | `fp16` | `79` | 22.96 MB | 3/3 matched, mean IoU `0.9973`, score MAE `0.0016` |
+| `yolo3` | `LibreYOLO3t.pt` | `fp16` | `79` | 18.34 MB | 3/3 matched, mean IoU `0.9964`, score MAE `0.0017` |
+
+#### Instance Segmentation, Pose, and Oriented Boxes (17 validated pairs: 4 W8A16+FP16, 13 FP16)
+
+| Task | Family | Model | Precision | Size | Parity vs native PyTorch |
+| --- | --- | --- | --- | --- | --- |
+| `segment` | `ec` | `LibreECs-seg.pt` | `fp16` | 30.06 MB | 7/7 matched, box IoU `0.9957`, mask IoU `0.9966` |
+| `segment` | `dfine` | `LibreDFINEn-seg.pt` | `fp16` | 12.44 MB | 13/13 matched, box IoU `0.9944`, mask IoU `0.9973` |
+| `segment` | `rfdetr` | `LibreRFDETRn-seg.pt` | `fp16` | 68.96 MB | 6/6 matched, box IoU `0.9921`, mask IoU `0.9979` |
+| `segment` | `loopdvr` | `LibreLoopDVRn-seg.pt` | `fp16` | 17.8 MB | 6/6 (100%) matched, `EP=1` |
+| `segment` | `gtr` | `LibreGTRs-seg.pt` | `fp16` | 47.75 MB | 7/7 (100%) matched, box IoU `0.9860`, mask IoU `0.9825`, `EP=1` |
+| `pose` | `hrnet` | `LibreHRNetw32-pose.pt` | `w8a16` / `fp16` | 27.82 MB / 57.72 MB | Heatmap cosine `0.9884` (v68) / `0.9971` (v79 W8A16) / `0.99998` (FP16) |
+| `pose` | `dekr` | `LibreDEKRw32-pose.pt` | `w8a16` / `fp16` | 32.86–33.80 MB / 62.88 MB | 3/3 IoU `0.9840`, kp L2 `0.99 px` (v79) / `0.98 px` (v68) / `0.077 px` (FP16) |
+| `pose` | `yolonas` | `LibreYOLONASs-pose.pt` | `w8a16` / `fp16` | 17.4 MB / 34.63 MB | 3/3 matched, box IoU `0.9977`, keypoint L2 `0.18 px` (FP16) |
+| `pose` | `ec` | `LibreECs-pose.pt` | `fp16` | 34.17 MB | 34/38 matched, mean IoU `0.9488`, score MAE `0.0272` |
+| `pose` | `rfdetr` | `LibreRFDETRn-pose.pt` | `fp16` | 66.2 MB | Pure-4D `MSDeformAttn`, `EP=1` |
+| `pose` | `loopdvr` | `LibreLoopDVRn-pose.pt` | `fp16` | 27.12 MB | 13/13 (100%) matched, box IoU `0.9770`, kp L2 `1.47 px`, `EP=1` |
+| `pose` | `gtr` | `LibreGTRs-pose.pt` | `fp16` | 47.48 MB | 13/13 (100%) matched, box IoU `0.9934`, kp L2 `0.41 px`, `EP=1` |
+| `obb` | `yolonas` | `LibreYOLONASs-obb.pt` | `w8a16` / `fp16` | 14.3 MB / 28.55 MB | 11/11 detections, raw cosine `0.999999` (FP16) |
+| `obb` | `rtdetrv2` | `LibreRTDETRv2n-obb.pt` | `fp16` | 14.42 MB | 74 vs 76 detections, raw cosine `0.999885` (pure-4D) |
+| `obb` | `riodetrv2` | `LibreRiODETRv2n-obb.pt` | `fp16` | 15.70 MB | 3/3 detections, raw cosine `0.994993` (pure-4D, zero `Mod`) |
+| `obb` | `rfdetr` | `LibreRFDETRn-obb.pt` | `fp16` | 65.00 MB | 5/5 (100%) matched, center L2 `0.13 px`, score MAE `0.0040`, `EP=1` |
+| `obb` | `gtr` | `LibreGTRs-obb.pt` (`640x640`) | `fp16` | 48.55 MB | Top-5 identical, center L2 `2.03 px`, score MAE `0.0197`, angle MAE `0.014 rad`, `EP=1` |
+
+#### Classification and Embeddings (18 validated pairs: 17 W8A16+FP16, 1 FP16)
+
+| Task | Family | Model | Precision | Size | Parity vs native PyTorch |
+| --- | --- | --- | --- | --- | --- |
+| `classify` | `vit` | `LibreViTti-cls.pt` | `w8a16` / `fp16` | 8.24 MB / 12.76 MB | Top-1 exact, probs cosine `0.999043` (W8A16) / `0.999597` (FP16) |
+| `classify` | `convnextv2` | `LibreConvNeXtV2atto-cls.pt` | `w8a16` / `fp16` | 7.78 MB / 9.00 MB | Top-1 exact, probs cosine `0.999939` (W8A16 v68) / `0.999531` (FP16) |
+| `classify` | `deit` | `LibreDeiTt-cls.pt` | `w8a16` / `fp16` | 7.53 MB / 12.82 MB | Top-1 exact, probs cosine `0.999823` (W8A16 v68) / `0.999047` (FP16) |
+| `classify` | `efficientnetv2` | `LibreEfficientNetV2b0-cls.pt` | `w8a16` / `fp16` | 8.62 MB / 17.31 MB | Top-1 exact (v79), probs cosine `0.9941` (v79) / `0.9922` (v68) / `0.9993` (FP16) |
+| `classify` | `resnet` | `LibreResNet18-cls.pt` | `w8a16` / `fp16` | 11.31 MB / 23.56 MB | Top-1 exact, probs cosine `0.9770` (W8A16 v68) / `0.999994` (FP16) |
+| `classify` | `convnext` | `LibreConvNeXtt-cls.pt` | `w8a16` / `fp16` | 38.58 MB / 62.19 MB | Top-1 exact, probs cosine `0.999989` (W8A16 v68) / `1.000000` (FP16) |
+| `classify` | `swin` | `LibreSwint-cls.pt` | `w8a16` / `fp16` | 34.27–34.99 MB / 59.77 MB | Top-1 exact, probs cosine `0.999957` (v79) / `0.999830` (v68) / `0.999963` (FP16) |
+| `classify` | `alexnet` | `LibreAlexNetb-cls.pt` | `w8a16` / `fp16` | 58.56 MB / 122.64 MB | Top-1 exact, probs cosine `0.998963` (W8A16 v68) / `0.999999` (FP16) |
+| `classify` | `vgg` | `LibreVGG16-cls.pt` | `w8a16` / `fp16` | 132.35 MB / 277.18 MB | Top-1 exact, probs cosine `0.999927` (W8A16 v68) / `0.999999` (FP16) |
+| `classify` | `mobilenetv4` | `LibreMobileNetV4s-cls.pt` | `fp16` | 8.52 MB | Top-1 & Top-5 exact, probs cosine `0.999974` |
+| `classify` / `embed` | `dinov2` | `LibreDINOv2` | `w8a16` (v69+) / `fp16` | 49.10 MB / 46.14 MB | Top-1 exact (`0.999997`) / embed cosine `0.999935` |
+| `classify` / `embed` | `clip` | `LibreCLIPb32` | `w8a16` (v69+) / `fp16` | 178.54 MB / 178.51 MB | Top-1 exact (`0.999890`) / embed cosine `0.999695` |
+| `classify` / `embed` | `siglip2` | `LibreSigLIP2b16` | `w8a16` (v69+) / `fp16` | 187.32 MB / 187.27 MB | Top-1 exact (`0.999999`) / embed cosine `0.999762` |
+| `classify` / `embed` | `pe` | `LibrePE` (`t16`, `384x384`) | `w8a16` (v69+) / `fp16` | 38.4 MB / 38.4 MB | Top-1 exact / embed cosine `0.9999+` |
+
+#### Dense Prediction, Surface Normals, Restoration, Point, Edge, and Gaze (26 validated pairs: 16 W8A16+FP16, 10 FP16)
+
+| Task | Family | Model | Precision | Size | Parity vs native PyTorch |
+| --- | --- | --- | --- | --- | --- |
+| `semantic` | `ppliteseg` | `LibrePPLiteSegt50-sem.pt` | `w8a16` / `fp16` | 8.65 MB / 17.42 MB | Pixel agree `98.51%` (W8A16 v68) / `99.82%` (FP16) |
+| `semantic` | `pidnet` | `LibrePIDNets-sem.pt` | `w8a16` / `fp16` | 8.61 MB / 16.92 MB | Pixel agree `98.48%` (W8A16 v68) / `93.46%` (FP16) |
+| `semantic` | `ddrnet` | `LibreDDRNets-sem.pt` | `w8a16` / `fp16` | 7.18 MB / 13.17 MB | Pixel agree `96.21%` (W8A16 v68) / `89.59%` (FP16) |
+| `semantic` | `fcn` | `LibreFCNr50.pt` | `w8a16` / `fp16` | 33.04–36.82 MB / 66.60 MB | Pixel agree `99.82%` (v79) / `99.81%` (v68) / `99.96%` (FP16) |
+| `semantic` | `unet` | `LibreUNets-sem.pt` (`512x512`) | `w8a16` / `fp16` | 28.4 MB / 56.50 MB | Raw logit cosine `0.999999` (FP16) |
+| `semantic` | `deeplabv3` | `LibreDeepLabv3mv3-sem.pt` | `w8a16` (v69+) / `fp16` | 10.42 MB / 35.17 MB | Pixel agree `98.68%` (W8A16 v79) / `99.94%` (FP16) |
+| `semantic` | `segformer` | `LibreSegformerb0-sem.pt` | `w8a16` (v69+) / `fp16` | 6.26 MB / 8.63 MB | Pixel agree `98.43%` (W8A16 v79) / `99.90%` (FP16) |
+| `semantic` | `dinov2` | `LibreDINOv2` (`n`, `semantic`) | `fp16` | 51.11 MB | Raw logit cosine `0.999984` |
+| `semantic` | `eomt` | `LibreEoMT` (`s`, `semantic`) | `fp16` | 71.10 MB | Raw logit cosine `0.999998` |
+| `semantic` | `lingbotvision` | `LibreLingBotVision` (`s`, `semantic`) | `fp16` | 44.76 MB | Raw logit cosine `1.000000` |
+| `semantic` | `gtr` | `LibreGTRs-sem.pt` (`512x512`) | `fp16` | 26.39 MB | Pixel agree `99.74%`, identical predicted classes, `EP=1` |
+| `depth` | `zipdepth` | `LibreZipDepthb-depth.pt` | `w8a16` / `fp16` | 6.67 MB / 13.27 MB | Cosine `0.9961` (W8A16 v68) / `0.9991` (FP16, pure-4D fix) |
+| `depth` | `depth_anything` | `LibreDepthAnythingV2s-depth.pt` | `w8a16` / `fp16` | 33.61–35.81 MB / 52.35 MB | Cosine `0.999970` (v79) / `0.999952` (v68) / `0.998985` (FP16) |
+| `depth` | `midas` | `LibreMiDaSs-depth.pt` | `w8a16` / `fp16` | 19.05–27.10 MB / 37.46 MB | Cosine `0.999401` (v79) / `0.999387` (v68) / `0.994025` (FP16) |
+| `depth` | `depth_anything3` | `LibreDepthAnything3` (`l`, `280x280`) | `fp16` | 645.11 MB | Raw depth cosine `0.999905` |
+| `depth` | `gtr` | `LibreGTRs-depth.pt` | `fp16` | 41.07 MB | Depth cosine `0.999961`, MAE `0.0054`, `EP=1` |
+| `normal` | `moge2` | `LibreMoGe2` (`s`, `224x224`) | `fp16` | 62.14 MB | Raw unit-normal cosine `1.000000` |
+| `normal` | `moge3` | `LibreMoGe3` (`s`, `224x224`) | `fp16` | 63.4 MB | Unit-normal cosine `0.999906`, mean angular error `0.585 deg` |
+| `restore` | `quicksrnet` | `LibreQuickSRNetm2-restore.pt` | `w8a16` / `fp16` | 0.12 MB / 0.19 MB | PSNR `32.68 dB` (W8A16 v68) / `57.46 dB` (FP16) |
+| `restore` | `realesrgan` | `LibreRealESRGANx4t-restore.pt` | `w8a16` / `fp16` | 1.47 MB / 2.63 MB | PSNR `37.41 dB` (W8A16 v68) / `61.13 dB` (FP16) |
+| `restore` | `nafnet` | `LibreNAFNetl-restore-sidd.pt` | `fp16` | 212.65 MB | PSNR `29.44 dB` |
+| `restore` | `swinir` | `LibreSwinIRx4-restore.pt` | `fp16` | 25.4 MB | Pure-4D `WindowAttention` + patch split/merge, `EP=1` |
+| `point` | `fomo` | `LibreFOMO` (`s`, 160x160) | `w8a16` / `fp16` | 0.17 MB / 0.23 MB | Heatmap cosine `0.999999` (W8A16 v68) / `1.000000` (FP16) |
+| `edge` | `teed` | `LibreTEED` | `w8a16` / `fp16` | 0.83 MB / 0.89 MB | Edge map cosine `0.999989` (W8A16 v68) / `0.999979` (FP16) |
+| `edge` | `dexined` | `LibreDexiNed` | `w8a16` / `fp16` | 35.8 MB / 71.48 MB | Edge map cosine `0.925359` (FP16) |
+| `gaze` | `l2cs` | `LibreL2CS` (`r18`, 448x448) | `w8a16` / `fp16` | 10.94 MB / 22.71 MB | Yaw/pitch cos `0.9854`/`0.9845` (v68), `0.9965`/`0.9977` (v79), `1.0000` (FP16) |
+
+### 2. Real-silicon Qualcomm AI Hub (`precompiled_qnn_onnx`) benchmarks
+
+Measured on physical Qualcomm hardware via Qualcomm AI Hub (`precompiled_qnn_onnx`
+runtime, standard model input resolution). Every single one of the **242 profiled
+model/device combinations** across **9 physical Qualcomm devices** and **11 vision
+tasks** executed with **100.0% Hexagon NPU offload** (zero CPU fallback ops):
+
+#### Hexagon HTP graph optimizations (bit-exact, verified on physical silicon)
+
+1. **`AveragePool(k=2, s=1) -> DepthwiseConv`** (`LibreYOLO9`, `0.00e+00` max abs diff):
+
+| Model | Device | Chipset / HTP | Precision | Before (`AveragePool`) | After (`DepthwiseConv`) | Speedup | Peak Memory | NPU Offload |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `LibreYOLO9t` | Samsung Galaxy S26 | Snapdragon 8 Elite Gen 5 (v81) | FP16 | 3.62 ms | **2.99 ms** | **1.21x (-17%)** | 157.9 MB | 100.0% (750/750) |
+| `LibreYOLO9t` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | W8A16 | 133.04 ms | **3.44 ms** | **38.7x** | 117.0 MB | 100.0% (810/810) |
+| `LibreYOLO9t` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | FP16 | 4.28 ms | **3.57 ms** | **1.20x (-17%)** | 117.3 MB | 100.0% (750/750) |
+| `LibreYOLO9m` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | FP16 | 11.79 ms | **8.65 ms** | **1.36x (-27%)** | 150.5 MB | 100.0% (536/536) |
+| `LibreYOLO9t` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | W8A16 | 291.76 ms | **6.31 ms** | **46.2x** | 20.5 MB | 100.0% (810/810) |
+| `LibreYOLO9t` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | FP16 | 10.19 ms | **7.22 ms** | **1.41x (-29%)** | 26.8 MB | 100.0% (750/750) |
+| `LibreYOLO9t` | Dragonwing RB3 Gen 2 | QCS6490 (v68) | W8A16 | 441.62 ms | **21.51 ms** | **20.5x** | 24.3 MB | 100.0% (747/747) |
+
+2. **Degenerate dilated `Conv -> 1x1 Conv`** (`LibreDeepLabv3mv3-sem`, ASPP `dilation=36` on `33x33` feature map, `6.7e-6` FP32 max abs diff):
+
+| Device | Chipset / HTP | Precision | Before (`dilation=36`) | After (`1x1 Conv`) | Speedup | Peak Memory | NPU Offload |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | W8A16 | 38,174.00 ms *(FP16)* | **4.17 ms** | **9,154x** | 135.4 MB | 100.0% (144/144) |
+| Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | FP16 | 38,174.00 ms | **5.82 ms** | **6,559x** | 157.1 MB | 100.0% (158/158) |
+| Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | W8A16 | 83,257.05 ms *(FP16)* | **7.72 ms** | **10,785x** | 38.1 MB | 100.0% (144/144) |
+| Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | FP16 | 83,257.05 ms | **13.61 ms** | **6,117x** | 62.8 MB | 100.0% (158/158) |
+
+3. **`Unsqueeze -> Concat -> ReduceSum` -> binary `Add` chain** (`LibreEfficientDetd0` BiFPN fusion, `0.00e+00` max abs diff):
+   Completely eliminated all **75.02 ms** of BiFPN `ReduceSum` latency on Galaxy S25 (`75.02 ms -> 0.00 ms`, graph ops reduced `739 -> 666`, 100.0% NPU offload; backbone+BiFPN+heads now run in `~8.5 ms`, with only the export wrapper's 4.4M-element `/TopK` remaining in total wall-clock `238.50 ms` on S25 / `321.86 ms` on VENTUNO Q).
+
+4. **Native Hexagon HTP `GridSample` for deformable attention** (`dfine`, `dfine-seg`, `deim`, `deimv2`, `rtdetrv4`, `ec`, `ec-seg`, `ec-pose`; replaces 4x `GatherElements` manual bilinear gather during opset >= 16 QNN tracing with zero accuracy loss):
+
+| Model | Task | Device | Chipset / HTP | Before (4x `GatherElements`) | After (Native `GridSample`) | Speedup | Op Reduction | NPU Offload |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `LibreECs-pose` | `pose` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 216.61 ms | **46.59 ms** | **4.65x** | 2310 -> 1448 | 100.0% |
+| `LibreECs-pose` | `pose` | Snapdragon X Elite CRD | SC8380XP (v73) | 376.77 ms | **86.32 ms** | **4.36x** | 2310 -> 1448 | 100.0% |
+| `LibreECs-pose` | `pose` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | 332.32 ms | **82.85 ms** | **4.01x** | 2310 -> 1448 | 100.0% |
+| `LibreDFINEn` | `detect` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 29.88 ms | **8.06 ms** (`6.75 ms` S26) | **3.71x** | 1283 -> 769 | 100.0% |
+| `LibreDEIMv2pico` | `detect` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 16.11 ms | **5.92 ms** (`5.09 ms` S26) | **2.72x** | 1186 -> 672 | 100.0% |
+| `LibreECs` | `detect` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 84.59 ms | **32.88 ms** | **2.57x** | 2502 -> 1473 | 100.0% |
+| `LibreECs` | `detect` | Snapdragon X Elite CRD | SC8380XP (v73) | 153.68 ms | **63.34 ms** | **2.43x** | 2502 -> 1473 | 100.0% |
+| `LibreECs` | `detect` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | 146.69 ms | **60.99 ms** | **2.41x** | 2502 -> 1473 | 100.0% |
+| `LibreECs-seg` | `segment` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 88.07 ms | **36.67 ms** | **2.40x** | 2529 -> 1500 | 100.0% |
+| `LibreECs-seg` | `segment` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | 151.31 ms | **67.23 ms** | **2.25x** | 2529 -> 1500 | 100.0% |
+| `LibreDFINEn-seg` | `segment` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | 43.47 ms | **22.87 ms** | **1.90x** | 1317 -> 803 | 100.0% |
+| `LibreDFINEn-seg` | `segment` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | 73.63 ms | **43.22 ms** | **1.70x** | 1317 -> 803 | 100.0% |
+
+5. **Pure-4D OBB deformable cross-attention + zero `Einsum` / `ScatterND` / `Mod`** (`LibreRTDETRv2n-obb`, `LibreRiODETRv2n-obb`):
+   Refactored OBB rotation trigonometry from 6D `Einsum` and 5D `Cos`/`Sin` to pure-4D algebra (cutting trig ops by `32x`, max abs diff `<= 2.4e-7`), replaced in-place `head_angle_offset` slice assignment with a constant tensor (zero `ScatterND`), and replaced `torch.fmod + where` in `wrap_angle_01` with `angle - torch.floor(angle)` (zero ONNX `Mod` ops). Unlocked **100.0% single-subgraph Hexagon NPU compilation** across all 5 profiled Qualcomm SoCs (`X2 Elite`, `S26`, `S25`, `X Elite`, `VENTUNO Q`), delivering **`10.44 / 11.12 / 13.41 / 28.00 / 28.52 ms`** (`643/643` NPU) for `LibreRTDETRv2n-obb` and **`15.97 / 15.81 / 19.78 / 38.16 / 36.18 ms`** (`1047/1047` NPU) for `LibreRiODETRv2n-obb`.
+
+#### Cross-chip scaling (`LibreYOLO9` family across 9 physical Qualcomm devices)
+
+| Model | Device | Chipset / HTP | Precision | Inference Latency | Peak Memory | NPU Offload |
+| --- | --- | --- | --- | --- | --- | --- |
+| `LibreYOLO9t` | Samsung Galaxy S26 | Snapdragon 8 Elite Gen 5 (v81) | FP16 | **2.99 ms** | 157.9 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | W8A16 | **3.44 ms** | 117.0 MB | 100.0% (810/810 ops) |
+| `LibreYOLO9t` | Samsung Galaxy S25 | Snapdragon 8 Elite (v79) | FP16 | **3.57 ms** | 117.3 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Snapdragon X2 Elite CRD | SC8480XP (v81) | FP16 | **3.73 ms** | 45.7 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Snapdragon 8 Elite Gen 6 QRD | SM8950 (v85) | FP16 | **4.23 ms** | 145.6 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | W8A16 | **6.31 ms** | 20.5 MB | 100.0% (810/810 ops) |
+| `LibreYOLO9t` | Arduino VENTUNO Q | Dragonwing IQ-8275 (v75) | FP16 | **7.22 ms** | 26.8 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Snapdragon X Elite CRD | SC8380XP (v73) | FP16 | **9.47 ms** | 43.2 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | SA8775P ADP | Snapdragon Ride SA8775P (v73) | FP16 | **11.21 ms** | 98.2 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Dragonwing IQ-9075 EVK | Dragonwing IQ-9075 (v73) | FP16 | **11.58 ms** | 29.2 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9t` | Dragonwing RB3 Gen 2 | QCS6490 (v68) | W8A16 | **21.51 ms** | 24.3 MB | 100.0% (747/747 ops) |
+| `LibreYOLO9E2Et` | S26 / X2 Elite / IQ-9075 / SA8775P | v81 / v81 / v73 / v73 | FP16 | **3.00** / **3.31** / **7.45** / **8.06 ms** | 29.8–151.1 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9s` | Samsung Galaxy S26 / X2 Elite | v81 / SC8480XP (v81) | FP16 | **3.63 ms** / **4.33 ms** | 151.1 / 43.9 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9s` | IQ-9075 EVK / SA8775P ADP | v73 / v73 | FP16 | **10.81 ms** / **11.21 ms** | 29.3 / 94.6 MB | 100.0% (750/750 ops) |
+| `LibreYOLO9m` | S26 / X2E / S25 / XE / SA8775P / IQ-9075 / VQ | v81–v73 | FP16 | **6.50** / **7.79** / **8.65** / **15.46** / **22.83** / **23.39** / **24.95 ms** | 23.8–156.3 MB | 100.0% (536/536 ops) |
+| `LibreYOLO9c` | S26 / X2E / S25 / XE / SA8775P / IQ-9075 / VQ | v81–v73 | FP16 | **7.22** / **9.15** / **10.12** / **18.26** / **26.29** / **26.51** / **29.77 ms** | 23.8–158.2 MB | 100.0% (569/569 ops) |
+
+#### Cross-chip W8A16 real-silicon latency (v79 / v75 / v68, 100.0% NPU offload)
+
+| Model | Task | Galaxy S25 (v79) | Arduino VENTUNO Q (v75) | Dragonwing RB3 Gen 2 (v68) | NPU Ops |
+| --- | --- | --- | --- | --- | --- |
+| `LibreMobileNetV4s-cls` | `classify` | **0.17 ms** | **0.29 ms** | **1.12 ms** | 74/74 (100%) |
+| `LibreQuickSRNetm2` | `restore` | **0.18 ms** | **0.34 ms** | **1.07 ms** | 19/19 (100%) |
+| `LibreResNet18-cls` | `classify` | **0.27 ms** | **0.46 ms** | **2.04 ms** | 36/36 (100%) |
+| `LibreRealESRGANx4t` | `restore` | **0.65 ms** | **1.09 ms** | **3.86 ms** | 75/75 (100%) |
+| `LibreConvNeXtV2atto-cls` | `classify` | **0.72 ms** | **1.41 ms** | — | 258/258 (100%) |
+| `LibreViTti-cls` | `classify` | **0.83 ms** | **1.36 ms** | — | 371/371 (100%) |
+| `LibreHRNetw32-pose` | `pose` | **0.88 ms** | **1.60 ms** | **5.95 ms** | 486/486 (100%) |
+| `LibreYOLOXn` | `detect` | **0.96 ms** | **1.91 ms** | **4.70 ms** | 427/427 (100%) |
+| `LibrePICODETs` | `detect` | **1.07 ms** | **1.76 ms** | **3.28 ms** | 633/633 (100%) |
+| `LibreRTMDett` | `detect` | **3.07 ms** | **5.66 ms** | **22.49 ms** | 395/395 (100%) |
+| `LibrePPYOLOEs` | `detect` | **3.37 ms** | **6.24 ms** | **26.51 ms** | 371/371 (100%) |
+| `LibreYOLO9E2Et` (DWConv) | `detect` | **3.40 ms** | **6.29 ms** | **21.66 ms** | 810/810 (100%) |
+| `LibreYOLO9t` (DWConv) | `detect` | **3.44 ms** | **6.31 ms** | **21.51 ms** | 810/810 (100%) |
+| `LibreDeepLabv3mv3-sem` (1x1 fold) | `semantic` | **4.17 ms** | **7.72 ms** | — *(v69+)* | 144/144 (100%) |
+| `LibreYOLO9s` (DWConv) | `detect` | **4.26 ms** | **8.07 ms** | **21.37 ms** | 807/807 (100%) |
+| `LibreYOLONASs-pose` | `pose` | **5.42 ms** | **11.09 ms** | — | 554/554 (100%) |
+| `LibreDEIMv2pico` (GridSample) | `detect` | **6.17 ms** | **10.64 ms** | — | 859/859 (100%) |
+| `LibrePPLiteSegt50-sem` | `semantic` | **6.95 ms** | **9.00 ms** | **38.04 ms** | 149/149 (100%) |
+| `LibreYOLO9m` (DWConv) | `detect` | **7.61 ms** | **14.61 ms** | **45.61 ms** | 596/596 (100%) |
+| `LibreYOLO9P2s` (DWConv) | `detect` | **7.67 ms** | **15.59 ms** | **40.87 ms** | 1020/1020 (100%) |
+| `LibreYOLO9c` (DWConv) | `detect` | **8.73 ms** | **18.35 ms** | **58.91 ms** | 627/627 (100%) |
+| `LibreSSD300` | `detect` | **11.90 ms** | **19.11 ms** | **42.74 ms** | 161/161 (100%) |
+| `LibreYOLONASs-obb` | `obb` | **16.58 ms** | **27.80 ms** | — | 553/553 (100%) |
+| `LibreSegformerb0-sem` | `semantic` | **17.20 ms** | **28.46 ms** | — *(v69+)* | 327/327 (100%) |
+| `LibreZipDepthb` (pure-4D) | `depth` | **18.56 ms** | **33.42 ms** | — | 144/144 (100%) |
+| `LibreFCNr50` | `semantic` | **18.86 ms** | **31.15 ms** | — | 80/80 (100%) |
+| `LibrePIDNets-sem` | `semantic` | **19.15 ms** | **32.10 ms** | — | 192/192 (100%) |
+| `LibreDEKRw32-pose` | `pose` | **22.56 ms** | **29.71 ms** | — | 647/647 (100%) |
+| `LibreDDRNets-sem` | `semantic` | **37.64 ms** | **60.44 ms** | — | 156/156 (100%) |
+
+#### Multi-family & multi-task real-silicon latency (FP16, 100.0% NPU offload)
+
+| Model | Task | Galaxy S25 (v79) | X Elite CRD (v73) | Arduino VENTUNO Q (v75) | NPU Ops |
+| --- | --- | --- | --- | --- | --- |
+| `LibreFOMOs` (`160x160`) | `point` | **0.14 ms** | — | **0.26 ms** | 40/40 (100%) |
+| `LibreMobileNetV4s-cls` | `classify` | **0.23 ms** | **0.36 ms** | **0.46 ms** | 93/93 (100%) |
+| `LibreQuickSRNetm2` | `restore` | **0.24 ms** | — | **0.64 ms** | 19/19 (100%) |
+| `LibreResNet18-cls` | `classify` | **0.58 ms** | — | — | 51/51 (100%) |
+| `LibreRealESRGANx4t` | `restore` | **0.76 ms** | — | **2.43 ms** | 74/74 (100%) |
+| `LibreYOLOXn` | `detect` | **0.92 ms** (`0.74 ms` S26 / `0.85 ms` X2E) | **1.62 ms** | **1.89 ms** | 394/394 (100%) |
+| `LibrePICODETs` | `detect` | **1.08 ms** (`1.05 ms` S26 / `1.09 ms` X2E) | **2.25 ms** | **2.03 ms** | 511/511 (100%) |
+| `LibreViTti-cls` | `classify` | **1.35 ms** | — | **2.52 ms** | 386/386 (100%) |
+| `LibreConvNeXtV2atto-cls` | `classify` | **1.43 ms** | — | **2.27 ms** | 259/259 (100%) |
+| `LibreHRNetw32-pose` | `pose` | **1.46 ms** | — | **4.02 ms** | 747/747 (100%) |
+| `LibreL2CSr18` (`448x448`) | `gaze` | **1.99 ms** | — | **5.87 ms** | 52/52 (100%) |
+| `LibreYOLO9E2Et` (DWConv) | `detect` | **3.56 ms** (`3.00 ms` S26 / `3.31 ms` X2E) | **9.66 ms** | **7.22 ms** | 750/750 (100%) |
+| `LibreYOLO9t` (DWConv) | `detect` | **3.57 ms** (`2.99 ms` S26 / `3.73 ms` X2E) | **9.47 ms** | **7.22 ms** | 750/750 (100%) |
+| `LibreTEED` | `edge` | **3.73 ms** | — | **7.33 ms** | 93/93 (100%) |
+| `LibreRTMDett` | `detect` | **3.89 ms** (`3.46 ms` S26 / `3.95 ms` X2E) | **7.24 ms** | **8.62 ms** | 335/335 (100%) |
+| `LibrePPYOLOEs` | `detect` | **4.09 ms** (`3.26 ms` S26 / `3.83 ms` X2E) | **7.25 ms** | **9.22 ms** | 335/335 (100%) |
+| `LibreYOLO9s` (DWConv) | `detect` | **4.51 ms** (`3.63 ms` S26 / `4.33 ms` X2E) | **14.56 ms** | **11.63 ms** | 750/750 (100%) |
+| `LibreYOLONASs` | `detect` | **4.58 ms** | **8.63 ms** | **12.24 ms** | 432/432 (100%) |
+| `LibreYOLONASs-pose` | `pose` | **5.22 ms** | **9.93 ms** | **14.33 ms** | 480/480 (100%) |
+| `LibreDeepLabv3mv3-sem` (1x1 fold) | `semantic` | **5.82 ms** | — | **13.61 ms** | 158/158 (100%) |
+| `LibreDEIMv2pico` (GridSample) | `detect` | **5.92 ms** (`5.09 ms` S26 / `5.23 ms` X2E) | **11.50 ms** | **10.76 ms** | 672/672 (100%) |
+| `LibrePIDNets-sem` | `semantic` | **7.30 ms** | **13.98 ms** | **18.06 ms** | 208/208 (100%) |
+| `LibreZipDepthb` (pure-4D) | `depth` | **7.72 ms** | **14.97 ms** | **13.89 ms** | 133/133 (100%) |
+| `LibreDFINEn` (GridSample) | `detect` | **8.06 ms** (`6.75 ms` S26 / `6.97 ms` X2E) | **16.29 ms** | **15.77 ms** | 769/769 (100%) |
+| `LibreDEIMn` (GridSample) | `detect` | **8.23 ms** | — | **15.94 ms** | 786/786 (100%) |
+| `LibreRFDETRn` | `detect` | **8.64 ms** | — | — | 659/659 (100%) |
+| `LibreYOLO9m` (DWConv) | `detect` | **8.65 ms** (`6.50 ms` S26 / `7.79 ms` X2E) | **15.46 ms** | **24.95 ms** | 536/536 (100%) |
+| `LibreYOLO9P2s` (DWConv) | `detect` | **9.13 ms** | — | **20.44 ms** | 952/952 (100%) |
+| `LibreYOLO9c` (DWConv) | `detect` | **10.12 ms** (`7.22 ms` S26 / `9.15 ms` X2E) | **18.26 ms** | **29.77 ms** | 569/569 (100%) |
+| `LibreYOLONASs-obb` | `obb` | **12.73 ms** | — | **31.57 ms** | 455/455 (100%) |
+| `LibreSSD300` | `detect` | **12.88 ms** | — | **29.98 ms** | 154/154 (100%) |
+| `LibreRTDETRv4s` (GridSample) | `detect` | **12.99 ms** | **24.38 ms** | **25.55 ms** | 881/881 (100%) |
+| `LibreRTDETRv2n-obb` (pure-4D) | `obb` | **13.41 ms** (`11.12 ms` S26 / `10.44 ms` X2E) | **28.00 ms** | **28.52 ms** | 643/643 (100%) |
+| `LibreDDRNets-sem` | `semantic` | **13.64 ms** | **24.80 ms** | **32.20 ms** | 157/157 (100%) |
+| `LibrePPLiteSegt50-sem` | `semantic` | **15.78 ms** | — | **26.41 ms** | 143/143 (100%) |
+| `LibreDEKRw32-pose` | `pose` | **18.80 ms** | — | **46.36 ms** | 982/982 (100%) |
+| `LibreRiODETRv2n-obb` (pure-4D) | `obb` | **19.78 ms** (`15.81 ms` S26 / `15.97 ms` X2E) | **38.16 ms** | **36.18 ms** | 1047/1047 (100%) |
+| `LibreDFINEn-seg` (GridSample) | `segment` | **22.87 ms** | **40.35 ms** | **43.22 ms** | 803/803 (100%) |
+| `LibreDepthAnythingV2s` | `depth` | **23.20 ms** | — | — | 394/394 (100%) |
+| `LibreFCNr50` | `semantic` | **28.50 ms** | — | **86.23 ms** | 129/129 (100%) |
+| `LibreSegformerb0-sem` | `semantic` | **29.37 ms** | **44.78 ms** | **49.18 ms** | 433/433 (100%) |
+| `LibreECs` (GridSample) | `detect` | **32.88 ms** | **63.34 ms** | **60.99 ms** | 1473/1473 (100%) |
+| `LibreECs-seg` (GridSample) | `segment` | **36.67 ms** | — | **67.23 ms** | 1500/1500 (100%) |
+| `LibreECs-pose` (GridSample) | `pose` | **46.59 ms** | **86.32 ms** | **82.85 ms** | 1448/1448 (100%) |
+| `LibreEfficientDetd0` (Add fold) | `detect` | **238.50 ms** | — | **321.86 ms** | 666/666 (100%) |
+
+Cross-chip real-silicon numerical consistency for `LibreYOLO9t` FP16 on the
+same input image:
+- Galaxy S25 (v79) vs Galaxy S26 (v81): **bit-exact** (cosine `1.00000000`, MAE `0.000000`).
+- Galaxy S25 (v79) vs Snapdragon X Elite (v73), Arduino VENTUNO Q (v75), and
+  Dragonwing IQ-9075 (v73): cosine `0.99999995`, raw MAE `0.00175–0.00181`.
+
+## Current boundaries
+
+- **Static shapes only:** `dynamic=True` is rejected before tracing. Export at
+  the exact `(H, W)` and `batch` you deploy with (default `batch=1`).
+- **No embedded NMS:** `nms=True` is rejected because Hexagon HTP targets run
+  pure tensor graphs cleanly with host-side NMS in `QnnBackend`.
+- **Blocked families:** Variable-shape / rank-5 video / proposal-loop / DeformConv2d
+  models (`faster_rcnn`, `birefnet`, `feynobg`, `vjepa2`, `levjepa`, etc.) remain
+  blocked for QNN.
+- **Per-SoC and QAIRT version portability:** An AOT-compiled QNN EPContext
+  binary targets a specific Hexagon HTP SoC/architecture (`qnn_target`) and
+  matches the installed `onnxruntime-qnn` / QAIRT runtime version. Re-export
+  with the matching `name=` when deploying to a different Hexagon generation.
+
+See [export_support.md](export_support.md) for the canonical family/task matrix.

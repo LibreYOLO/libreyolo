@@ -175,6 +175,54 @@ def test_export_gate_is_stable_for_extreme_logits(monkeypatch):
     torch.testing.assert_close(actual, expected)
 
 
+def test_chunk_parallel_gla_matches_recurrent_and_exports_loop_free():
+    import io
+
+    import onnx
+
+    from libreyolo.models.gtr.attention import (
+        GatedLinearAttention,
+        _PREFER_PARALLEL_GLA,
+        _chunk_parallel_gla,
+        _recurrent_gla,
+    )
+
+    torch.manual_seed(0)
+    for shape in ((1, 64, 3, 16, 32), (1, 37, 3, 16, 32), (2, 5, 4, 8, 16)):
+        b, t, h, dk, dv = shape
+        q = torch.randn(b, t, h, dk) * 0.5
+        k = torch.randn(b, t, h, dk) * 0.5
+        v = torch.randn(b, t, h, dv) * 0.5
+        logits = torch.randn(b, t, h, dk) * 20.0 - 15.0
+        g = torch.nn.functional.logsigmoid(logits) / 16.0
+        ref = _recurrent_gla(q, k, v, g)
+        got = _chunk_parallel_gla(q, k, v, g)
+        assert torch.isfinite(got).all()
+        torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4)
+
+    attention = GatedLinearAttention(hidden_size=64, num_heads=2).eval()
+    x = torch.randn(1, 32, 64)
+    buf = io.BytesIO()
+    token = _PREFER_PARALLEL_GLA.set(True)
+    try:
+        torch.onnx.export(attention, (x,), buf, opset_version=20, dynamo=False)
+    finally:
+        _PREFER_PARALLEL_GLA.reset(token)
+    graph = onnx.shape_inference.infer_shapes(onnx.load_from_string(buf.getvalue()))
+    op_types = {node.op_type for node in graph.graph.node}
+    assert "Loop" not in op_types
+    assert "SequenceEmpty" not in op_types
+    assert "CumSum" not in op_types
+    max_rank = max(
+        len(vi.type.tensor_type.shape.dim)
+        for vi in list(graph.graph.value_info)
+        + list(graph.graph.input)
+        + list(graph.graph.output)
+        if vi.type.tensor_type.HasField("shape")
+    )
+    assert max_rank <= 4
+
+
 @pytest.mark.parametrize(
     "size,weight_decay,backbone_lr",
     [

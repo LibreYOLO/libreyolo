@@ -150,8 +150,9 @@ def test_ssd_exports_only_through_its_validated_contracts():
     assert get_support("ssd", "detect", "onnx").tier == "validated"
     # Axelera: two compiled parts with the L2Norm on the host (docs/axelera.md).
     assert get_support("ssd", "detect", "axelera").tier == "validated"
+    assert get_support("ssd", "detect", "qnn").tier == "validated"
     for fmt in EXPORT_FORMATS:
-        if fmt not in ("onnx", "axelera"):
+        if fmt not in ("onnx", "axelera", "qnn"):
             assert get_support("ssd", "detect", fmt).tier == "blocked"
 
 

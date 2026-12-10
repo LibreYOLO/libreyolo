@@ -626,17 +626,20 @@ class HybridEncoder(nn.Module):
 # ---------------------------------------------------------------------------
 
 
-def multi_scale_deformable_attention(
+def _multi_scale_deformable_attention_4d(
     value: Tensor,
     spatial_shapes: Sequence[Tuple[int, int]],
-    sampling_locations: Tensor,
-    attention_weights: Tensor,
+    sampling_locations_4d: Tensor,
+    attention_weights_4d: Tensor,
+    num_heads: int,
+    num_points: int,
 ) -> Tensor:
-    """Pure-PyTorch deformable attention (``grid_sample``), any device."""
-    batch_size, _, num_heads, hidden_dim = value.shape
-    _, num_queries, num_heads, num_levels, num_points, _ = sampling_locations.shape
+    """Rank-<=4 deformable attention core for ONNX / NPU (e.g. QNN HTP) export."""
+    batch_size, _, _, hidden_dim = value.shape
+    num_queries = attention_weights_4d.shape[2]
     value_list = value.split([h * w for h, w in spatial_shapes], dim=1)
-    sampling_grids = 2 * sampling_locations - 1
+    sampling_grids = 2.0 * sampling_locations_4d - 1.0
+    grid_levels = sampling_grids.split(1, dim=1)
     sampled = []
     for level, (height, width) in enumerate(spatial_shapes):
         value_l = (
@@ -645,7 +648,12 @@ def multi_scale_deformable_attention(
             .transpose(1, 2)
             .reshape(batch_size * num_heads, hidden_dim, height, width)
         )
-        grid_l = sampling_grids[:, :, :, level].transpose(1, 2).flatten(0, 1)
+        grid_l = (
+            grid_levels[level]
+            .reshape(batch_size, num_queries, num_heads, num_points * 2)
+            .transpose(1, 2)
+            .reshape(batch_size * num_heads, num_queries, num_points, 2)
+        )
         sampled.append(
             F.grid_sample(
                 value_l,
@@ -655,15 +663,37 @@ def multi_scale_deformable_attention(
                 align_corners=False,
             )
         )
-    attention_weights = attention_weights.transpose(1, 2).reshape(
-        batch_size * num_heads, 1, num_queries, num_levels * num_points
-    )
     output = (
-        (torch.stack(sampled, dim=-2).flatten(-2) * attention_weights)
+        (torch.cat(sampled, dim=-1) * attention_weights_4d)
         .sum(-1)
         .view(batch_size, num_heads * hidden_dim, num_queries)
     )
     return output.transpose(1, 2).contiguous()
+
+
+def multi_scale_deformable_attention(
+    value: Tensor,
+    spatial_shapes: Sequence[Tuple[int, int]],
+    sampling_locations: Tensor,
+    attention_weights: Tensor,
+) -> Tensor:
+    """Pure-PyTorch deformable attention (``grid_sample``), any device."""
+    batch_size, _, num_heads, _ = value.shape
+    _, num_queries, _, num_levels, num_points, _ = sampling_locations.shape
+    sampling_locations_4d = sampling_locations.reshape(
+        batch_size * num_queries * num_heads, num_levels, num_points, 2
+    )
+    attention_weights_4d = attention_weights.transpose(1, 2).reshape(
+        batch_size * num_heads, 1, num_queries, num_levels * num_points
+    )
+    return _multi_scale_deformable_attention_4d(
+        value,
+        spatial_shapes,
+        sampling_locations_4d,
+        attention_weights_4d,
+        num_heads=num_heads,
+        num_points=num_points,
+    )
 
 
 class MultiscaleDeformableAttention(nn.Module):
@@ -694,22 +724,44 @@ class MultiscaleDeformableAttention(nn.Module):
         value = self.value_proj(encoder_hidden_states).view(
             batch_size, sequence_length, self.n_heads, self.d_model // self.n_heads
         )
-        offsets = self.sampling_offsets(hidden_states).view(
-            batch_size, num_queries, self.n_heads, self.n_levels, self.n_points, 2
+        # Keep every intermediate <=4D so QNN Hexagon HTP compiles a single subgraph.
+        offsets_4d = self.sampling_offsets(hidden_states).reshape(
+            batch_size * num_queries * self.n_heads,
+            self.n_levels,
+            self.n_points,
+            2,
         )
         weights = self.attention_weights(hidden_states).view(
             batch_size, num_queries, self.n_heads, self.n_levels * self.n_points
         )
-        weights = F.softmax(weights, -1).view(
-            batch_size, num_queries, self.n_heads, self.n_levels, self.n_points
+        weights_4d = (
+            F.softmax(weights, -1)
+            .transpose(1, 2)
+            .reshape(
+                batch_size * self.n_heads,
+                1,
+                num_queries,
+                self.n_levels * self.n_points,
+            )
         )
-        # Box reference points: (B, Q, 1, 4) cxcywh in [0, 1].
-        locations = (
-            reference_points[:, :, None, :, None, :2]
-            + offsets / self.n_points * reference_points[:, :, None, :, None, 2:] * 0.5
+        # Box reference points: (B, Q, 1 or L, 4) cxcywh in [0, 1].
+        ref_levels = reference_points.shape[2]
+        ref_4d = (
+            reference_points.reshape(batch_size * num_queries, 1, ref_levels, 4)
+            .expand(batch_size * num_queries, self.n_heads, ref_levels, 4)
+            .reshape(batch_size * num_queries * self.n_heads, ref_levels, 1, 4)
         )
-        output = multi_scale_deformable_attention(
-            value, spatial_shapes, locations, weights
+        locations_4d = (
+            ref_4d[..., :2]
+            + (offsets_4d / self.n_points) * ref_4d[..., 2:] * 0.5
+        )
+        output = _multi_scale_deformable_attention_4d(
+            value,
+            spatial_shapes,
+            locations_4d,
+            weights_4d,
+            num_heads=self.n_heads,
+            num_points=self.n_points,
         )
         return self.output_proj(output)
 
@@ -781,7 +833,8 @@ class GlobalPointer(nn.Module):
         proj = self.dense(x).reshape(batch_size, length, 2, self.head_size)
         queries, keys = torch.unbind(proj, dim=2)
         logits = (queries @ keys.transpose(-2, -1)) / (self.head_size**0.5)
-        mask = torch.tril(torch.ones(length, length, device=logits.device)).bool()
+        idx = torch.arange(length, device=logits.device)
+        mask = idx[:, None] >= idx[None, :]
         return logits.masked_fill(mask.unsqueeze(0), -1e4)
 
 
