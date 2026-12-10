@@ -1294,7 +1294,7 @@ def tiny_native_and_onnx(tmp_path_factory):
 
     native = _tiny_native_detector()
     path = tmp_path_factory.mktemp("tiny_onnx") / "tiny.onnx"
-    native.export(format="onnx", imgsz=_TINY_IMGSZ, output_path=str(path))
+    native.export(format="onnx", imgsz=_TINY_IMGSZ, simplify=False, output_path=str(path))
     return native, LibreYOLO(str(path), device="cpu")
 
 

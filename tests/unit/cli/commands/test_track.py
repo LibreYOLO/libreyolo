@@ -146,7 +146,7 @@ def test_track_cli_smoke_with_an_onnx_model(tmp_path):
 
     native = LibreYOLO9(model_path=None, size="t", device="cpu")
     model_path = native.export(
-        format="onnx", imgsz=160, output_path=str(tmp_path / "tiny.onnx")
+        format="onnx", imgsz=160, simplify=False, output_path=str(tmp_path / "tiny.onnx")
     )
     folder = _frames_dir(tmp_path, n=3)
 

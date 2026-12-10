@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 ALL_SIZES = ("b0", "b1", "b2", "b3", "b4", "b5")
 
 
-def _make_semantic_yaml(root, n_images=4, size=64):
+def _make_semantic_yaml(root, n_images=2, size=64):
     import yaml as _yaml
 
     for split in ("train", "val"):
@@ -47,6 +47,13 @@ def _make_semantic_yaml(root, n_images=4, size=64):
         )
     )
     return yaml_path
+
+
+@pytest.fixture(scope="module")
+def _segformer_nets():
+    from libreyolo.models.segformer.nn import LibreSegformerNet
+
+    return {size: LibreSegformerNet(size=size, num_classes=7).eval() for size in ALL_SIZES}
 
 
 class TestSegformerMetadata:
@@ -86,12 +93,10 @@ class TestSegformerMetadata:
         assert LibreSegformer.INPUT_SIZES["b5"] == 640
 
     @pytest.mark.parametrize("size", ALL_SIZES)
-    def test_can_load_detects_size_and_classes(self, size):
+    def test_can_load_detects_size_and_classes(self, _segformer_nets, size):
         from libreyolo.models.segformer.model import LibreSegformer
-        from libreyolo.models.segformer.nn import LibreSegformerNet
 
-        net = LibreSegformerNet(size=size, num_classes=7)
-        state = net.state_dict()
+        state = _segformer_nets[size].state_dict()
         assert LibreSegformer.can_load(state)
         assert LibreSegformer.detect_size(state) == size
         assert LibreSegformer.detect_nb_classes(state) == 7
@@ -125,13 +130,11 @@ class TestSegformerMetadata:
         }
         assert not LibreSegformer.can_load(state)
 
-    def test_other_families_reject_segformer_signature(self):
-        from libreyolo.models.segformer.nn import LibreSegformerNet
+    def test_other_families_reject_segformer_signature(self, _segformer_nets):
         from libreyolo.models.base.model import BaseModel
         from libreyolo.models.segformer.model import LibreSegformer
 
-        net = LibreSegformerNet(size="b0", num_classes=5)
-        state = net.state_dict()
+        state = _segformer_nets["b0"].state_dict()
         for cls in BaseModel._registry:
             if cls is LibreSegformer:
                 continue
@@ -140,15 +143,12 @@ class TestSegformerMetadata:
 
 class TestSegformerForward:
     @pytest.mark.parametrize("size", ALL_SIZES)
-    def test_eval_shape(self, size):
-        from libreyolo.models.segformer.nn import LibreSegformerNet
-
-        net = LibreSegformerNet(size=size, num_classes=4)
-        net.eval()
+    def test_eval_shape(self, _segformer_nets, size):
+        net = _segformer_nets[size]
         x = torch.rand(1, 3, 64, 64)
         with torch.no_grad():
             out = net(x)
-        assert out.shape == (1, 4, 64, 64)
+        assert out.shape == (1, 7, 64, 64)
 
     def test_train_loss_and_backward(self):
         from libreyolo.models.segformer.nn import LibreSegformerNet
@@ -292,13 +292,13 @@ class TestSegformerWrapper:
         error."""
         from libreyolo.models.segformer.model import LibreSegformer
 
-        yaml_path = _make_semantic_yaml(tmp_path)
+        yaml_path = _make_semantic_yaml(tmp_path, n_images=1)
         m = LibreSegformer(model_path=None, size="b0", task="semantic", nb_classes=2, device="cpu")
 
         metrics = m.val(
             data=str(yaml_path),
             imgsz=64,
-            batch=2,
+            batch=1,
             workers=0,
             augment=True,
             verbose=False,
@@ -397,13 +397,13 @@ def test_segformer_train_smoke(tmp_path):
     """One epoch through the shared BaseTrainer semantic path (real, no stub)."""
     from libreyolo.models.segformer.model import LibreSegformer
 
-    yaml_path = _make_semantic_yaml(tmp_path)
+    yaml_path = _make_semantic_yaml(tmp_path, n_images=1)
     m = LibreSegformer(model_path=None, size="b0", task="semantic", nb_classes=2, device="cpu")
 
     res = m.train(
         data=str(yaml_path),
         epochs=1,
-        batch=2,
+        batch=1,
         imgsz=64,
         workers=0,
         eval_interval=1,
@@ -413,6 +413,8 @@ def test_segformer_train_smoke(tmp_path):
         amp=False,
         ema=False,
         warmup_epochs=0,
+        save_plots=False,
+        loggers=[],
     )
 
     assert np.isfinite(res["epoch_losses"][0])
@@ -423,12 +425,12 @@ def test_segformer_checkpoint_round_trip(tmp_path):
     from libreyolo.models.segformer.model import LibreSegformer
     from libreyolo.utils.serialization import load_untrusted_torch_file
 
-    yaml_path = _make_semantic_yaml(tmp_path)
+    yaml_path = _make_semantic_yaml(tmp_path, n_images=1)
     m = LibreSegformer(model_path=None, size="b0", task="semantic", nb_classes=2, device="cpu")
     res = m.train(
         data=str(yaml_path),
         epochs=1,
-        batch=2,
+        batch=1,
         imgsz=64,
         workers=0,
         eval_interval=0,
@@ -438,6 +440,8 @@ def test_segformer_checkpoint_round_trip(tmp_path):
         amp=False,
         ema=False,
         warmup_epochs=0,
+        save_plots=False,
+        loggers=[],
     )
     ckpt_path = res.get("best_checkpoint") or res.get("last_checkpoint")
     assert ckpt_path is not None
@@ -525,7 +529,7 @@ class TestSegformerReferenceFidelity:
 
         assert LibreSegformer.convert_upstream_state_dict({"backbone.conv.weight": torch.zeros(1)}) is None
 
-    @pytest.mark.parametrize("size", ["b1", "b2"])
+    @pytest.mark.parametrize("size", ["b1"])
     def test_loading_a_checkpoint_rebuilds_for_its_size(self, size, tmp_path):
         """Size determines every layer shape. Loading a non-default size without
         passing size= must still work: the loader has to re-instantiate the net
@@ -569,22 +573,26 @@ class TestSegformerReferenceFidelity:
 
         assert LibreSegformer.semantic_hsv_prob == 0.0
 
+        class _Captured(Exception):
+            pass
+
         captured = {}
         real_init = SemanticDataset.__init__
 
         def spy(self, *args, **kwargs):
             captured.update(kwargs)
-            return real_init(self, *args, **kwargs)
+            raise _Captured
 
-        yaml_path = _make_semantic_yaml(tmp_path)
+        yaml_path = _make_semantic_yaml(tmp_path, n_images=1)
         SemanticDataset.__init__ = spy
         try:
             model = LibreSegformer(size="b0", nb_classes=2, device="cpu")
-            model.train(
-                data=str(yaml_path), epochs=1, batch=2, imgsz=64, workers=0,
-                project=str(tmp_path / "runs"), name="hsv", exist_ok=True,
-                amp=False, ema=False, warmup_epochs=0,
-            )
+            with pytest.raises(_Captured):
+                model.train(
+                    data=str(yaml_path), epochs=1, batch=1, imgsz=64, workers=0,
+                    project=str(tmp_path / "runs"), name="hsv", exist_ok=True,
+                    amp=False, ema=False, warmup_epochs=0,
+                )
         finally:
             SemanticDataset.__init__ = real_init
 

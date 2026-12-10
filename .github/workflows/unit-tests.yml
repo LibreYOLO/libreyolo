@@ -20,15 +20,17 @@ env:
   PR_GATE_MARKERS: "unit and not external_data and not network"
 
 jobs:
-  # The bulk of the suite, parallelised across the runner's cores. Excludes the
-  # multi-rank gloo tests, which get their own serial job below.
-  unit-tests:
-    name: ${{ matrix.os }} / Python ${{ matrix.python-version }}
-    runs-on: ${{ matrix.os }}
+  # Full PR-gate unit suite on Linux, split into 4 deterministic LPT-balanced
+  # shards (tools/ci/shard_pytest.py). Every PR and push runs 100% of the
+  # non-distributed unit tests here in parallel (~3 min wall-clock).
+  unit-tests-linux:
+    name: ubuntu-latest / Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        shard: [1, 2, 3, 4]
         python-version: ["3.10"]
 
     steps:
@@ -38,7 +40,6 @@ jobs:
       # quota (actions/runner-images#14777). The export tests overflow it and
       # torch.jit.save aborts the xdist worker, so keep temp files on disk.
       - name: Keep temp files on disk
-        if: runner.os == 'Linux'
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
       - uses: actions/setup-python@v5
@@ -46,6 +47,9 @@ jobs:
           python-version: ${{ matrix.python-version }}
 
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Create virtual environment
         run: uv venv --python ${{ matrix.python-version }}
@@ -58,23 +62,127 @@ jobs:
         # from erroring on a missing optional tokenizer dependency.
         run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
 
-      - name: Run PR gate tests
+      - name: Run PR gate unit tests (shard ${{ matrix.shard }}/4)
         env:
           LIBREYOLO_PR_GATE: "1"
-        # Deliberately NOT setting OMP_NUM_THREADS. Pinning torch to one thread
-        # per worker is the obvious way to stop N workers each opening a thread
-        # pool, but the thread count changes the floating-point reduction order,
-        # which moves numerical results. With OMP_NUM_THREADS=1 the strict xfail
-        # at test_detr_cpu_export_matrix.py (the known DEIM ONNX parity gap)
-        # XPASSes: the drift falls back inside tolerance. Speeding up CI must not
-        # change what the numbers are, so the workers keep torch's default thread
-        # count and we accept the oversubscription.
-        #
+          # Pin each xdist worker to a single BLAS/OpenMP thread so N workers do
+          # not oversubscribe the runner's CPU cores (N x N thread contention).
+          # The only remaining strict xfail in test_detr_cpu_export_matrix.py
+          # (LibreDEIMv2, 43.7% ONNX parity gap) stays xfailed at 1 thread.
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          VECLIB_MAXIMUM_THREADS: "1"
+          NUMEXPR_NUM_THREADS: "1"
+          # Per-test safety cap so a wedged test fails fast instead of hanging the runner.
+          PYTEST_TIMEOUT: "120"
         # loadfile keeps a file's tests on one worker, which preserves the
         # module-scoped model fixtures (they are rebuilt per worker, not per
         # test) and contains the few file-local stateful tests.
         run: >
-          uv run --no-sync pytest tests/unit
+          uv run --no-sync python tools/ci/shard_pytest.py
+          shard --shard ${{ matrix.shard }} --total 4 --
+          -m "${{ env.PR_GATE_MARKERS }} and not distributed"
+          -n auto --dist loadfile --durations=25
+
+  # Fast cross-OS compatibility gate for pull requests targeting dev: runs
+  # OS-sensitive tests (CLI, paths/datasets, spawn/main-guard, torch-free
+  # subprocesses, serialization, CoreML/MPS/device dispatch, core API) plus any
+  # unit test files touched by the PR. Full macOS/Windows coverage runs on push
+  # to dev/release and on release PRs (below).
+  unit-tests-cross-os-pr:
+    if: github.event_name == 'pull_request' && github.base_ref != 'release'
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }} (os-compat)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python-version: ["3.10"]
+
+    steps:
+      # fetch-depth: 2 includes HEAD~1 (the PR base commit in GitHub's merge
+      # commit) so os-compat can include every unit test file touched by the PR.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+
+      - name: Create virtual environment
+        run: uv venv --python ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+
+      - name: Run cross-OS compatibility tests
+        env:
+          LIBREYOLO_PR_GATE: "1"
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          VECLIB_MAXIMUM_THREADS: "1"
+          NUMEXPR_NUM_THREADS: "1"
+          PYTEST_TIMEOUT: "120"
+        run: >
+          uv run --no-sync python tools/ci/shard_pytest.py
+          os-compat --base-ref HEAD~1 --
+          -m "${{ env.PR_GATE_MARKERS }} and not distributed"
+          -n auto --dist loadfile --durations=25
+
+  # Full macOS and Windows unit-test coverage on pushes to dev/release, release
+  # PRs, and manual workflow_dispatch runs — sharded 3 ways (fits within GitHub's
+  # 5-macOS concurrent runner cap).
+  unit-tests-cross-os-full:
+    if: github.event_name != 'pull_request' || github.base_ref == 'release'
+    name: ${{ matrix.os }} / Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/3)
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        shard: [1, 2, 3]
+        python-version: ["3.10"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
+
+      - name: Create virtual environment
+        run: uv venv --python ${{ matrix.python-version }}
+
+      - name: Install dependencies
+        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+
+      - name: Run full unit tests (shard ${{ matrix.shard }}/3)
+        env:
+          LIBREYOLO_PR_GATE: "1"
+          OMP_NUM_THREADS: "1"
+          OPENBLAS_NUM_THREADS: "1"
+          MKL_NUM_THREADS: "1"
+          VECLIB_MAXIMUM_THREADS: "1"
+          NUMEXPR_NUM_THREADS: "1"
+          PYTEST_TIMEOUT: "120"
+        run: >
+          uv run --no-sync python tools/ci/shard_pytest.py
+          shard --shard ${{ matrix.shard }} --total 3 --
           -m "${{ env.PR_GATE_MARKERS }} and not distributed"
           -n auto --dist loadfile --durations=25
 
@@ -91,6 +199,7 @@ jobs:
   fiftyone-integration:
     name: fiftyone integration (linux)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
 
     steps:
       - uses: actions/checkout@v4
@@ -100,6 +209,9 @@ jobs:
           python-version: "3.10"
 
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Create virtual environment
         run: uv venv --python 3.10
@@ -108,6 +220,8 @@ jobs:
         run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[fiftyone]"
 
       - name: Run FiftyOne integration tests
+        env:
+          PYTEST_TIMEOUT: "120"
         run: uv run --no-sync pytest tests/unit/test_integrations_fiftyone.py -m "unit or fiftyone" --durations=25
 
   # Multi-rank gloo tests. Serial, and Linux only.
@@ -126,6 +240,7 @@ jobs:
   distributed-tests:
     name: distributed (gloo, linux)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@v4
@@ -135,6 +250,9 @@ jobs:
           python-version: "3.10"
 
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
+          cache-dependency-glob: "pyproject.toml"
 
       - name: Create virtual environment
         run: uv venv --python 3.10
@@ -145,4 +263,5 @@ jobs:
       - name: Run distributed tests
         env:
           LIBREYOLO_PR_GATE: "1"
+          PYTEST_TIMEOUT: "120"
         run: uv run --no-sync pytest tests/unit -m "${{ env.PR_GATE_MARKERS }} and distributed" --durations=25

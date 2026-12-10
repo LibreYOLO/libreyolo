@@ -20,9 +20,16 @@ from libreyolo.utils.serialization import validate_checkpoint_metadata
 pytestmark = [pytest.mark.unit, pytest.mark.searaft]
 
 
+_STATE_DICT_CACHE: dict[str, dict] = {}
+_CONVERTER_CACHE = None
+
+
 def _net_state_dict(size: str) -> dict:
-    torch.manual_seed(0)
-    return LibreSEARAFT(None, size=size, device="cpu").model.state_dict()
+    key = "s" if size == "s" else "m"
+    if key not in _STATE_DICT_CACHE:
+        torch.manual_seed(0)
+        _STATE_DICT_CACHE[key] = LibreSEARAFT(None, size=key, device="cpu").model.state_dict()
+    return _STATE_DICT_CACHE[key]
 
 
 def _upstream_like(size: str) -> dict:
@@ -31,13 +38,16 @@ def _upstream_like(size: str) -> dict:
 
 
 def _load_converter():
-    path = Path(__file__).resolve().parents[2] / "weights" / "convert_searaft_weights.py"
-    if str(path.parent) not in sys.path:
-        sys.path.insert(0, str(path.parent))
-    spec = importlib.util.spec_from_file_location("convert_searaft_weights", path)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    global _CONVERTER_CACHE
+    if _CONVERTER_CACHE is None:
+        path = Path(__file__).resolve().parents[2] / "weights" / "convert_searaft_weights.py"
+        if str(path.parent) not in sys.path:
+            sys.path.insert(0, str(path.parent))
+        spec = importlib.util.spec_from_file_location("convert_searaft_weights", path)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _CONVERTER_CACHE = module
+    return _CONVERTER_CACHE
 
 
 def _pair(w: int = 160, h: int = 128, shift: int = 2):
@@ -92,13 +102,23 @@ def test_download_url_is_one_repo_per_file():
 # --------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("size", ["s", "m", "l"])
-def test_convert_safetensors_writes_valid_flow_checkpoint(tmp_path, size):
+@pytest.fixture(scope="module")
+def _safetensors_sources(tmp_path_factory):
     from safetensors.torch import save_file
 
+    root = tmp_path_factory.mktemp("searaft_st")
+    paths = {}
+    for key in ("s", "m"):
+        p = root / f"model_{key}.safetensors"
+        save_file(_upstream_like(key), str(p))
+        paths[key] = p
+    return paths
+
+
+@pytest.mark.parametrize("size", ["s", "m", "l"])
+def test_convert_safetensors_writes_valid_flow_checkpoint(tmp_path, _safetensors_sources, size):
     conv = _load_converter()
-    src = tmp_path / "model.safetensors"
-    save_file(_upstream_like("s" if size == "s" else "m"), str(src))
+    src = _safetensors_sources["s" if size == "s" else "m"]
     out = tmp_path / f"LibreSEARAFT{size}-flow.pt"
     conv.convert_weights(str(src), str(out), size=size)
 
@@ -112,6 +132,7 @@ def test_convert_safetensors_writes_valid_flow_checkpoint(tmp_path, size):
     assert ckpt["libreyolo_version"]
 
     model = LibreYOLO(str(out), device="cpu")
+    out.unlink()
     assert isinstance(model, LibreSEARAFT)
     assert (model.size, model.task, model.names) == (size, "flow", {0: "flow"})
     ref = _net_state_dict("s" if size == "s" else "m")

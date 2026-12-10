@@ -23,13 +23,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])
@@ -134,17 +131,17 @@ def _trainer(num_classes=3):
     trainer = object.__new__(GTROBBTrainer)
     trainer.config = GTROBBConfig(size="s", num_classes=num_classes)
     trainer.device = torch.device("cpu")
-    trainer.model = LibreGTROBBModel("s", num_classes, (256, 256)).train()
+    trainer.model = LibreGTROBBModel("s", num_classes, (128, 128)).train()
     trainer.criterion = trainer.build_criterion(distributed_normalize=False)
     return trainer
 
 
 def test_training_step_is_finite_and_reaches_every_head():
     trainer = _trainer()
-    rows = torch.zeros(2, 5, 6)
+    rows = torch.zeros(1, 5, 6)
     rows[0, 0] = torch.tensor([1, 0.4, 0.5, 0.3, 0.1, 0.2])
     rows[0, 1] = torch.tensor([2, 0.7, 0.3, 0.1, 0.05, 0.9])
-    out = trainer.on_forward(torch.randn(2, 3, 256, 256), rows)
+    out = trainer.on_forward(torch.randn(1, 3, 128, 128), rows)
     assert torch.isfinite(out["total_loss"])
     assert {"loss_mal", "loss_bbox", "loss_kld"} <= set(out)
     assert any(k.endswith("_dn_0") for k in out) and any("_enc_" in k for k in out)

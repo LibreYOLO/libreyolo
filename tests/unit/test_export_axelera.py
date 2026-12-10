@@ -283,6 +283,15 @@ def exporter_sdk(monkeypatch, fake_sdk):
         original_quantize(model=model, config=config, calibration_dataset=iter(samples))
         return _ReorderingQuantizedModel(model, seen)
 
+    from libreyolo.export.exporter import AxeleraExporter
+
+    orig_call = AxeleraExporter.__call__
+
+    def _fast_call(self, *args, **kwargs):
+        kwargs.setdefault("simplify", False)
+        return orig_call(self, *args, **kwargs)
+
+    monkeypatch.setattr(AxeleraExporter, "__call__", _fast_call)
     fake_sdk.module.quantize = quantize
     fake_sdk.seen = seen
     return fake_sdk
@@ -388,7 +397,7 @@ def test_mobilenetv4_export_equalizes_streams_and_uses_histogram_ranges(exporter
     live = {k: v.clone() for k, v in model.model.state_dict().items()}
     destination = tmp_path / "mnv4_axelera_model"
     with caplog.at_level(logging.INFO, logger="libreyolo.export.exporter"):
-        model.export(format="axelera", data=str(_dataset(tmp_path)), imgsz=64, output_path=str(destination))
+        model.export(format="axelera", data=str(_dataset(tmp_path, n=2)), imgsz=64, output_path=str(destination))
     assert "residual streams equalized" in caplog.text
     meta = yaml.safe_load((destination / "metadata.yaml").read_text())
     assert meta["output_layout"] == "classify_logits_v1"
@@ -439,7 +448,7 @@ def test_export_of_an_accelerator_resident_model(exporter_sdk, tmp_path, family)
     else:
         model = LibreMobileNetV4(size="m", nb_classes=5, device=device)
     model.export(
-        format="axelera", data=str(_dataset(tmp_path)), imgsz=64,
+        format="axelera", data=str(_dataset(tmp_path, n=2)), imgsz=64,
         output_path=str(tmp_path / f"{family}_axelera_model"),
     )
     assert next(model.model.parameters()).device.type == device
@@ -693,7 +702,7 @@ def test_yolo2_export_uses_the_region_raw_head_layout(exporter_sdk, tmp_path, si
     torch.manual_seed(0)
     model = LibreYOLO2(None, size=size, nb_classes=3, device="cpu")
     destination = tmp_path / f"y2{size}_axelera_model"
-    model.export(format="axelera", data=str(_dataset(tmp_path)), imgsz=64, output_path=str(destination))
+    model.export(format="axelera", data=str(_dataset(tmp_path)), imgsz=64, output_path=str(destination), simplify=True)
 
     layout = "darknet_region_raw_heads_v1"
     assert exporter_sdk.seen["onnx_outputs"] == raw_head_output_names(layout, (32,))
@@ -722,6 +731,7 @@ def test_yolo3_tiny_export_folds_norms_and_maxpool_padding(exporter_sdk, tmp_pat
         data=str(_dataset(tmp_path)),
         imgsz=64,
         output_path=str(destination),
+        simplify=True,
     )
 
     layout = "darknet_raw_heads_v1"
@@ -1209,7 +1219,7 @@ def test_size_recipes_reach_the_export(exporter_sdk, tmp_path, monkeypatch):
         "quantization_scheme": "hybrid_per_tensor_per_channel"
     }
     assert size_recipe("vgg", "classify", "19bn") == {}  # whole graph
-    data = str(_dataset(tmp_path))
+    data = str(_dataset(tmp_path, n=2))
     # YOLOv4-b: histogram ranges and a [-6, 6] window on the box output.
     torch.manual_seed(0)
     model = LibreYOLO4(None, size="t", nb_classes=3, device="cpu")
@@ -1222,11 +1232,11 @@ def test_size_recipes_reach_the_export(exporter_sdk, tmp_path, monkeypatch):
     # PP-YOLOE-x: histogram ranges; the other PP-YOLOE sizes keep the min-max default.
     from libreyolo import LibrePPYOLOE
 
+    torch.manual_seed(0)
+    ppy = LibrePPYOLOE(None, size="s", nb_classes=3, device="cpu")
     for size, scheme in (
         ("x", "hybrid_per_tensor_per_channel"), ("m", "hybrid_per_tensor_per_channel"), ("l", "per_tensor_min_max"),
     ):
-        torch.manual_seed(0)
-        ppy = LibrePPYOLOE(None, size="s", nb_classes=3, device="cpu")
         monkeypatch.setattr(ppy, "size", size)
         out = ppy.export(format="axelera", data=data, imgsz=64,
                          output_path=str(tmp_path / f"ppy{size}_axelera_model"))
@@ -1240,7 +1250,7 @@ def test_size_recipes_reach_the_export(exporter_sdk, tmp_path, monkeypatch):
     monkeypatch.setattr(q, "prepare_for_int8", lambda *a, **k: calls.append(1) or original(*a, **k))
     import libreyolo.export.learned_rounding as lr
 
-    monkeypatch.setattr(lr, "LEARNED_ROUNDING_STEPS", 3)
+    monkeypatch.setattr(lr, "LEARNED_ROUNDING_STEPS", 1)
     small = LibreMobileNetV4(size="s", nb_classes=5, device="cpu")
     out = small.export(format="axelera", data=data, imgsz=64,
                        output_path=str(tmp_path / "mn4s_axelera_model"))
@@ -1254,6 +1264,12 @@ def test_size_recipes_reach_the_export(exporter_sdk, tmp_path, monkeypatch):
 
     seen = []
     original_sr = srq.prepare_for_int8
+    orig_sr_round = srq.learn_int8_rounding
+    monkeypatch.setattr(
+        srq,
+        "learn_int8_rounding",
+        lambda net, samples, steps=1, **kw: orig_sr_round(net, samples, steps=1, **kw),
+    )
     monkeypatch.setattr(srq, "prepare_for_int8", lambda *a, **k: seen.append(k) or original_sr(*a, **k))
     sr = LibreQuickSRNet(None, size="m2", device="cpu")
     sr.export(format="axelera", data=data, imgsz=32, output_path=str(tmp_path / "sr_axelera_model"))

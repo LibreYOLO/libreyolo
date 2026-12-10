@@ -30,14 +30,24 @@ STEP = 22  # INFER_LEN - OVERLAP
 
 
 @pytest.fixture(scope="module")
-def upstream_state_dict():
-    # Same keys and shapes as video_depth_anything_vits.pth (strict load).
-    return LibreVideoDepthAnythingNet("vits").state_dict()
+def _vda_bundle():
+    # Build once: save full state_dict for conversion/can_load checks, then trim
+    # ViT-S to 4 blocks for fast forward/sequence runner smoke tests.
+    m = LibreVideoDepthAnything(None, size="s", device="cpu")
+    full_sd = {k: v.clone() for k, v in m.model.state_dict().items()}
+    m.model.pretrained.blocks = m.model.pretrained.blocks[:4]
+    m.model.intermediate_layer_idx = [0, 1, 2, 3]
+    return m, full_sd
 
 
 @pytest.fixture(scope="module")
-def model():
-    return LibreVideoDepthAnything(None, size="s", device="cpu")
+def upstream_state_dict(_vda_bundle):
+    return _vda_bundle[1]
+
+
+@pytest.fixture(scope="module")
+def model(_vda_bundle):
+    return _vda_bundle[0]
 
 
 @pytest.fixture(scope="module")
@@ -88,10 +98,12 @@ def test_converter_wraps_metadata(tmp_path, converter, upstream_state_dict):
     torch.save(upstream_state_dict, src)
     out = tmp_path / "LibreVideoDepthAnythings-depth.pt"
     wrapped = converter.convert_weights(str(src), str(out))
+    src.unlink()
     assert validate_checkpoint_metadata(wrapped) == []
     assert wrapped["model_family"] == "video_depth_anything"
     assert wrapped["task"] == "depth" and wrapped["size"] == "s"
     loaded = LibreVideoDepthAnything(str(out), device="cpu")
+    out.unlink()
     assert loaded.size == "s" and loaded.names == {0: "depth"}
 
 
@@ -190,7 +202,7 @@ def test_stitch_rejects_empty_and_mixed_sizes():
 # ---------------------------------------------------------------- runner
 
 
-def _images(n, size=(84, 56)):
+def _images(n, size=(42, 28)):
     rng = np.random.default_rng(0)
     return [
         Image.fromarray(rng.integers(0, 255, (size[1], size[0], 3), dtype=np.uint8))
@@ -199,25 +211,26 @@ def _images(n, size=(84, 56)):
 
 
 def test_network_forward_shape(model):
-    out = model.model(torch.rand(1, 3, 3, 70, 98))
-    assert tuple(out.shape) == (1, 3, 70, 98)
+    with torch.no_grad():
+        out = model.model(torch.rand(1, 3, 3, 28, 42))
+    assert tuple(out.shape) == (1, 3, 28, 42)
 
 
 def test_predict_sequence_returns_one_result_per_frame(model):
     images = _images(3)
-    results = model.predict(images, imgsz=70)
+    results = model.predict(images, imgsz=28)
     assert isinstance(results, list) and len(results) == 3
     for result in results:
         assert result.boxes is None
-        assert tuple(result.depth_map.data.shape) == (56, 84)
+        assert tuple(result.depth_map.data.shape) == (28, 42)
 
 
 def test_single_image_is_a_one_frame_sequence(model):
     image = _images(1)[0]
-    result = model.predict(image, imgsz=70)
+    result = model.predict(image, imgsz=28)
     assert not isinstance(result, list)
     # Same as the independent-image path validation uses.
-    tensor, _, size, _ = model._preprocess(image, input_size=70)
+    tensor, _, size, _ = model._preprocess(image, input_size=28)
     with torch.no_grad():
         direct = model._postprocess(model._forward(tensor), 0.25, 0.45, size)["depth"]
     torch.testing.assert_close(result.depth_map.data, direct, rtol=1e-4, atol=1e-5)
@@ -226,9 +239,9 @@ def test_single_image_is_a_one_frame_sequence(model):
 def test_sequence_options_are_rejected(model):
     images = _images(2)
     with pytest.raises(ValueError, match="batch > 1"):
-        model.predict(images, imgsz=70, batch=2)
+        model.predict(images, imgsz=28, batch=2)
     with pytest.raises(ValueError, match="optical flow"):
-        model.predict(images, imgsz=70, save_flow=True)
+        model.predict(images, imgsz=28, save_flow=True)
     with pytest.raises(ValueError, match="divisible by 14"):
         model.predict(images, imgsz=64)
 
@@ -237,11 +250,11 @@ def test_runner_checks_output_count(model, monkeypatch):
     def short(frames):
         for _ in frames:
             pass
-        yield {"depth": torch.zeros(56, 84)}
+        yield {"depth": torch.zeros(28, 42)}
 
     monkeypatch.setattr(model, "_forward_sequence", short)
     with pytest.raises(RuntimeError, match="fewer outputs"):
-        model.predict(_images(2), imgsz=70)
+        model.predict(_images(2), imgsz=28)
 
 
 def test_train_and_export_are_not_supported(model):

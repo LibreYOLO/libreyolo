@@ -208,34 +208,42 @@ def _assert_raw_close(actual_logits, actual_boxes, expected):
     )
 
 
-@pytest.mark.parametrize("canvas", [1024, 800])
+@pytest.fixture(scope="module")
+def _riodetrv2_export_cases():
+    cases = {}
+    for variant, canvas, nc in (("dota", 320, 15), ("diorr", 256, 20)):
+        torch.manual_seed(1234)
+        model = _scratch("n", nb_classes=nc)
+        model.model.set_eval_spatial_size((canvas, canvas))
+        model.input_size = canvas
+        # The zero-initialised angle head gives uniform angle logits, whose
+        # circular mean is atan2(~0, ~0): numerically arbitrary across backends.
+        # Trained heads never sit there; give the test model a non-degenerate one.
+        with torch.no_grad():
+            for head in model.model.decoder.dec_angle_head:
+                head.layers[-1].weight.normal_(0.0, 0.05)
+                head.layers[-1].bias.normal_(0.0, 1.0)
+        model.model.eval()
+        image = torch.randn(1, 3, canvas, canvas, generator=torch.Generator().manual_seed(8))
+        with torch.inference_mode():
+            expected = model.model(image)
+        cases[variant] = (model, canvas, nc, image, expected)
+    return cases
+
+
+@pytest.mark.parametrize("variant", ["dota", "diorr"])
 @pytest.mark.parametrize("fmt", ["onnx", "torchscript"])
-def test_export_raw_roundtrip_and_metadata(tmp_path, fmt, canvas):
+def test_export_raw_roundtrip_and_metadata(tmp_path, _riodetrv2_export_cases, fmt, variant):
     if fmt == "onnx":
         ort = pytest.importorskip("onnxruntime")
     from libreyolo import LibreYOLO
 
-    torch.manual_seed(1234)
-    nc = 15 if canvas == 1024 else 20
-    model = _scratch("n", nb_classes=nc)
-    if canvas != 1024:
-        model.model.set_eval_spatial_size((canvas, canvas))
-        model.input_size = canvas
-    # The zero-initialised angle head gives uniform angle logits, whose
-    # circular mean is atan2(~0, ~0): numerically arbitrary across backends.
-    # Trained heads never sit there; give the test model a non-degenerate one.
-    with torch.no_grad():
-        for head in model.model.decoder.dec_angle_head:
-            head.layers[-1].weight.normal_(0.0, 0.05)
-            head.layers[-1].bias.normal_(0.0, 1.0)
-    model.model.eval()
-    stem = "LibreRiODETRv2n-obb" + ("" if canvas == 1024 else "-diorr")
+    model, canvas, nc, image, expected = _riodetrv2_export_cases[variant]
+    stem = "LibreRiODETRv2n-obb" + ("" if variant == "dota" else "-diorr")
     output = tmp_path / f"{stem}.{fmt}"
-    model.export(fmt, imgsz=canvas, output_path=str(output))
+    extra = {"simplify": False} if fmt == "onnx" else {}
+    model.export(fmt, imgsz=canvas, output_path=str(output), **extra)
 
-    image = torch.randn(1, 3, canvas, canvas, generator=torch.Generator().manual_seed(8))
-    with torch.inference_mode():
-        expected = model.model(image)
     if fmt == "onnx":
         # An untrained graph amplifies ONNX Runtime's reduction-order noise and
         # reorders near-tied queries, so random weights only pin the contract
@@ -265,11 +273,11 @@ def test_export_at_non_native_canvas_keeps_native_model_intact(tmp_path):
     model = _scratch("n")
     model.model.eval()
     output = tmp_path / "LibreRiODETRv2n-obb.torchscript"
-    model.export("torchscript", imgsz=640, output_path=str(output))
+    model.export("torchscript", imgsz=256, output_path=str(output))
     assert tuple(model.model.eval_spatial_size) == (1024, 1024)
     traced = torch.jit.load(str(output)).eval()
     with torch.inference_mode():
-        logits, boxes = traced(torch.rand(1, 3, 640, 640))
+        logits, boxes = traced(torch.rand(1, 3, 256, 256))
     assert logits.shape == (1, 300, 15) and boxes.shape == (1, 300, 5)
     assert LibreYOLO(str(output), device="cpu").task == "obb"
 

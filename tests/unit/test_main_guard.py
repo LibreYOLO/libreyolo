@@ -107,11 +107,10 @@ def _tiny_dataset(root: Path) -> Path:
     for split in ("train", "val"):
         (root / "images" / split).mkdir(parents=True)
         (root / "labels" / split).mkdir(parents=True)
-        for i in range(2):
-            Image.new("RGB", (64, 64), (60 * i, 90, 120)).save(
-                root / "images" / split / f"{i}.jpg"
-            )
-            (root / "labels" / split / f"{i}.txt").write_text("0 0.5 0.5 0.4 0.4\n")
+        Image.new("RGB", (32, 32), (60, 90, 120)).save(
+            root / "images" / split / "0.jpg"
+        )
+        (root / "labels" / split / "0.txt").write_text("0 0.5 0.5 0.4 0.4\n")
     data = root / "data.yaml"
     data.write_text(
         f"path: {root.as_posix()}\ntrain: images/train\nval: images/val\n"
@@ -169,8 +168,8 @@ def test_unguarded_script_runs_without_workers(tmp_path, start_method):
         tmp_path,
         """
         model = LibreYOLO9(None, size="t", device="cpu")
-        model.val(data=DATA, imgsz=64, batch=2, plots=False, workers=1)
-        model.val(data=DATA, imgsz=64, batch=2, plots=False, workers=1)
+        model.val(data=DATA, imgsz=64, batch=1, plots=False, workers=1)
+        model.val(data=DATA, imgsz=64, batch=1, plots=False, workers=1)
         print("SCRIPT_DONE")
         """,
         start_method,
@@ -189,7 +188,8 @@ def test_unguarded_script_trains_without_workers(tmp_path):
         """
         model = LibreYOLO9(None, size="t", device="cpu")
         model.train(
-            data=DATA, epochs=1, imgsz=64, batch=2, workers=2, amp=False,
+            data=DATA, epochs=1, imgsz=64, batch=1, workers=2, amp=False,
+            ema=False, eval_interval=0,
             project=str(__import__("pathlib").Path.cwd() / "runs"), plots=False,
         )
         print("SCRIPT_DONE")
@@ -207,7 +207,7 @@ def test_guarded_spawn_script_keeps_its_workers(tmp_path):
         """
         if __name__ == "__main__":
             model = LibreYOLO9(None, size="t", device="cpu")
-            model.val(data=DATA, imgsz=64, batch=2, plots=False, workers=1)
+            model.val(data=DATA, imgsz=64, batch=1, plots=False, workers=1)
             print("SCRIPT_DONE")
         """,
     )

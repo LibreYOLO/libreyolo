@@ -18,6 +18,7 @@ jobs:
   guard:
     name: Resolve stale PyPI target
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_run: ${{ steps.diff.outputs.should_run }}
       pypi_ver: ${{ steps.resolve.outputs.pypi_ver }}
@@ -101,6 +102,7 @@ jobs:
     needs: guard
     if: needs.guard.outputs.should_run == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Explain the skip
         run: |

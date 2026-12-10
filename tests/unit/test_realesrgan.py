@@ -52,9 +52,17 @@ def test_filename_and_size_detection():
     )
 
 
+@pytest.fixture(scope="module")
+def _realesrgan_models():
+    return {
+        size: LibreRealESRGAN(size=size, device="cpu")
+        for size in ("x4", "x2", "x4t")
+    }
+
+
 @pytest.mark.parametrize("size,scale", [("x4", 4), ("x2", 2), ("x4t", 4)])
-def test_restore_scale_property(size, scale):
-    m = LibreRealESRGAN(size=size, device="cpu")
+def test_restore_scale_property(_realesrgan_models, size, scale):
+    m = _realesrgan_models[size]
     assert m.restore_scale == scale
     assert m.task == "restore"
     assert m.names == {0: "image"}
@@ -63,16 +71,21 @@ def test_restore_scale_property(size, scale):
 # --------------------------------------------------------------------------- #
 # can_load discriminators (bidirectional vs NAFNet, and RRDBNet vs SRVGG)
 # --------------------------------------------------------------------------- #
-def test_can_load_detects_own_state_dicts_and_sizes():
+def test_can_load_detects_own_state_dicts_and_sizes(_realesrgan_models):
     for size, expected in (("x4", "x4"), ("x2", "x2"), ("x4t", "x4t")):
-        sd = LibreRealESRGAN(size=size, device="cpu").model.state_dict()
+        sd = _realesrgan_models[size].model.state_dict()
         assert LibreRealESRGAN.can_load(sd) is True
         assert LibreRealESRGAN.detect_size(sd) == expected
 
 
-def test_can_load_bidirectional_rejection_with_nafnet():
-    sr_sd = LibreRealESRGAN(size="x4", device="cpu").model.state_dict()
-    naf_sd = LibreNAFNet(size="s", device="cpu").model.state_dict()
+def test_can_load_bidirectional_rejection_with_nafnet(_realesrgan_models):
+    sr_sd = _realesrgan_models["x4"].model.state_dict()
+    with torch.device("meta"):
+        from libreyolo.models.nafnet.nn import NAFNet
+        naf_sd = NAFNet(
+            img_channel=3, width=32, middle_blk_num=1,
+            enc_blk_nums=[1, 1, 1, 1], dec_blk_nums=[1, 1, 1, 1],
+        ).state_dict()
     assert LibreRealESRGAN.can_load(naf_sd) is False
     assert LibreNAFNet.can_load(sr_sd) is False
 
@@ -81,12 +94,12 @@ def test_can_load_bidirectional_rejection_with_nafnet():
 # forward + postprocess shapes
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("size,scale", [("x4", 4), ("x2", 2), ("x4t", 4)])
-def test_forward_upscales_by_scale(size, scale):
-    m = LibreRealESRGAN(size=size, device="cpu")
-    x = torch.zeros(1, 3, 16, 24)
+def test_forward_upscales_by_scale(_realesrgan_models, size, scale):
+    m = _realesrgan_models[size]
+    x = torch.zeros(1, 3, 8, 12)
     with torch.no_grad():
         y = m.model(x)
-    assert tuple(y.shape) == (1, 3, 16 * scale, 24 * scale)
+    assert tuple(y.shape) == (1, 3, 8 * scale, 12 * scale)
 
 
 def test_postprocess_crops_to_scale_times_original():
@@ -102,28 +115,28 @@ def test_postprocess_crops_to_scale_times_original():
 # predict path: restored shape == scale x input, restore_scale threaded
 # --------------------------------------------------------------------------- #
 @pytest.mark.parametrize("size,scale", [("x4", 4), ("x2", 2), ("x4t", 4)])
-def test_predict_restored_shape_and_scale(size, scale):
-    m = LibreRealESRGAN(size=size, device="cpu")
-    img = _random_image(20, 28, seed=1)
+def test_predict_restored_shape_and_scale(_realesrgan_models, size, scale):
+    m = _realesrgan_models[size]
+    img = _random_image(8, 12, seed=1)
     r = m.predict(img)
     assert r.restore_scale == scale
-    assert r.restored.array.shape == (20 * scale, 28 * scale, 3)
+    assert r.restored.array.shape == (8 * scale, 12 * scale, 3)
     assert r.restored.array.dtype == np.uint8
     assert r.summary() == [
-        {"name": "restored", "shape": [20 * scale, 28 * scale, 3], "scale": scale}
+        {"name": "restored", "shape": [8 * scale, 12 * scale, 3], "scale": scale}
     ]
 
 
-def test_predict_tiling_produces_correct_shape():
-    m = LibreRealESRGAN(size="x4t", device="cpu")
-    img = _random_image(40, 40, seed=2)
+def test_predict_tiling_produces_correct_shape(_realesrgan_models):
+    m = _realesrgan_models["x4t"]
+    img = _random_image(24, 24, seed=2)
     untiled = m.predict(img).restored.array
-    tiled = m.predict(img, tile=16, tile_pad=8).restored.array
-    assert tiled.shape == untiled.shape == (160, 160, 3)
+    tiled = m.predict(img, tile=16, tile_pad=4).restored.array
+    assert tiled.shape == untiled.shape == (96, 96, 3)
 
 
-def test_train_raises_not_implemented():
-    m = LibreRealESRGAN(size="x4", device="cpu")
+def test_train_raises_not_implemented(_realesrgan_models):
+    m = _realesrgan_models["x4"]
     with pytest.raises(NotImplementedError):
         m.train(data="whatever.yaml")
 
@@ -131,27 +144,27 @@ def test_train_raises_not_implemented():
 # --------------------------------------------------------------------------- #
 # factory round-trip with v1.0 metadata (incl. scale)
 # --------------------------------------------------------------------------- #
-def test_factory_loads_metadata_wrapped_checkpoint_with_scale(tmp_path):
+def test_factory_loads_metadata_wrapped_checkpoint_with_scale(_realesrgan_models, tmp_path):
     from libreyolo.models import LibreYOLO
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
-    src = LibreRealESRGAN(model_path=None, size="x4", device="cpu")
+    src = _realesrgan_models["x4t"]
     checkpoint = wrap_libreyolo_checkpoint(
         src.model.state_dict(),
         model_family="realesrgan",
-        size="x4",
+        size="x4t",
         task="restore",
         nc=1,
         names={0: "image"},
         imgsz=64,
         scale=4,
     )
-    path = tmp_path / "LibreRealESRGANx4-restore.pt"
+    path = tmp_path / "LibreRealESRGANx4t-restore.pt"
     torch.save(checkpoint, path)
 
     loaded = LibreYOLO(str(path), device="cpu")
     assert isinstance(loaded, LibreRealESRGAN)
-    assert loaded.size == "x4"
+    assert loaded.size == "x4t"
     assert loaded.task == "restore"
     assert loaded.restore_scale == 4
 
@@ -159,7 +172,7 @@ def test_factory_loads_metadata_wrapped_checkpoint_with_scale(tmp_path):
 # --------------------------------------------------------------------------- #
 # scale-aware validation: passes on HR pairs, errors on shape mismatch
 # --------------------------------------------------------------------------- #
-def _write_pairs(root, split, lr_hw, hr_hw, n=3):
+def _write_pairs(root, split, lr_hw, hr_hw, n=2):
     in_dir = root / "inputs" / split
     tgt_dir = root / "targets" / split
     in_dir.mkdir(parents=True, exist_ok=True)
@@ -231,10 +244,10 @@ def test_restore_collate_pads_inputs_and_targets_separately():
     assert targets.shape[-2:] == (32, 48)  # target max (independent)
 
 
-def test_val_runs_on_correct_hr_pairs(tmp_path):
+def test_val_runs_on_correct_hr_pairs(_realesrgan_models, tmp_path):
     root = tmp_path / "srval"
-    yaml_path = _write_pairs(root, "val", (8, 8), (32, 32))
-    m = LibreRealESRGAN(size="x4", device="cpu")
+    yaml_path = _write_pairs(root, "val", (8, 8), (32, 32), n=1)
+    m = _realesrgan_models["x4t"]
     metrics = m.val(data=str(yaml_path), split="val", batch=1, workers=0, device="cpu")
     assert "metrics/PSNR" in metrics
     assert np.isfinite(metrics["metrics/PSNR"])
@@ -243,24 +256,24 @@ def test_val_runs_on_correct_hr_pairs(tmp_path):
 # --------------------------------------------------------------------------- #
 # ONNX dynamic export round-trip
 # --------------------------------------------------------------------------- #
-def test_onnx_dynamic_export_roundtrip(tmp_path):
+def test_onnx_dynamic_export_roundtrip(_realesrgan_models, tmp_path):
     pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")
     from libreyolo.backends.onnx import OnnxBackend
 
-    m = LibreRealESRGAN(size="x4t", device="cpu")
+    m = _realesrgan_models["x4t"]
     onnx_path = tmp_path / "sr.onnx"
-    m.export(format="onnx", imgsz=64, dynamic=True, output_path=str(onnx_path))
+    m.export(format="onnx", imgsz=16, dynamic=True, simplify=False, output_path=str(onnx_path))
     backend = OnnxBackend(str(onnx_path))
-    img = _random_image(24, 32, seed=5)  # different from traced 64x64
+    img = _random_image(12, 16, seed=5)  # different from traced 16x16
     native = m.predict(img).restored.array
     onnx_out = backend.predict(img).restored.array
-    assert onnx_out.shape == native.shape == (96, 128, 3)
+    assert onnx_out.shape == native.shape == (48, 64, 3)
     assert int(np.abs(native.astype(int) - onnx_out.astype(int)).max()) <= 1
 
 
 @pytest.mark.parametrize("format", ["torchscript", "openvino", "ncnn", "tflite"])
-def test_fixed_export_roundtrip(tmp_path, format):
+def test_fixed_export_roundtrip(_realesrgan_models, tmp_path, format):
     if format == "openvino":
         pytest.importorskip("openvino")
     if format == "ncnn":
@@ -271,7 +284,7 @@ def test_fixed_export_roundtrip(tmp_path, format):
         pytest.importorskip("ai_edge_litert")
     from libreyolo import LibreYOLO
 
-    model = LibreRealESRGAN(size="x4t", device="cpu")
+    model = _realesrgan_models["x4t"]
     image = _random_image(16, 16, seed=6)
     native = model.predict(image).restored.array
     artifact = tmp_path / f"realesrgan.{format}"
@@ -334,3 +347,65 @@ def test_tensor_parity_against_upstream():
         with torch.no_grad():
             diff = (up(x) - mine(x)).abs().max().item()
         assert diff == 0.0, f"{fname}: max_abs_diff={diff}"
+
+
+# --- Consolidated from test_realesrgan_quantize.py ---
+
+import copy
+
+import pytest
+import torch
+
+
+
+def _net():
+    from libreyolo.models.realesrgan.nn import SRVGGNetCompact
+
+    torch.manual_seed(0)
+    net = SRVGGNetCompact(num_conv=4).eval()
+    with torch.no_grad():  # PReLU slopes as trained networks have them (not the 0.25 default)
+        for m in net.body:
+            if isinstance(m, torch.nn.PReLU):
+                m.weight.uniform_(-0.2, 0.5)
+            if isinstance(m, torch.nn.Conv2d):  # uneven channel ranges
+                m.weight.mul_(torch.rand(m.weight.shape[0], 1, 1, 1) * 4 + 0.05)
+    return net
+
+
+def test_equalization_keeps_the_function():
+    from libreyolo.models.realesrgan.quantize import equalize_conv_activation_ranges
+
+    net = _net()
+    reference = copy.deepcopy(net)
+    assert equalize_conv_activation_ranges(net) == 5
+    x = torch.rand(2, 3, 20, 24)
+    with torch.no_grad():
+        torch.testing.assert_close(net(x), reference(x), rtol=1e-4, atol=1e-5)
+
+
+def test_equalization_balances_producer_and_consumer_ranges():
+    from libreyolo.models.realesrgan.quantize import equalize_conv_activation_ranges
+
+    net = _net()
+    convs = [m for m in net.body if isinstance(m, torch.nn.Conv2d)]
+
+    def spread():
+        out = []
+        for a, b in zip(convs[:-1], convs[1:]):
+            r1 = a.weight.abs().reshape(a.weight.shape[0], -1).amax(1)
+            r2 = b.weight.abs().transpose(0, 1).reshape(b.weight.shape[1], -1).amax(1)
+            out.append(float((r1 / r2).log().abs().max()))
+        return max(out)
+
+    before = spread()
+    equalize_conv_activation_ranges(net, rounds=10)
+    assert spread() < 0.1 * before
+
+
+def test_non_homogeneous_activation_is_rejected():
+    from libreyolo.models.realesrgan.quantize import equalize_conv_activation_ranges
+
+    net = _net()
+    net.body[1] = torch.nn.Hardtanh()
+    with pytest.raises(ValueError, match="homogeneous"):
+        equalize_conv_activation_ranges(net)

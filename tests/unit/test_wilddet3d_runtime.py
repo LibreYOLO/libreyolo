@@ -15,8 +15,9 @@ from libreyolo.models.wilddet3d.runtime import RuntimeWorker, decode_array, enco
 pytestmark = pytest.mark.unit
 
 
-@pytest.fixture
-def runtime_path(tmp_path):
+@pytest.fixture(scope="module")
+def runtime_path(tmp_path_factory):
+    tmp_path = tmp_path_factory.mktemp("wilddet3d_rt")
     package = tmp_path / "wilddet3d"
     package.mkdir()
     (package / "__init__.py").write_text(
@@ -82,7 +83,7 @@ def image(value=7):
     return np.full((3, 5, 3), value, dtype=np.uint8)
 
 
-def test_real_process_transport_and_reuse(runtime_path):
+def test_real_process_transport_reuse_concurrency_and_failure(runtime_path):
     original_stream = torch.cuda.Stream
     backend = worker(runtime_path)
     process = backend._process
@@ -102,16 +103,8 @@ def test_real_process_transport_and_reuse(runtime_path):
         assert first[2][0][0] == pytest.approx(1.21)
         assert second[2][0][0] == pytest.approx(1.22)
         assert torch.cuda.Stream is original_stream
-    finally:
-        backend.close()
-    assert process.poll() is not None
-    assert torch.cuda.Stream is original_stream
 
-
-def test_concurrent_calls_are_not_crossed(runtime_path):
-    backend = worker(runtime_path)
-    try:
-
+        # Concurrent calls on the same worker must not cross responses.
         def predict(value):
             result = backend.predict(
                 image(value), np.eye(3), {"input_texts": ["object"]}
@@ -120,18 +113,21 @@ def test_concurrent_calls_are_not_crossed(runtime_path):
 
         with ThreadPoolExecutor(2) as pool:
             assert list(pool.map(predict, [13, 29])) == [26, 58]
+
+        # Recoverable worker exceptions surface as RuntimeError.
+        with pytest.raises(RuntimeError, match="deliberate test failure"):
+            backend.predict(image(), np.eye(3), {"input_texts": ["fail"]})
     finally:
         backend.close()
+    assert process.poll() is not None
+    assert torch.cuda.Stream is original_stream
 
 
-@pytest.mark.parametrize(
-    "prompt,match", [("fail", "deliberate test failure"), ("exit", "exited")]
-)
-def test_worker_failures_surface(runtime_path, prompt, match):
+def test_worker_exit_surfaces(runtime_path):
     backend = worker(runtime_path)
     try:
-        with pytest.raises(RuntimeError, match=match):
-            backend.predict(image(), np.eye(3), {"input_texts": [prompt]})
+        with pytest.raises(RuntimeError, match="exited"):
+            backend.predict(image(), np.eye(3), {"input_texts": ["exit"]})
     finally:
         backend.close()
     assert backend._process.poll() is not None

@@ -34,15 +34,20 @@ LEARNED_ROUNDING_LAMBDA = 0.01
 LEARNED_ROUNDING_SEED = 0
 
 
-def _forward_order(net: nn.Module, sample: torch.Tensor) -> list[tuple[str, nn.Module, nn.Module | None]]:
-    """``(name, layer, batch norm or None)`` for every Conv2d/Linear, in forward call order."""
+class _StopForward(Exception):
+    """Sentinel to stop a forward pass as soon as a target layer's input is captured."""
+
+
+def _forward_order(net: nn.Module, sample: torch.Tensor) -> list[tuple[str, nn.Module, nn.Module | None, bool]]:
+    """``(name, layer, batch norm or None, single_call)`` for every Conv2d/Linear, in forward call order."""
     order: list[nn.Module] = []
-    seen: set[int] = set()
+    counts: dict[int, int] = {}
     names = {id(m): n for n, m in net.named_modules()}
 
     def hook(module, _inputs):
-        if id(module) not in seen:
-            seen.add(id(module))
+        mid = id(module)
+        counts[mid] = counts.get(mid, 0) + 1
+        if counts[mid] == 1:
             order.append(module)
 
     kinds = (nn.Conv2d, nn.Linear, nn.BatchNorm2d)
@@ -60,7 +65,7 @@ def _forward_order(net: nn.Module, sample: torch.Tensor) -> list[tuple[str, nn.M
         bn = order[i + 1] if i + 1 < len(order) and isinstance(order[i + 1], nn.BatchNorm2d) else None
         if bn is not None and (not isinstance(module, nn.Conv2d) or bn.num_features != module.out_channels):
             bn = None
-        layers.append((names[id(module)], module, bn))
+        layers.append((names[id(module)], module, bn, counts[id(module)] == 1))
     return layers
 
 
@@ -76,13 +81,22 @@ def _norm(bn: nn.Module | None, y: torch.Tensor) -> torch.Tensor:
     return F.batch_norm(y, bn.running_mean, bn.running_var, bn.weight, bn.bias, False, 0.0, bn.eps)
 
 
-def _inputs(net: nn.Module, module: nn.Module, samples) -> list[torch.Tensor]:
+def _inputs(net: nn.Module, module: nn.Module, samples, *, early_stop: bool = False) -> list[torch.Tensor]:
     captured: list[torch.Tensor] = []
-    handle = module.register_forward_pre_hook(lambda _m, args: captured.append(args[0].detach()))
+
+    def _capture(_m, args):
+        captured.append(args[0].detach())
+        if early_stop:
+            raise _StopForward()
+
+    handle = module.register_forward_pre_hook(_capture)
     try:
         with torch.no_grad():
             for sample in samples:
-                net(sample)
+                try:
+                    net(sample)
+                except _StopForward:
+                    pass
     finally:
         handle.remove()
     return captured
@@ -155,9 +169,9 @@ def learn_int8_rounding(
     reference_modules = dict(reference.named_modules())
     generator = torch.Generator().manual_seed(int(seed))
     layers = _forward_order(net, samples[0])
-    for name, module, bn in layers:
-        xs = _inputs(net, module, samples)
-        refs = _inputs(reference, reference_modules[name], samples)
+    for name, module, bn, single_call in layers:
+        xs = _inputs(net, module, samples, early_stop=single_call)
+        refs = _inputs(reference, reference_modules[name], samples, early_stop=single_call)
         _learn(module, bn, xs, refs, steps, batch, lam, generator)
     return len(layers)
 

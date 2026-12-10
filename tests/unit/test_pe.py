@@ -91,45 +91,50 @@ def test_build_rejects_unknown_size():
 # =============================================================================
 
 
+@pytest.fixture(scope="module")
+def _pe_models():
+    return {size: build_pe_model(size).eval() for size in LIGHT_SIZES}
+
+
 @pytest.mark.parametrize("size", LIGHT_SIZES)
-def test_forward_shapes(size):
+def test_forward_shapes(_pe_models, size):
     cfg = PE_CONFIGS[size]
-    model = build_pe_model(size).eval()
+    model = _pe_models[size]
     res = cfg.image_size
     with torch.no_grad():
-        img = model.encode_image(torch.zeros(2, 3, res, res))
-        txt = model.encode_text(torch.zeros(3, cfg.context_length, dtype=torch.long))
-    assert img.shape == (2, cfg.projection_dim)
-    assert txt.shape == (3, cfg.projection_dim)
+        img = model.encode_image(torch.zeros(1, 3, res, res))
+        txt = model.encode_text(torch.zeros(2, cfg.context_length, dtype=torch.long))
+    assert img.shape == (1, cfg.projection_dim)
+    assert txt.shape == (2, cfg.projection_dim)
     assert img.dtype is torch.float32
 
 
 @pytest.mark.parametrize("size", LIGHT_SIZES)
-def test_encode_video_pools_and_normalizes_once(size):
+def test_encode_video_pools_and_normalizes_once(_pe_models, size):
     cfg = PE_CONFIGS[size]
-    model = build_pe_model(size).eval()
+    model = _pe_models[size]
     res = cfg.image_size
-    clips = torch.randn(2, 3, 3, res, res)
+    clips = torch.randn(1, 2, 3, res, res)
     with torch.no_grad():
         out = model.encode_video(clips)
-        frame_feats = model.encode_image(clips.reshape(6, 3, res, res)).reshape(2, 3, -1)
+        frame_feats = model.encode_image(clips.reshape(2, 3, res, res)).reshape(1, 2, -1)
         expected = torch.nn.functional.normalize(frame_feats.mean(dim=1), dim=-1)
-    assert out.shape == (2, cfg.projection_dim)
+    assert out.shape == (1, cfg.projection_dim)
     torch.testing.assert_close(out, expected, rtol=0, atol=0)
     torch.testing.assert_close(
-        out.norm(dim=-1), torch.ones(2), rtol=0, atol=1e-5
+        out.norm(dim=-1), torch.ones(1), rtol=0, atol=1e-5
     )
 
 
-def test_encode_video_rejects_non_5d():
-    model = build_pe_model("t16").eval()
+def test_encode_video_rejects_non_5d(_pe_models):
+    model = _pe_models["t16"]
     with pytest.raises(ValueError, match="5D"):
-        model.encode_video(torch.zeros(2, 3, 384, 384))
+        model.encode_video(torch.zeros(1, 3, 384, 384))
 
 
-def test_rope_buffer_is_not_persisted():
+def test_rope_buffer_is_not_persisted(_pe_models):
     """RoPE tables are config-derived; they must not be required by a checkpoint."""
-    model = build_pe_model("t16")
+    model = _pe_models["t16"]
     assert not any("pos_embed_cat" in k for k in model.state_dict())
     assert not any("attn_mask" in k for k in model.state_dict())
 
@@ -139,18 +144,14 @@ def test_rope_buffer_is_not_persisted():
 # =============================================================================
 
 
-def _reference_state(size: str) -> dict:
-    return build_pe_model(size).state_dict()
+@pytest.mark.parametrize("size", LIGHT_SIZES)
+def test_can_load_accepts_own_state(_pe_models, size):
+    assert LibrePE.can_load(_pe_models[size].state_dict()) is True
 
 
 @pytest.mark.parametrize("size", LIGHT_SIZES)
-def test_can_load_accepts_own_state(size):
-    assert LibrePE.can_load(_reference_state(size)) is True
-
-
-@pytest.mark.parametrize("size", LIGHT_SIZES)
-def test_detect_size_roundtrip(size):
-    assert LibrePE.detect_size(_reference_state(size)) == size
+def test_detect_size_roundtrip(_pe_models, size):
+    assert LibrePE.detect_size(_pe_models[size].state_dict()) == size
 
 
 def test_detect_size_returns_none_for_foreign_state():
@@ -175,8 +176,8 @@ def test_can_load_rejects_sibling_families():
         assert LibrePE.can_load(foreign) is False
 
 
-def test_detect_nb_classes_is_open_vocabulary():
-    assert LibrePE.detect_nb_classes(_reference_state("t16")) is None
+def test_detect_nb_classes_is_open_vocabulary(_pe_models):
+    assert LibrePE.detect_nb_classes(_pe_models["t16"].state_dict()) is None
 
 
 # =============================================================================
@@ -184,13 +185,13 @@ def test_detect_nb_classes_is_open_vocabulary():
 # =============================================================================
 
 
-def test_converter_rejects_conflicting_size(tmp_path):
+def test_converter_rejects_conflicting_size(_pe_models, tmp_path):
     import safetensors.torch as st
 
     from weights.convert_pe_weights import convert
 
     src = tmp_path / "src.safetensors"
-    st.save_file(_reference_state("t16"), str(src))
+    st.save_file(_pe_models["t16"].state_dict(), str(src))
     with pytest.raises(ValueError, match="conflicts with the source config"):
         convert(str(src), str(tmp_path / "out.pt"), size="b16")
 

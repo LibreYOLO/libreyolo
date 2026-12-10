@@ -268,44 +268,79 @@ def test_failed_verification_removes_final_file(monkeypatch, tmp_path):
 
 
 def test_download_lock_serializes_processes(tmp_path):
-    ctx = multiprocessing.get_context("spawn")
-    entered = ctx.Queue()
-    release_first = ctx.Event()
-    release_second = ctx.Event()
+    import os
+    import subprocess
+    import sys
+
     target = tmp_path / "model.pt"
-    first = ctx.Process(
-        target=_hold_download_lock,
-        args=(str(target), entered, release_first),
-    )
-    second = ctx.Process(
-        target=_hold_download_lock,
-        args=(str(target), entered, release_second),
+    repo_root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ, PYTHONPATH=str(repo_root))
+    worker = (
+        "import sys\n"
+        "from pathlib import Path\n"
+        "from libreyolo.utils.download import _download_lock\n"
+        "target = Path(sys.argv[1])\n"
+        "with _download_lock(target):\n"
+        "    print('ENTERED', flush=True)\n"
+        "    sys.stdin.readline()\n"
     )
 
+    first = subprocess.Popen(
+        [sys.executable, "-c", worker, str(target)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+    second = subprocess.Popen(
+        [sys.executable, "-c", worker, str(target)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
+    )
+
+    import threading
+
+    entered: queue.Queue = queue.Queue()
+
+    def _pump(proc):
+        line = proc.stdout.readline()
+        if line:
+            entered.put((proc, line.strip()))
+
     try:
-        first.start()
-        entered.get(timeout=_PROCESS_SYNC_TIMEOUT)
-        second.start()
+        for proc in (first, second):
+            threading.Thread(target=_pump, args=(proc,), daemon=True).start()
+
+        holder, msg = entered.get(timeout=_PROCESS_SYNC_TIMEOUT)
+        assert msg == "ENTERED"
+        waiter = second if holder is first else first
+
+        # While holder keeps the lock, waiter must not enter.
         with pytest.raises(queue.Empty):
             entered.get(timeout=0.3)
 
-        release_first.set()
-        entered.get(timeout=_PROCESS_SYNC_TIMEOUT)
-        release_second.set()
-        first.join(timeout=_PROCESS_SYNC_TIMEOUT)
-        second.join(timeout=_PROCESS_SYNC_TIMEOUT)
-        assert first.exitcode == 0
-        assert second.exitcode == 0
+        # Release holder; waiter must now enter and exit cleanly.
+        holder.stdin.write("go\n")
+        holder.stdin.flush()
+        next_proc, msg = entered.get(timeout=_PROCESS_SYNC_TIMEOUT)
+        assert next_proc is waiter and msg == "ENTERED"
+        waiter.stdin.write("go\n")
+        waiter.stdin.flush()
+
+        assert first.wait(timeout=_PROCESS_SYNC_TIMEOUT) == 0, first.stderr.read()
+        assert second.wait(timeout=_PROCESS_SYNC_TIMEOUT) == 0, second.stderr.read()
     finally:
-        release_first.set()
-        release_second.set()
-        for process in (first, second):
-            if process.pid is None:
-                continue
-            process.join(timeout=5)
-            if process.is_alive():
-                process.terminate()
-                process.join(timeout=5)
+        for proc in (first, second):
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    proc.wait(timeout=5)
+            except Exception:
+                proc.kill()
 
 
 def test_factory_reports_and_chains_download_failure(monkeypatch, tmp_path):

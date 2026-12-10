@@ -22,6 +22,7 @@ jobs:
   guard:
     name: Resolve stale release target
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_run: ${{ steps.diff.outputs.should_run }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
@@ -128,6 +129,7 @@ jobs:
     needs: guard
     if: needs.guard.outputs.should_run == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Explain the skip
         run: |

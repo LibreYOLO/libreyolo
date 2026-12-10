@@ -512,8 +512,15 @@ class DomeTransformer(nn.Module):
         )
 
         if not self.training:
+            pred_logits = out_logits[-1]
+            if any(count < num_queries for count in batch_queries_num):
+                pred_logits = pred_logits.clone()
+                pad_val = torch.finfo(pred_logits.dtype).min
+                for b, count in enumerate(batch_queries_num):
+                    if count < num_queries:
+                        pred_logits[b, count:] = pad_val
             return {
-                "pred_logits": out_logits[-1],
+                "pred_logits": pred_logits,
                 "pred_boxes": out_bboxes[-1],
                 "batch_queries_num": batch_queries_num,
             }

@@ -248,7 +248,7 @@ def test_gray_onnx_export_consumes_one_channel(tmp_path):
     model.input_size = 64
     configure_channels(model, 1)
     model.model.eval()
-    path = model.export(format="onnx", imgsz=64, output_path=str(tmp_path / "gray.onnx"))
+    path = model.export(format="onnx", imgsz=64, simplify=False, output_path=str(tmp_path / "gray.onnx"))
     graph = onnx.load(path)
     dims = [d.dim_value or d.dim_param for d in graph.graph.input[0].type.tensor_type.shape.dim]
     assert dims[1] == 1

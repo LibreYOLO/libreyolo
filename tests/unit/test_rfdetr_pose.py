@@ -541,6 +541,24 @@ def test_grouppose_schema_resize_after_device_move_keeps_all_buffers_on_device()
     assert all(parameter.device.type == "meta" for parameter in model.parameters())
 
 
+@pytest.fixture(scope="module")
+def _small_pose_source_state():
+    from dataclasses import replace
+
+    from libreyolo import LibreRFDETR
+    from libreyolo.models.rfdetr.nn import RFDETR_POSE_CONFIGS
+
+    orig = RFDETR_POSE_CONFIGS["x"]
+    RFDETR_POSE_CONFIGS["x"] = replace(_small_pose_config(), grouppose_head=True)
+    try:
+        source = LibreRFDETR(
+            model_path={}, size="x", task="pose", device="cpu", num_keypoints=2
+        )
+        return {k: v.clone() for k, v in source.model.model.state_dict().items()}
+    finally:
+        RFDETR_POSE_CONFIGS["x"] = orig
+
+
 @pytest.mark.parametrize(
     "checkpoint_names,legacy_names,expected",
     [
@@ -552,7 +570,7 @@ def test_grouppose_schema_resize_after_device_move_keeps_all_buffers_on_device()
     ],
 )
 def test_pose_checkpoint_preserves_class_names(
-    monkeypatch, tmp_path, checkpoint_names, legacy_names, expected
+    monkeypatch, tmp_path, _small_pose_source_state, checkpoint_names, legacy_names, expected
 ):
     from dataclasses import replace
 
@@ -563,11 +581,8 @@ def test_pose_checkpoint_preserves_class_names(
     monkeypatch.setitem(
         RFDETR_POSE_CONFIGS, "x", replace(_small_pose_config(), grouppose_head=True)
     )
-    source = LibreRFDETR(
-        model_path={}, size="x", task="pose", device="cpu", num_keypoints=2
-    )
     checkpoint = wrap_libreyolo_checkpoint(
-        source.model.model.state_dict(), model_family="rfdetr", size="x",
+        _small_pose_source_state, model_family="rfdetr", size="x",
         task="pose", nc=1, names=checkpoint_names, imgsz=_RES,
         num_keypoints=2, keypoint_dim=2, num_keypoints_per_class=[0, 2],
     )

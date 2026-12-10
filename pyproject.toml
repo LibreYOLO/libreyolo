@@ -621,6 +621,7 @@ unresolved-import = "ignore"
 [tool.pytest.ini_options]
 addopts = "-m unit"
 testpaths = ["tests"]
+tmp_path_retention_policy = "failed"
 # Only the thread method can interrupt a test wedged inside a native call, such
 # as a stalled Hugging Face download; the signal method cannot fire until
 # control returns to Python. The limit itself comes from PYTEST_TIMEOUT, which

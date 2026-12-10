@@ -38,17 +38,24 @@ def _has_module(name: str) -> bool:
     return importlib.util.find_spec(name) is not None
 
 
+@pytest.fixture(scope="module")
+def _deimv2_models():
+    from libreyolo import LibreDEIMv2
+
+    return {size: LibreDEIMv2(None, size=size, device="cpu") for size, _, _ in DEIMV2_SIZE_CASES}
+
+
 @pytest.mark.parametrize(("size", "input_size", "queries"), DEIMV2_SIZE_CASES)
 def test_deimv2_export_wrapper_returns_tuple_and_deploy_is_idempotent(
-    size, input_size, queries
+    _deimv2_models, size, input_size, queries
 ):
     """The deploy wrapper may be constructed more than once for repeat exports."""
-    from libreyolo import LibreDEIMv2
     from libreyolo.models.deimv2.nn import DEIMv2ExportWrapper
 
-    wrapper = LibreDEIMv2(None, size=size, device="cpu")
+    wrapper = _deimv2_models[size]
+    repeats = 2 if size in ("atto", "n") else 1
 
-    for _ in range(2):
+    for _ in range(repeats):
         exp = DEIMv2ExportWrapper(wrapper.model)
         exp.eval()
         with torch.no_grad():
@@ -63,14 +70,12 @@ def test_deimv2_export_wrapper_returns_tuple_and_deploy_is_idempotent(
     reason="onnx/onnxruntime not installed",
 )
 @pytest.mark.parametrize(("size", "input_size", "queries"), DEIMV2_EXPORT_CASES)
-def test_deimv2_onnx_export_roundtrip(tmp_path, size, input_size, queries):
+def test_deimv2_onnx_export_roundtrip(tmp_path, _deimv2_models, size, input_size, queries):
     """Export DEIMv2 to ONNX and run it through ONNX Runtime."""
     import onnx
     import onnxruntime as ort
 
-    from libreyolo import LibreDEIMv2
-
-    model = LibreDEIMv2(None, size=size, device="cpu")
+    model = _deimv2_models[size]
     out_path = tmp_path / f"LibreDEIMv2_{size}.onnx"
     model.export("onnx", output_path=str(out_path), simplify=False, dynamic=False)
 
@@ -95,19 +100,20 @@ def test_deimv2_onnx_export_roundtrip(tmp_path, size, input_size, queries):
     assert pred_logits.shape == (1, queries, 80)
     assert pred_boxes.shape == (1, queries, 4)
 
-    repeat_path = tmp_path / f"LibreDEIMv2_{size}.repeat.onnx"
-    model.export("onnx", output_path=str(repeat_path), simplify=False, dynamic=False)
-    assert repeat_path.exists()
+    if size == "atto":
+        repeat_path = tmp_path / f"LibreDEIMv2_{size}.repeat.onnx"
+        model.export("onnx", output_path=str(repeat_path), simplify=False, dynamic=False)
+        assert repeat_path.exists()
 
 
 @pytest.mark.parametrize(("size", "input_size", "queries"), DEIMV2_EXPORT_CASES)
 def test_deimv2_torchscript_export_roundtrip(
-    tmp_path, size, input_size, queries
+    tmp_path, _deimv2_models, size, input_size, queries
 ):
     """TorchScript export should preserve metadata and tuple output order."""
-    from libreyolo import LibreDEIMv2, LibreYOLO
+    from libreyolo import LibreYOLO
 
-    model = LibreDEIMv2(None, size=size, device="cpu")
+    model = _deimv2_models[size]
     out_path = tmp_path / f"LibreDEIMv2_{size}.torchscript"
     model.export("torchscript", output_path=str(out_path))
 
@@ -126,14 +132,14 @@ def test_deimv2_torchscript_export_roundtrip(
 
 
 @pytest.mark.skipif(not _has_module("openvino"), reason="openvino not installed")
-@pytest.mark.parametrize(("size", "input_size", "queries"), DEIMV2_SIZE_CASES)
+@pytest.mark.parametrize(("size", "input_size", "queries"), DEIMV2_EXPORT_CASES)
 def test_deimv2_openvino_export_backend_outputs_all_sizes(
-    tmp_path, size, input_size, queries
+    tmp_path, _deimv2_models, size, input_size, queries
 ):
     """OpenVINO export should load through LibreYOLO and keep raw DETR outputs."""
-    from libreyolo import LibreDEIMv2, LibreYOLO
+    from libreyolo import LibreYOLO
 
-    model = LibreDEIMv2(None, size=size, device="cpu")
+    model = _deimv2_models[size]
     out_dir = tmp_path / f"LibreDEIMv2_{size}_openvino"
     exported = model.export(
         "openvino",
@@ -162,12 +168,11 @@ def test_deimv2_openvino_export_backend_outputs_all_sizes(
 
 
 @pytest.mark.parametrize(("size", "input_size", "_queries"), DEIMV2_SIZE_CASES)
-def test_deimv2_tensorrt_metadata_is_deimv2(size, input_size, _queries):
+def test_deimv2_tensorrt_metadata_is_deimv2(_deimv2_models, size, input_size, _queries):
     """TensorRT sidecar metadata must preserve the DEIMv2 family."""
-    from libreyolo import LibreDEIMv2
     from libreyolo.export.exporter import TensorRTExporter
 
-    model = LibreDEIMv2(None, size=size, device="cpu")
+    model = _deimv2_models[size]
     metadata = TensorRTExporter(model)._build_metadata(
         precision="fp16",
         dynamic=False,

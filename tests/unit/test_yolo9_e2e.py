@@ -329,3 +329,124 @@ def test_yolo9_e2e_postprocess_returns_empty_when_below_threshold():
         max_det=300,
     )
     assert out["num_detections"] == 0
+
+
+# --- Consolidated from test_yolo9_e2e_export.py ---
+
+import importlib.util
+
+import numpy as np
+import pytest
+import torch
+
+
+
+@pytest.fixture(scope="module")
+def _yolo9_e2e_t():
+    from libreyolo import LibreYOLO9E2E
+
+    return LibreYOLO9E2E(None, size="t", device="cpu")
+
+
+@pytest.mark.skipif(
+    importlib.util.find_spec("onnx") is None
+    or importlib.util.find_spec("onnxruntime") is None,
+    reason="onnx/onnxruntime not installed",
+)
+def test_yolo9_e2e_onnx_export_t_roundtrip(tmp_path, _yolo9_e2e_t):
+    """Export tiny model to ONNX, run via onnxruntime, verify output shape."""
+    import onnx
+    import onnxruntime as ort
+
+    m = _yolo9_e2e_t
+    out_path = tmp_path / "LibreYOLO9E2Et.onnx"
+    m.export(
+        "onnx",
+        imgsz=128,
+        output_path=str(out_path),
+        simplify=False,
+        dynamic=False,
+        opset=17,
+    )
+
+    proto = onnx.load(str(out_path))
+    metadata = {p.key: p.value for p in proto.metadata_props}
+    assert metadata.get("model_family") == "yolo9_e2e"
+    assert metadata.get("model_size") == "t"
+    assert metadata.get("nb_classes") == "80"
+
+    sess = ort.InferenceSession(str(out_path), providers=["CPUExecutionProvider"])
+    x = np.random.randn(1, 3, 128, 128).astype(np.float32)
+    outs = sess.run(None, {"images": x})
+    # Inference output is the standard yolo9 (B, 4+nc, num_anchors) tensor;
+    # 16*16 + 8*8 + 4*4 = 336 anchors at 128.
+    pred = outs[0]
+    assert pred.shape == (1, 84, 336)
+
+
+def test_yolo9_e2e_torchscript_export_roundtrip(tmp_path, _yolo9_e2e_t):
+    """TorchScript export traces cleanly + the saved module runs."""
+    m = _yolo9_e2e_t
+    out_path = tmp_path / "LibreYOLO9E2Et.torchscript"
+    m.export("torchscript", imgsz=128, output_path=str(out_path))
+
+    ts = torch.jit.load(str(out_path), map_location="cpu")
+    ts.eval()
+    with torch.no_grad():
+        out = ts(torch.zeros(1, 3, 128, 128))
+    # YOLOv9-style export output: predictions tensor (B, 4+nc, num_anchors)
+    pred = out[0] if isinstance(out, (tuple, list)) else out
+    assert pred.shape[1] == 84
+    assert pred.shape[2] == 336
+
+
+# --- Consolidated from test_yolo9_train_seed.py ---
+
+from types import MethodType
+
+import pytest
+import torch
+
+from libreyolo.models.yolo9.model import LibreYOLO9
+
+
+@pytest.mark.unit
+def test_seed_is_applied_before_class_head_rebuild(monkeypatch):
+    """The same train seed must produce the same new-head initialization."""
+
+    class _HeadObserved(Exception):
+        pass
+
+    samples = []
+    ambient_samples = []
+    model = object.__new__(LibreYOLO9)
+    model.nb_classes = 80
+
+    def observe_rebuild(self, num_classes):
+        assert num_classes == 2
+        samples.append(torch.rand(4))
+        raise _HeadObserved
+
+    model._rebuild_for_new_classes = MethodType(observe_rebuild, model)
+    monkeypatch.setattr(
+        "libreyolo.data.load_data_config",
+        lambda *args, **kwargs: {
+            "nc": 2,
+            "names": {0: "a", 1: "b"},
+            "yaml_file": "fixture.yaml",
+        },
+    )
+
+    for ambient_seed in (1, 999):
+        torch.manual_seed(ambient_seed)
+        ambient_samples.append(torch.rand(4))
+        with pytest.raises(_HeadObserved):
+            LibreYOLO9.train.__wrapped__(
+                model,
+                "fixture.yaml",
+                seed=17,
+                device="cpu",
+            )
+
+    assert torch.equal(samples[0], samples[1])
+    assert not torch.equal(ambient_samples[0], ambient_samples[1])

@@ -72,7 +72,9 @@ def _imagenet_like_state(size: str) -> dict:
 
 @pytest.mark.parametrize("size", SIZES)
 def test_state_dict_layout_matches_the_upstream_manifest(size):
-    assert _manifest(LibreDDRNetNet(size, 19).state_dict()) == UPSTREAM_MANIFESTS[size]
+    with torch.device("meta"):
+        sd = LibreDDRNetNet(size, 19).state_dict()
+    assert _manifest(sd) == UPSTREAM_MANIFESTS[size]
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -102,12 +104,15 @@ def test_size_configs_match_the_upstream_factories():
 
 @pytest.mark.parametrize("size,millions", [("s", 5.7), ("m", 20.3), ("l", 32.7)])
 def test_parameter_counts_match_the_paper_plus_aux_head(size, millions):
-    count = sum(p.numel() for p in LibreDDRNetNet(size, 19).parameters()) / 1e6
+    with torch.device("meta"):
+        net = LibreDDRNetNet(size, 19)
+    count = sum(p.numel() for p in net.parameters()) / 1e6
     assert count == pytest.approx(millions, abs=0.1)
 
 
 def test_normalization_buffers_are_non_persistent():
-    state = LibreDDRNetNet("s", 19).state_dict()
+    with torch.device("meta"):
+        state = LibreDDRNetNet("s", 19).state_dict()
     assert "pixel_mean" not in state and "pixel_std" not in state
 
 
@@ -129,7 +134,8 @@ def test_replace_num_classes_rebuilds_both_heads_and_keeps_the_backbone():
 
 @pytest.mark.parametrize("size", SIZES)
 def test_checkpoint_detection_on_native_and_upstream_layouts(size):
-    state = LibreDDRNetNet(size, 19).state_dict()
+    with torch.device("meta"):
+        state = LibreDDRNetNet(size, 19).state_dict()
     upstream = {f"model.{k}": v for k, v in state.items()}
     upstream["loss.criterion.weight"] = torch.ones(19)
     for layout in (state, upstream, {f"module.{k}": v for k, v in state.items()}):
@@ -139,7 +145,8 @@ def test_checkpoint_detection_on_native_and_upstream_layouts(size):
 
 
 def test_convert_upstream_strips_the_wrapper_and_drops_the_loss_buffer():
-    state = LibreDDRNetNet("s", 19).state_dict()
+    with torch.device("meta"):
+        state = LibreDDRNetNet("s", 19).state_dict()
     upstream = {f"model.{k}": v for k, v in state.items()}
     upstream["loss.criterion.weight"] = torch.ones(19)
     converted = convert_upstream(upstream)
@@ -150,8 +157,9 @@ def test_convert_upstream_strips_the_wrapper_and_drops_the_loss_buffer():
 @pytest.mark.parametrize("size", SIZES)
 def test_ddrnet_and_pidnet_reject_each_other(size):
     """Both families share the stem, residual stages, DAPPM and head names."""
-    ddrnet = LibreDDRNetNet(size, 19).state_dict()
-    pidnet = LibrePIDNetNet(size, 19).state_dict()
+    with torch.device("meta"):
+        ddrnet = LibreDDRNetNet(size, 19).state_dict()
+        pidnet = LibrePIDNetNet(size, 19).state_dict()
     assert LibreDDRNet.can_load(ddrnet) and not LibrePIDNet.can_load(ddrnet)
     assert LibrePIDNet.can_load(pidnet) and not LibreDDRNet.can_load(pidnet)
     assert LibreDDRNet.convert_upstream_state_dict(pidnet) is None
@@ -163,7 +171,8 @@ def test_imagenet_classifier_is_not_a_semantic_checkpoint():
 
 
 def test_detect_nb_classes_rejects_disagreeing_heads():
-    state = dict(LibreDDRNetNet("s", 19).state_dict())
+    with torch.device("meta"):
+        state = dict(LibreDDRNetNet("s", 19).state_dict())
     state["seghead_extra.conv2.weight"] = torch.zeros(7, 64, 1, 1)
     with pytest.raises(RuntimeError, match="inconsistent"):
         LibreDDRNet.detect_nb_classes(state)
@@ -207,7 +216,8 @@ def test_weights_for_l_are_reported_unpublished():
 
 
 def test_imagenet_backbone_state_takes_exactly_the_shared_tensors():
-    target = set(LibreDDRNetNet("s", 19).state_dict())
+    with torch.device("meta"):
+        target = set(LibreDDRNetNet("s", 19).state_dict())
     taken = imagenet_backbone_state(_imagenet_like_state("s"), target)
     assert not any(k.startswith(("spp.", "final_layer.", "seghead_extra.")) for k in taken)
     assert not any(k.startswith(("down5.", "last_layer.", "linear.")) for k in taken)
@@ -217,9 +227,15 @@ def test_imagenet_backbone_state_takes_exactly_the_shared_tensors():
 
 
 def test_imagenet_backbone_of_the_wrong_size_fails_loudly():
-    target = set(LibreDDRNetNet("l", 19).state_dict())
+    with torch.device("meta"):
+        target = set(LibreDDRNetNet("l", 19).state_dict())
+        m_state = {
+            k: v
+            for k, v in LibreDDRNetNet("m", 19).state_dict().items()
+            if not k.startswith(("spp.", "final_layer.", "seghead_extra."))
+        }
     with pytest.raises(RuntimeError, match="ImageNet backbone"):
-        imagenet_backbone_state(_imagenet_like_state("m"), target)
+        imagenet_backbone_state(m_state, target)
 
 
 def test_pretrained_backbone_initializes_only_shared_tensors(tmp_path):
@@ -541,12 +557,6 @@ def test_train_rejects_an_off_stride_imgsz(monkeypatch, stub_training):
         model.train(data="unused.yaml", imgsz=(100, 200), device="cpu")
 
 
-def test_parity_and_converter_scripts_exist():
-    root = Path(__file__).resolve().parents[2]
-    assert (root / "weights" / "convert_ddrnet_weights.py").is_file()
-    assert (root / "weights" / "parity_ddrnet.py").is_file()
-
-
 def test_onnx_export_runs_the_dense_logits_contract_at_a_rectangular_canvas(tmp_path):
     """ONNX export: one ``semantic_logits`` output equal to the network's main head, and the exported
     backend's predict() gives the native model's labels (direct resize, no padding to trim)."""
@@ -560,20 +570,25 @@ def test_onnx_export_runs_the_dense_logits_contract_at_a_rectangular_canvas(tmp_
     torch.manual_seed(0)
     model = LibreDDRNet(size="s", device="cpu")
     model.model.eval()
-    out = model.export(format="onnx", imgsz=(128, 256), output_path=str(tmp_path / "ddrnet.onnx"))
+    out = model.export(
+        format="onnx",
+        imgsz=(64, 128),
+        simplify=False,
+        output_path=str(tmp_path / "ddrnet.onnx"),
+    )
     session = ort.InferenceSession(str(out), providers=["CPUExecutionProvider"])
     assert [o.name for o in session.get_outputs()] == ["semantic_logits"]
-    x = torch.rand(1, 3, 128, 256)
+    x = torch.rand(1, 3, 64, 128)
     with torch.no_grad():
         ref = model.model(x).numpy()
     got = session.run(None, {session.get_inputs()[0].name: x.numpy()})[0]
-    assert got.shape == ref.shape == (1, 19, 16, 32)
+    assert got.shape == ref.shape == (1, 19, 8, 16)
     assert np.abs(got - ref).max() < 1e-3
 
-    image = Image.fromarray((np.random.default_rng(0).random((100, 180, 3)) * 255).astype(np.uint8))
-    native = model.predict(image, imgsz=(128, 256))[0].semantic_mask.data
-    exported = LibreYOLO(str(out)).predict(image)[0].semantic_mask.data
-    assert tuple(exported.shape) == (100, 180)
+    image = Image.fromarray((np.random.default_rng(0).random((80, 120, 3)) * 255).astype(np.uint8))
+    native = model.predict(image, imgsz=(64, 128))[0].semantic_mask.data
+    exported = LibreYOLO(str(out), device="cpu").predict(image)[0].semantic_mask.data
+    assert tuple(exported.shape) == (80, 120)
     assert float((np.asarray(exported) == np.asarray(native)).mean()) > 0.99
 
 

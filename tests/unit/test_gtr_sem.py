@@ -15,16 +15,19 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])
+
+
+@pytest.fixture(scope="module")
+def _small_model():
+    torch.manual_seed(0)
+    return sem.LibreGTRSemModel("s", 19, window=64).eval()
 
 
 def _small(size="s", nc=19, window=64):
@@ -47,10 +50,10 @@ def _checkpoint(tmp_path, model, name="LibreGTRs-sem.pt", size="s"):
     return path
 
 
-def test_state_dict_is_recognized_without_colliding_with_detect():
+def test_state_dict_is_recognized_without_colliding_with_detect(_small_model):
     from libreyolo.models.gtr.nn import LibreGTRModel
 
-    semantic = sem.LibreGTRSemModel("s").state_dict()
+    semantic = _small_model.state_dict()
     detect = LibreGTRModel("s").state_dict()
     assert LibreGTR.can_load(semantic) and LibreGTR.can_load(detect)
     assert LibreGTR.detect_checkpoint_task(semantic) == "semantic"
@@ -62,16 +65,17 @@ def test_state_dict_is_recognized_without_colliding_with_detect():
 
 @pytest.mark.parametrize("size", ["s", "m", "l", "x"])
 def test_size_detection_from_semantic_weights(size):
+    sd = sem.LibreGTRSemModel(size).state_dict()
     state = {
         k: v
-        for k, v in sem.LibreGTRSemModel(size).state_dict().items()
+        for k, v in sd.items()
         if k.startswith(("backbone.backbone._model.blocks.0.", "head."))
     }
     assert LibreGTR.detect_size(state) == size
 
 
-def test_sliding_window_matches_the_upstream_protocol():
-    model = _small()
+def test_sliding_window_matches_the_upstream_protocol(_small_model):
+    model = _small_model
     x = torch.rand(1, 3, 64, 160)
     normalized = (x - model.pixel_mean) / model.pixel_std
     with torch.no_grad():
@@ -86,7 +90,7 @@ def test_sliding_window_matches_the_upstream_protocol():
             count[..., left : left + 64] += 1
     torch.testing.assert_close(out, expected / count)
     # A square input with a side divisible by 32 is a single pass.
-    square = torch.rand(1, 3, 96, 96)
+    square = torch.rand(1, 3, 64, 64)
     with torch.no_grad():
         torch.testing.assert_close(
             model(square),
@@ -94,11 +98,10 @@ def test_sliding_window_matches_the_upstream_protocol():
         )
 
 
-def test_inputs_shorter_than_the_window_are_rescaled_back():
-    model = _small()
+def test_inputs_shorter_than_the_window_are_rescaled_back(_small_model):
     with torch.no_grad():
-        out = model(torch.rand(2, 3, 40, 100))
-    assert out.shape == (2, 19, 40, 100)
+        out = _small_model(torch.rand(1, 3, 40, 100))
+    assert out.shape == (1, 19, 40, 100)
 
 
 def test_training_loss_ignores_255_and_backpropagates():
@@ -113,15 +116,14 @@ def test_training_loss_ignores_255_and_backpropagates():
     assert model.head.classifier.weight.grad.abs().sum() > 0
 
 
-def test_checkpoint_load_predict_and_task_guard(tmp_path):
-    model = sem.LibreGTRSemModel("s", 19)
-    path = _checkpoint(tmp_path, model)
+def test_checkpoint_load_predict_and_task_guard(_small_model, tmp_path):
+    path = _checkpoint(tmp_path, _small_model)
     loaded = LibreYOLO(str(path), device="cpu")
     assert isinstance(loaded, LibreGTR)
     assert loaded.task == "semantic" and loaded.nb_classes == 19
     assert loaded.names[0] == "road" and loaded.names[18] == "bicycle"
     assert loaded.input_size == (1024, 2048)
-    for key, value in model.state_dict().items():
+    for key, value in _small_model.state_dict().items():
         torch.testing.assert_close(
             value, loaded.model.state_dict()[key], rtol=0, atol=0
         )
@@ -193,7 +195,7 @@ def test_validation_and_short_training_run(tmp_path):
     model.model.window = 64
     # The canvas the trainer validates on; the default is 1024x2048.
     model.input_size = (64, 128)
-    metrics = model.val(data=str(data), batch=2, device="cpu")
+    metrics = model.val(data=str(data), batch=2, workers=0, device="cpu")
     assert 0.0 <= metrics["metrics/mIoU"] <= 1.0
 
     results = model.train(
@@ -205,6 +207,8 @@ def test_validation_and_short_training_run(tmp_path):
         workers=0,
         warmup_iters=0,
         ema=False,
+        eval_interval=0,
+        loggers=[],
         project=str(tmp_path / "runs"),
         name="sem",
     )
@@ -213,17 +217,19 @@ def test_validation_and_short_training_run(tmp_path):
 
 
 def test_resume_continues_saved_run(tmp_path):
-    data = _write_semantic_dataset(tmp_path)
+    data = _write_semantic_dataset(tmp_path, count=1)
     model = LibreGTR(None, size="s", nb_classes=2, device="cpu", task="semantic")
     model.model.window = 64
     model.input_size = (64, 128)
     common = dict(
-        batch=2,
+        batch=1,
         imgsz=64,
         device="cpu",
         workers=0,
         warmup_iters=0,
         ema=False,
+        eval_interval=0,
+        loggers=[],
         project=str(tmp_path / "runs"),
         name="sem",
     )
@@ -236,7 +242,7 @@ def test_resume_continues_saved_run(tmp_path):
     resumed = LibreYOLO(str(last), device="cpu")
     resumed.model.window = 64
     resumed.input_size = (64, 128)
-    results = resumed.train(resume=True, exist_ok=True)
+    results = resumed.train(resume=True, exist_ok=True, loggers=[])
     # The saved 2-epoch schedule is restored and only the second epoch runs.
     assert len(results["epoch_losses"]) == 1
 

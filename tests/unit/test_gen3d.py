@@ -754,7 +754,7 @@ def test_idol_generations_run_one_at_a_time():
     )
     with _GENERATION_LOCK:
         worker.start()
-        time.sleep(0.5)
+        time.sleep(0.05)
         assert not done.is_set()
     worker.join(timeout=60)
     assert done.is_set()

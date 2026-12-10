@@ -79,54 +79,35 @@ def _assert_ok(proc: subprocess.CompletedProcess) -> str:
     return proc.stdout
 
 
-def test_import_libreyolo_without_torch():
-    """``import libreyolo`` must not pull torch."""
+@pytest.fixture(scope="module")
+def _torch_free_preamble():
+    """Run all lightweight torch-free import/postprocess checks in one subprocess."""
     proc = run_without_torch(
         """
-        import libreyolo
-        assert "torch" not in sys.modules, "torch was imported eagerly"
-        print("OK", libreyolo.__version__)
-        """
-    )
-    assert "OK" in _assert_ok(proc)
+        import json
+        import numpy as np
 
+        results = {}
 
-def test_ultralytics_name_hint_without_torch():
-    """``from libreyolo import YOLO`` explains itself without importing torch."""
-    proc = run_without_torch(
-        """
+        # 1. YOLO hint before any other libreyolo import
         try:
             from libreyolo import YOLO
         except ImportError as e:
-            assert "LibreYOLO(" in str(e), str(e)
+            results["yolo_hint_err"] = str(e)
         else:
             raise AssertionError("YOLO resolved")
         import libreyolo
-        assert not hasattr(libreyolo, "YOLO")
-        assert "torch" not in sys.modules, "the YOLO hint pulled torch"
-        print("OK")
-        """
-    )
-    assert "OK" in _assert_ok(proc)
+        results["has_yolo"] = hasattr(libreyolo, "YOLO")
+        results["torch_after_hint"] = "torch" in sys.modules
+        results["version"] = libreyolo.__version__
+        results["torch_after_import"] = "torch" in sys.modules
 
-
-def test_onnx_backend_imports_without_torch():
-    """The ONNX backend module must be importable torch-free."""
-    proc = run_without_torch(
-        """
+        # 2. OnnxBackend import
         from libreyolo.backends.onnx import OnnxBackend
-        assert "torch" not in sys.modules, "importing OnnxBackend pulled torch"
-        print("OK", OnnxBackend.__name__)
-        """
-    )
-    assert "OK" in _assert_ok(proc)
+        results["onnx_backend_name"] = OnnxBackend.__name__
+        results["torch_after_onnx_import"] = "torch" in sys.modules
 
-
-def test_yolo9_detect_postprocess_without_torch():
-    """A yolo9 detect result must be buildable from numpy arrays, torch-free."""
-    proc = run_without_torch(
-        """
-        import numpy as np
+        # 3. YOLO9 detect postprocess
         from libreyolo.backends.base import BaseBackend
 
         class _Dummy(BaseBackend):
@@ -140,8 +121,6 @@ def test_yolo9_detect_postprocess_without_torch():
                 raise NotImplementedError
 
         backend = _Dummy()
-        # Two heavily overlapping same-class boxes plus one distinct box:
-        # NMS must collapse the pair and keep the loner.
         boxes = np.array(
             [[10., 10., 100., 100.],
              [12., 12., 102., 102.],
@@ -154,13 +133,37 @@ def test_yolo9_detect_postprocess_without_torch():
             orig_shape=(640, 640), image_path=None, iou=0.45,
             classes=None, max_det=300,
         )
-        assert "torch" not in sys.modules, "building a Result pulled torch"
-        n = len(result.boxes.xyxy)
-        assert n == 2, f"expected 2 detections after NMS, got {n}"
-        print("OK", n)
+        results["torch_after_postprocess"] = "torch" in sys.modules
+        results["postprocess_count"] = len(result.boxes.xyxy)
+        print("RESULT" + json.dumps(results))
         """
     )
-    assert "OK 2" in _assert_ok(proc)
+    return json.loads(_assert_ok(proc).split("RESULT")[1])
+
+
+def test_import_libreyolo_without_torch(_torch_free_preamble):
+    """``import libreyolo`` must not pull torch."""
+    assert _torch_free_preamble["torch_after_import"] is False
+    assert _torch_free_preamble["version"]
+
+
+def test_ultralytics_name_hint_without_torch(_torch_free_preamble):
+    """``from libreyolo import YOLO`` explains itself without importing torch."""
+    assert "LibreYOLO(" in _torch_free_preamble["yolo_hint_err"]
+    assert _torch_free_preamble["has_yolo"] is False
+    assert _torch_free_preamble["torch_after_hint"] is False
+
+
+def test_onnx_backend_imports_without_torch(_torch_free_preamble):
+    """The ONNX backend module must be importable torch-free."""
+    assert _torch_free_preamble["onnx_backend_name"] == "OnnxBackend"
+    assert _torch_free_preamble["torch_after_onnx_import"] is False
+
+
+def test_yolo9_detect_postprocess_without_torch(_torch_free_preamble):
+    """A yolo9 detect result must be buildable from numpy arrays, torch-free."""
+    assert _torch_free_preamble["torch_after_postprocess"] is False
+    assert _torch_free_preamble["postprocess_count"] == 2
 
 
 def test_numpy_and_torch_nms_agree():
@@ -197,71 +200,6 @@ def test_numpy_and_torch_nms_agree():
         )
 
 
-@pytest.mark.onnx
-@pytest.mark.parametrize("classes", [None, [0]], ids=["all", "class-filter"])
-def test_onnx_predict_matches_torch_path_end_to_end(tmp_path, classes):
-    """The torch-free ONNX path must return exactly what the torch path returns.
-
-    Exports a small YOLO9 to ONNX (needs torch), then runs the same model
-    through ``OnnxBackend.predict`` twice: once normally, once in a subprocess
-    with torch blocked. Boxes, scores and classes must match exactly. This is
-    the guarantee the lightweight-install docs promise; if the numpy and torch
-    branches ever diverge numerically, this fails.
-
-    Parametrised over ``classes`` because the class-filter branch builds its own
-    boolean mask and indexes masks/keypoints with it, which is a separate
-    torch-conversion path from the unfiltered one.
-    """
-    pytest.importorskip("onnx")
-    pytest.importorskip("onnxruntime")
-
-    from libreyolo.models.yolo9.model import LibreYOLO9
-
-    model = LibreYOLO9({}, size="t", nb_classes=4, device="cpu")
-    onnx_path = Path(model.export(format="onnx", imgsz=128)).resolve()
-
-    body = f"""
-        import json
-        import numpy as np
-        import libreyolo
-        from libreyolo.backends.onnx import OnnxBackend
-
-        backend = OnnxBackend(r"{onnx_path}")
-        res = backend.predict(
-            libreyolo.SAMPLE_IMAGE, imgsz=128, conf=0.0, max_det=25,
-            classes={classes!r},
-        )
-        res = res[0] if isinstance(res, list) else res
-        print("RESULT" + json.dumps({{
-            "boxes": np.asarray(res.boxes.xyxy).round(4).tolist(),
-            "conf": np.asarray(res.boxes.conf).round(6).tolist(),
-            "cls": np.asarray(res.boxes.cls).tolist(),
-            "torch": "torch" in sys.modules,
-        }}))
-        """
-
-    free = json.loads(_assert_ok(run_without_torch(body)).split("RESULT")[1])
-    assert free["torch"] is False, "the torch-free run imported torch"
-    assert free["boxes"], "expected detections to compare against"
-
-    import libreyolo
-    from libreyolo.backends.onnx import OnnxBackend
-
-    res = OnnxBackend(str(onnx_path)).predict(
-        libreyolo.SAMPLE_IMAGE, imgsz=128, conf=0.0, max_det=25, classes=classes
-    )
-    res = res[0] if isinstance(res, list) else res
-    ref = {
-        "boxes": np.asarray(res.boxes.xyxy).round(4).tolist(),
-        "conf": np.asarray(res.boxes.conf).round(6).tolist(),
-        "cls": np.asarray(res.boxes.cls).tolist(),
-    }
-
-    assert free["boxes"] == ref["boxes"]
-    assert free["conf"] == ref["conf"]
-    assert free["cls"] == ref["cls"]
-
-
 # One family per distinct torch-conversion shape on the ONNX path:
 #   yolo9  - NMS path, preprocess_numpy returns CHW
 #   rtdetr - preprocess_numpy already returns NCHW (as_input, not as_batched_input)
@@ -270,60 +208,133 @@ def test_onnx_predict_matches_torch_path_end_to_end(tmp_path, classes):
 _FAMILY_CASES = [
     ("yolo9", "t", 128),
     ("rtdetr", "r18", 128),
-    ("dfine", "n", 640),
+    ("dfine", "n", 256),
     ("rfdetr", "n", 128),
 ]
 
 
-@pytest.mark.onnx
-@pytest.mark.parametrize("family,size,imgsz", _FAMILY_CASES)
-def test_g0_g1_families_predict_without_torch(family, size, imgsz):
-    """Each G0/G1 preprocess shape must run ONNX detect torch-free, and match.
-
-    All twelve G0/G1 families were verified by hand; these four cover the
-    distinct torch-conversion shapes so a regression in any of them is caught
-    without exporting twelve models on every run.
-    """
+@pytest.fixture(scope="module")
+def _onnx_torch_free_bundle(tmp_path_factory):
+    """Export all test ONNX artifacts once and run every torch-free prediction in one subprocess."""
     pytest.importorskip("onnx")
     pytest.importorskip("onnxruntime")
-
+    import libreyolo
+    from libreyolo.backends.onnx import OnnxBackend
     from libreyolo.cli.config import get_model_class
+    from libreyolo.models.yolo9.model import LibreYOLO9
 
-    # `{}` (empty state dict), not None: None makes RF-DETR fetch its DINOv2
-    # backbone over HTTP, and the PR gate blocks external network access.
-    model = get_model_class(family)({}, size=size, device="cpu")
-    onnx_path = Path(model.export(format="onnx", imgsz=imgsz)).resolve()
+    root = tmp_path_factory.mktemp("torch_free_onnx")
+    yolo9_4cls = Path(
+        LibreYOLO9({}, size="t", nb_classes=4, device="cpu").export(
+            format="onnx", imgsz=128, output_path=str(root / "yolo9t_4cls.onnx"), simplify=False
+        )
+    ).resolve()
 
+    family_paths = {}
+    for family, size, imgsz in _FAMILY_CASES:
+        # `{}` (empty state dict), not None: None makes RF-DETR fetch its DINOv2
+        # backbone over HTTP, and the PR gate blocks external network access.
+        model = get_model_class(family)({}, size=size, device="cpu")
+        family_paths[family] = (
+            Path(
+                model.export(
+                    format="onnx",
+                    imgsz=imgsz,
+                    output_path=str(root / f"{family}_{size}.onnx"),
+                    simplify=False,
+                )
+            ).resolve(),
+            imgsz,
+        )
+
+    jobs = [
+        {"key": "yolo9_all", "path": str(yolo9_4cls), "imgsz": 128, "max_det": 25, "classes": None, "r_box": 4, "r_conf": 6},
+        {"key": "yolo9_filter", "path": str(yolo9_4cls), "imgsz": 128, "max_det": 25, "classes": [0], "r_box": 4, "r_conf": 6},
+        *[
+            {"key": f"family_{family}", "path": str(path), "imgsz": imgsz, "max_det": 10, "classes": None, "r_box": 3, "r_conf": 5}
+            for family, (path, imgsz) in family_paths.items()
+        ],
+    ]
+    jobs_json = json.dumps(jobs)
     body = f"""
         import json
         import numpy as np
         import libreyolo
         from libreyolo.backends.onnx import OnnxBackend
 
-        res = OnnxBackend(r"{onnx_path}").predict(
-            libreyolo.SAMPLE_IMAGE, imgsz={imgsz}, conf=0.0, max_det=10
-        )
-        res = res[0] if isinstance(res, list) else res
-        print("RESULT" + json.dumps({{
-            "boxes": np.asarray(res.boxes.xyxy).round(3).tolist(),
-            "conf": np.asarray(res.boxes.conf).round(5).tolist(),
-            "cls": np.asarray(res.boxes.cls).tolist(),
-            "torch": "torch" in sys.modules,
-        }}))
-        """
+        jobs = json.loads({jobs_json!r})
+        sessions = {{}}
+        out = {{}}
+        for job in jobs:
+            path = job["path"]
+            backend = sessions.get(path)
+            if backend is None:
+                backend = OnnxBackend(path)
+                sessions[path] = backend
+            kwargs = dict(imgsz=job["imgsz"], conf=0.0, max_det=job["max_det"])
+            if job["classes"] is not None:
+                kwargs["classes"] = job["classes"]
+            res = backend.predict(libreyolo.SAMPLE_IMAGE, **kwargs)
+            res = res[0] if isinstance(res, list) else res
+            out[job["key"]] = {{
+                "boxes": np.asarray(res.boxes.xyxy).round(job["r_box"]).tolist(),
+                "conf": np.asarray(res.boxes.conf).round(job["r_conf"]).tolist(),
+                "cls": np.asarray(res.boxes.cls).tolist(),
+                "torch": "torch" in sys.modules,
+            }}
+        print("RESULT" + json.dumps(out))
+    """
+    free_all = json.loads(_assert_ok(run_without_torch(body)).split("RESULT")[1])
 
-    free = json.loads(_assert_ok(run_without_torch(body)).split("RESULT")[1])
+    # Compute the torch-enabled reference outputs in-process before cleaning up disk artifacts.
+    ref_all = {}
+    ref_sessions = {}
+    for job in jobs:
+        path = job["path"]
+        backend = ref_sessions.get(path)
+        if backend is None:
+            backend = OnnxBackend(path)
+            ref_sessions[path] = backend
+        kwargs = dict(imgsz=job["imgsz"], conf=0.0, max_det=job["max_det"])
+        if job["classes"] is not None:
+            kwargs["classes"] = job["classes"]
+        res = backend.predict(libreyolo.SAMPLE_IMAGE, **kwargs)
+        res = res[0] if isinstance(res, list) else res
+        ref_all[job["key"]] = {
+            "boxes": np.asarray(res.boxes.xyxy).round(job["r_box"]).tolist(),
+            "conf": np.asarray(res.boxes.conf).round(job["r_conf"]).tolist(),
+            "cls": np.asarray(res.boxes.cls).tolist(),
+        }
+
+    ref_sessions.clear()
+    for p in root.glob("*.onnx"):
+        p.unlink(missing_ok=True)
+    return free_all, ref_all
+
+
+@pytest.mark.onnx
+@pytest.mark.parametrize("classes", [None, [0]], ids=["all", "class-filter"])
+def test_onnx_predict_matches_torch_path_end_to_end(_onnx_torch_free_bundle, classes):
+    """The torch-free ONNX path must return exactly what the torch path returns."""
+    free_all, ref_all = _onnx_torch_free_bundle
+    key = "yolo9_all" if classes is None else "yolo9_filter"
+    free, ref = free_all[key], ref_all[key]
+    assert free["torch"] is False, "the torch-free run imported torch"
+    assert free["boxes"], "expected detections to compare against"
+    assert free["boxes"] == ref["boxes"]
+    assert free["conf"] == ref["conf"]
+    assert free["cls"] == ref["cls"]
+
+
+@pytest.mark.onnx
+@pytest.mark.parametrize("family,size,imgsz", _FAMILY_CASES)
+def test_g0_g1_families_predict_without_torch(_onnx_torch_free_bundle, family, size, imgsz):
+    """Each G0/G1 preprocess shape must run ONNX detect torch-free, and match."""
+    free_all, ref_all = _onnx_torch_free_bundle
+    key = f"family_{family}"
+    free, ref = free_all[key], ref_all[key]
     assert free["torch"] is False, f"{family}: the torch-free run imported torch"
     assert free["boxes"], f"{family}: expected detections to compare against"
-
-    import libreyolo
-    from libreyolo.backends.onnx import OnnxBackend
-
-    res = OnnxBackend(str(onnx_path)).predict(
-        libreyolo.SAMPLE_IMAGE, imgsz=imgsz, conf=0.0, max_det=10
-    )
-    res = res[0] if isinstance(res, list) else res
-
-    assert free["boxes"] == np.asarray(res.boxes.xyxy).round(3).tolist()
-    assert free["conf"] == np.asarray(res.boxes.conf).round(5).tolist()
-    assert free["cls"] == np.asarray(res.boxes.cls).tolist()
+    assert free["boxes"] == ref["boxes"]
+    assert free["conf"] == ref["conf"]
+    assert free["cls"] == ref["cls"]

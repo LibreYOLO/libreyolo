@@ -59,7 +59,7 @@ def hf_secrets() -> list[modal.Secret]:
 
 
 image = (
-    modal.Image.debian_slim(python_version="3.10")
+    modal.Image.debian_slim(python_version="3.11")
     .apt_install(
         "ffmpeg",
         "git",
@@ -97,10 +97,11 @@ def prepare_home_cache_links() -> None:
     home_cache = Path.home() / ".cache"
     home_cache.mkdir(parents=True, exist_ok=True)
 
-    for name in ("libreyolo", "huggingface"):
+    for name in ("libreyolo", "huggingface", "uv"):
         replace_with_symlink(home_cache / name, cache_root / name)
 
     os.environ["HF_HOME"] = str(cache_root / "huggingface")
+    os.environ["UV_CACHE_DIR"] = str(cache_root / "uv")
     os.environ["LIBREYOLO_DATASETS_DIR"] = str(cache_root / "datasets")
     os.environ.setdefault("HF_HUB_DOWNLOAD_TIMEOUT", HF_DOWNLOAD_TIMEOUT_S)
 
@@ -296,7 +297,7 @@ def nightly(ref: str, target: str = "test_nightly") -> dict[str, object]:
         timings["marbles_s"] = time.monotonic() - step
 
         step = time.monotonic()
-        run(["uv", "venv", "--python", "3.10"], cwd=WORKDIR)
+        run(["uv", "venv", "--python", "3.11"], cwd=WORKDIR)
         timings["venv_s"] = time.monotonic() - step
 
         step = time.monotonic()

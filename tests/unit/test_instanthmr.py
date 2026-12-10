@@ -85,17 +85,23 @@ def nano_checkpoint(tmp_path_factory):
     return path
 
 
+@pytest.fixture(scope="module")
+def _nets_by_size():
+    with torch.device("meta"):
+        return {s: InstantHMRNet(s) for s in ("n", "t", "s", "m")}
+
+
 @pytest.mark.parametrize("size", ["n", "t", "s", "m"])
-def test_size_detection_and_can_load(size):
-    sd = InstantHMRNet(size).state_dict()
+def test_size_detection_and_can_load(_nets_by_size, size):
+    sd = _nets_by_size[size].state_dict()
     assert LibreInstantHMR.can_load(sd)
     assert LibreInstantHMR.detect_size(sd) == size
 
 
-def test_parameter_counts_match_upstream():
+def test_parameter_counts_match_upstream(_nets_by_size):
     # Upstream reports 20.0 / 20.3 / 24.4 / 32.2 M parameters.
     counts = {
-        s: sum(p.numel() for p in InstantHMRNet(s).parameters()) / 1e6 for s in "ntsm"
+        s: sum(p.numel() for p in _nets_by_size[s].parameters()) / 1e6 for s in "ntsm"
     }
     for size, expected in {"n": 20.0, "t": 20.3, "s": 24.4, "m": 32.2}.items():
         assert abs(counts[size] - expected) < 0.06, counts
@@ -182,7 +188,7 @@ def test_onnx_export_matches_pytorch(nano_checkpoint, tmp_path):
     ort = pytest.importorskip("onnxruntime")
     pytest.importorskip("onnx")
     model = LibreInstantHMR(str(nano_checkpoint), size="n", device="cpu")
-    path = model.export(output_path=tmp_path / "instanthmr.onnx")
+    path = model.export(output_path=tmp_path / "instanthmr.onnx", simplify=False)
     session = ort.InferenceSession(path, providers=["CPUExecutionProvider"])
     meta = session.get_modelmeta().custom_metadata_map
     assert meta["model_family"] == "instanthmr" and meta["image_size"] == "288"
@@ -212,7 +218,7 @@ def test_onnx_export_matches_pytorch(nano_checkpoint, tmp_path):
         )
 
 
-def test_other_families_do_not_claim_instanthmr():
+def test_other_families_do_not_claim_instanthmr(_nets_by_size):
     from libreyolo.models import _ensure_rfdetr
     from libreyolo.models.base.model import BaseModel
 
@@ -220,19 +226,19 @@ def test_other_families_do_not_claim_instanthmr():
         _ensure_rfdetr()  # RF-DETR's discriminator is the broadest; include it
     except ModuleNotFoundError:
         pass
-    sd = InstantHMRNet("n").state_dict()
+    sd = _nets_by_size["n"].state_dict()
     claimers = [c.FAMILY for c in BaseModel._registry if c.can_load(sd)]
     assert claimers == ["instanthmr"]
 
 
-def _write_pose_dataset(root) -> str:
+def _write_pose_dataset(root, n: int = 1) -> str:
     import cv2
 
     rng = np.random.default_rng(0)
     for split in ("train", "val"):
         (root / "images" / split).mkdir(parents=True)
         (root / "labels" / split).mkdir(parents=True)
-        for i in range(2):
+        for i in range(n):
             image = (rng.random((160, 200, 3)) * 255).astype(np.uint8)
             cv2.imwrite(str(root / "images" / split / f"{i}.jpg"), image)
             kpts = np.concatenate(
@@ -258,7 +264,7 @@ def test_fine_tune_runs_and_reloads(nano_checkpoint, tmp_path):
     results = model.train(
         data=data,
         epochs=1,
-        batch=2,
+        batch=1,
         workers=0,
         project=str(tmp_path / "runs"),
         name="ft",
@@ -288,7 +294,7 @@ def test_fine_tune_accepts_val_false_with_eval_interval_zero(nano_checkpoint, tm
     results = model.train(
         data=data,
         epochs=1,
-        batch=2,
+        batch=1,
         workers=0,
         project=str(tmp_path / "runs"),
         val=False,
@@ -305,7 +311,7 @@ def test_fine_tune_honours_eval_interval(nano_checkpoint, tmp_path):
     results = model.train(
         data=data,
         epochs=3,
-        batch=2,
+        batch=1,
         workers=0,
         project=str(tmp_path / "runs"),
         eval_interval=2,
@@ -315,10 +321,10 @@ def test_fine_tune_honours_eval_interval(nano_checkpoint, tmp_path):
     assert results["best_epoch"] in validated
     # Patience only counts scored epochs: it cannot stop before the first validation.
     patient = model.train(
-        data=data, epochs=3, batch=2, workers=0, project=str(tmp_path / "runs"),
-        eval_interval=3, patience=1,
+        data=data, epochs=2, batch=1, workers=0, project=str(tmp_path / "runs"),
+        eval_interval=2, patience=1,
     )
-    assert [r["epoch"] for r in patient["history"]] == [1, 2, 3]
+    assert [r["epoch"] for r in patient["history"]] == [1, 2]
     with pytest.raises(ValueError, match="eval_interval"):
         model.train(data=data, epochs=1, project=str(tmp_path / "runs"), eval_interval=-1)
 

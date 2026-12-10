@@ -36,7 +36,7 @@ def test_default_onnx_export_is_raw_pre_nms_xyxy():
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "yolo9_t_raw.onnx")
         path = model.export(
-            format="onnx", imgsz=IMGSZ, opset=OPSET, half=False, output_path=out
+            format="onnx", imgsz=IMGSZ, opset=OPSET, half=False, simplify=False, output_path=out
         )
         assert os.path.exists(path)
 

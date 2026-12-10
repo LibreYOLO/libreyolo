@@ -23,13 +23,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     state = torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         torch.set_rng_state(state)
 
 

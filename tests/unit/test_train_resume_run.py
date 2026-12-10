@@ -116,13 +116,14 @@ def test_resume_restores_saved_arguments_run_dir_and_checkpoint(
     tmp_path, detect_yaml, captured, module, class_name, size
 ):
     cls = getattr(importlib.import_module(f"libreyolo.models.{module}.model"), class_name)
-    cls(None, size=size, device="cpu").train(data=detect_yaml, epochs=3, device="cpu")
+    model = cls(None, size=size, device="cpu")
+    model.train(data=detect_yaml, epochs=3, device="cpu")
     saved = captured[-1]["config"].to_dict()
     saved.update(epochs=7, batch=3, lr0=0.0123, workers=0, project="elsewhere", name="exp")
     last = _save_run_checkpoint(tmp_path / "runs" / "exp2" / "weights" / "last.pt", saved)
 
     # resume=<path> from a model that was not loaded from that run.
-    cls(None, size=size, device="cpu").train(resume=str(last), device="cpu")
+    model.train(resume=str(last), device="cpu")
     run = captured[-1]
     assert run["resumed_from"] == str(last)
     assert (run["config"].epochs, run["config"].batch) == (7, 3)
@@ -133,7 +134,7 @@ def test_resume_restores_saved_arguments_run_dir_and_checkpoint(
     assert (run["config"].name, run["config"].exist_ok) == ("exp2", True)
 
     # Explicit arguments override the saved ones.
-    cls(None, size=size, device="cpu").train(
+    model.train(
         resume=str(last), epochs=9, project=str(tmp_path / "new"), device="cpu"
     )
     run = captured[-1]
@@ -150,12 +151,13 @@ def test_pose_resume_takes_the_keypoint_layout_from_the_dataset(
     """Pose trainers receive num_keypoints/keypoint_dim from the dataset, so
     restoring the saved copies would pass them twice."""
     cls = getattr(importlib.import_module(f"libreyolo.models.{module}.model"), class_name)
-    cls(None, size=size, device="cpu", task="pose").train(data=pose_yaml, device="cpu")
+    model = cls(None, size=size, device="cpu", task="pose")
+    model.train(data=pose_yaml, device="cpu")
     saved = captured[-1]["config"].to_dict()
     saved.update(epochs=7)
     last = _save_run_checkpoint(tmp_path / "exp" / "weights" / "last.pt", saved)
 
-    cls(None, size=size, device="cpu", task="pose").train(resume=str(last), device="cpu")
+    model.train(resume=str(last), device="cpu")
 
     run = captured[-1]
     assert (run["resumed_from"], run["config"].epochs) == (str(last), 7)

@@ -963,3 +963,20 @@ def test_dinov2_train_without_data_says_so(fake_backbone):
     with pytest.raises(ValueError, match="needs data="):
         model.train(epochs=1)
 
+
+# --- Consolidated from test_dinov2_legacy_sem_name.py ---
+
+import pytest
+
+from libreyolo.models.dinov2.model import LibreDINOv2
+
+
+
+def test_legacy_semantic_name_resolves():
+    assert LibreDINOv2.detect_size_from_filename("weights/LibreRFDETRn-sem.pt") == "n"
+    assert LibreDINOv2.detect_task_from_filename("LibreRFDETRn-sem.pt") == "semantic"
+    assert LibreDINOv2.get_download_url("LibreRFDETRn-sem.pt") == (
+        "https://huggingface.co/LibreYOLO/LibreRFDETRn-sem/resolve/main/LibreRFDETRn-sem.pt"
+    )
+    # Other names still go through the regular DINOv2 rules.
+    assert LibreDINOv2.detect_size_from_filename("LibreRFDETRs-sem.pt") is None

@@ -92,6 +92,7 @@ class FitnessTrainer(BaseTrainer):
 
 
 def make_trainer(tmp_path, **kwargs):
+    kwargs.setdefault("loggers", [])
     trainer = FitnessTrainer(
         nn.Linear(1, 1, bias=False),
         data=None,
@@ -304,6 +305,7 @@ def test_fomo_checkpoint_metadata_preserves_selected_metric(
         epochs=1,
         ema=False,
         no_aug_epochs=0,
+        loggers=[],
         callbacks=LossFitness() if custom else None,
     )
     metrics = {
@@ -461,7 +463,7 @@ def _final_save_worker(rank, init_file, root):
 
             def slow_final_writes():
                 out = original()
-                time.sleep(2.0)
+                time.sleep(0.3)
                 marker.write_text("done")
                 return out
 

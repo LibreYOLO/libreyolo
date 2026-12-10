@@ -22,6 +22,20 @@ from libreyolo.models.rtdetrv4.model import LibreRTDETRv4
 pytestmark = [pytest.mark.unit, pytest.mark.domedetr]
 
 
+@pytest.fixture(scope="module")
+def _domedetr_s_aitod():
+    return LibreDOMEDETRModel(
+        config="s", nb_classes=9, variant="aitod", eval_spatial_size=(320, 320)
+    ).eval()
+
+
+@pytest.fixture(scope="module")
+def _domedetr_s_visdrone():
+    return LibreDOMEDETRModel(
+        config="s", nb_classes=12, variant="visdrone", eval_spatial_size=(320, 320)
+    ).eval()
+
+
 def _domedetr_state_dict(size: str = "s", variant: str = "aitod") -> dict:
     nc = 9 if variant == "aitod" else 12
     return LibreDOMEDETRModel(config=size, nb_classes=nc, variant=variant).state_dict()
@@ -49,8 +63,8 @@ def _dfine_like_state_dict() -> dict:
 # -- routing ------------------------------------------------------------------
 
 
-def test_can_load_accepts_domedetr():
-    assert LibreDOMEDETR.can_load(_domedetr_state_dict()) is True
+def test_can_load_accepts_domedetr(_domedetr_s_aitod):
+    assert LibreDOMEDETR.can_load(_domedetr_s_aitod.state_dict()) is True
 
 
 def test_can_load_rejects_dfine():
@@ -62,7 +76,7 @@ def test_can_load_rejects_dfine():
     [LibreDFINE, LibreDEIM, LibreDEIMv2, LibreRTDETRv4, _lazy_rfdetr],
     ids=["dfine", "deim", "deimv2", "rtdetrv4", "rfdetr"],
 )
-def test_dfine_lineage_rejects_domedetr(sibling):
+def test_dfine_lineage_rejects_domedetr(_domedetr_s_aitod, sibling):
     """The whole D-FINE lineage must refuse Dome-DETR checkpoints.
 
     Dome-DETR is a D-FINE derivative and carries ``decoder.pre_bbox_head.``,
@@ -70,10 +84,10 @@ def test_dfine_lineage_rejects_domedetr(sibling):
     would claim these files and load a subset of their tensors.
     """
     cls = sibling() if callable(sibling) and not hasattr(sibling, "can_load") else sibling
-    assert cls.can_load(_domedetr_state_dict()) is False
+    assert cls.can_load(_domedetr_s_aitod.state_dict()) is False
 
 
-def test_only_domedetr_claims_a_domedetr_checkpoint():
+def test_only_domedetr_claims_a_domedetr_checkpoint(_domedetr_s_aitod):
     """Exactly one registered family may claim these tensors.
 
     Registry order cannot be the safeguard here: importing LibreDOMEDETR pulls
@@ -84,7 +98,7 @@ def test_only_domedetr_claims_a_domedetr_checkpoint():
     import libreyolo.models  # noqa: F401  (registers every family)
     from libreyolo.models.base import BaseModel
 
-    state_dict = _domedetr_state_dict()
+    state_dict = _domedetr_s_aitod.state_dict()
     claimants = {
         cls.FAMILY for cls in BaseModel._registry if cls.can_load(state_dict)
     }
@@ -133,8 +147,9 @@ def test_size_detection_from_state_dict(size):
 
 
 @pytest.mark.parametrize(("variant", "nc"), [("aitod", 9), ("visdrone", 12)])
-def test_nb_classes_detection(variant, nc):
-    assert LibreDOMEDETR.detect_nb_classes(_domedetr_state_dict("s", variant)) == nc
+def test_nb_classes_detection(_domedetr_s_aitod, _domedetr_s_visdrone, variant, nc):
+    model = _domedetr_s_aitod if variant == "aitod" else _domedetr_s_visdrone
+    assert LibreDOMEDETR.detect_nb_classes(model.state_dict()) == nc
 
 
 def test_decoder_depth_is_per_size_and_variant():
@@ -152,11 +167,11 @@ def test_decoder_depth_is_per_size_and_variant():
     assert len(visdrone.decoder.decoder.layers) == 6
 
 
-def test_forward_shape_and_query_budget():
+def test_forward_shape_and_query_budget(_domedetr_s_visdrone):
     torch.manual_seed(0)
-    model = LibreDOMEDETRModel(config="s", nb_classes=12, variant="visdrone").eval()
+    model = _domedetr_s_visdrone.eval()
     with torch.no_grad():
-        out = model(torch.randn(1, 3, 800, 800))
+        out = model(torch.randn(1, 3, 320, 320))
 
     assert set(out) >= {"pred_logits", "pred_boxes"}
     n_queries = out["pred_logits"].shape[1]
@@ -168,12 +183,12 @@ def test_forward_shape_and_query_budget():
     assert out["batch_queries_num"] == [n_queries]
 
 
-def test_batch_padding_uses_negative_logits():
+def test_batch_padding_uses_negative_logits(_domedetr_s_visdrone):
     """Short rows in a mixed batch must not surface as 0.5-confidence boxes."""
     torch.manual_seed(0)
-    model = LibreDOMEDETRModel(config="s", nb_classes=12, variant="visdrone").eval()
+    model = _domedetr_s_visdrone.eval()
     with torch.no_grad():
-        out = model(torch.randn(2, 3, 800, 800))
+        out = model(torch.randn(2, 3, 320, 320))
 
     counts = out["batch_queries_num"]
     n_queries = out["pred_logits"].shape[1]
@@ -187,7 +202,7 @@ def test_batch_padding_uses_negative_logits():
 # -- MWAS reformulation -------------------------------------------------------
 
 
-def test_mwas_static_path_matches_gather_path():
+def test_mwas_static_path_matches_gather_path(_domedetr_s_aitod):
     """The static path is algebraically the same computation, not a fallback.
 
     It keeps every window in the tensor and hides the empty ones from the
@@ -197,8 +212,8 @@ def test_mwas_static_path_matches_gather_path():
     bit-equality.
     """
     torch.manual_seed(0)
-    model = LibreDOMEDETRModel(config="s", nb_classes=9, variant="aitod").eval()
-    x = torch.randn(1, 3, 800, 800)
+    model = _domedetr_s_aitod.eval()
+    x = torch.randn(1, 3, 320, 320)
     processor = model.encoder.mwas_processor
 
     with torch.no_grad():
@@ -233,35 +248,30 @@ def test_train_config_is_wired():
     assert cfg.backbone_lr_mult == pytest.approx(0.1)
 
 
-def test_training_forward_emits_full_objective():
-    """A training step must produce every term the criterion consumes."""
+def test_training_forward_and_criterion_emit_full_objective(_domedetr_s_visdrone):
+    """A training step must produce every term the criterion consumes and live DeFE losses."""
+    from libreyolo.models.dfine.matcher import HungarianMatcher
+    from libreyolo.models.domedetr.loss import DomeCriterion
+
     torch.manual_seed(0)
-    model = LibreDOMEDETRModel(config="s", nb_classes=12, variant="visdrone").train()
+    model = _domedetr_s_visdrone.train()
     targets = [
         {"labels": torch.randint(0, 12, (5,)), "boxes": torch.rand(5, 4) * 0.2 + 0.4},
         {"labels": torch.randint(0, 12, (9,)), "boxes": torch.rand(9, 4) * 0.2 + 0.4},
     ]
-    out = model(torch.randn(2, 3, 800, 800), targets=targets)
+    try:
+        out = model(torch.randn(2, 3, 320, 320), targets=targets)
+    finally:
+        model.eval()
 
     for key in ("pred_logits", "pred_boxes", "pred_corners", "aux_outputs",
                 "dn_outputs", "dn_meta", "enc_aux_outputs", "defe"):
         assert key in out, f"missing {key}"
     # The density target DeFE is supervised against.
-    assert out["defe"]["gt_density_map"].shape[-2:] == (800, 800)
+    assert out["defe"]["gt_density_map"].shape[-2:] == (320, 320)
     # The criterion reads these back to build the count-regression target.
     assert out["defe"]["min_num_select"] == 250
     assert out["defe"]["max_num_select"] == 500
-
-
-def test_criterion_emits_defe_losses():
-    """Both DeFE terms must be live, not silently absent."""
-    from libreyolo.models.dfine.matcher import HungarianMatcher
-    from libreyolo.models.domedetr.loss import DomeCriterion
-
-    torch.manual_seed(0)
-    model = LibreDOMEDETRModel(config="s", nb_classes=12, variant="visdrone").train()
-    targets = [{"labels": torch.randint(0, 12, (7,)), "boxes": torch.rand(7, 4) * 0.2 + 0.4}]
-    out = model(torch.randn(1, 3, 800, 800), targets=targets)
 
     criterion = DomeCriterion(
         matcher=HungarianMatcher(
@@ -378,12 +388,17 @@ def test_group_is_supporting_trainable():
     assert MODEL_GROUPS["domedetr"] == "g2"
 
 
+@pytest.fixture(scope="module")
+def _domedetr_wrapper():
+    return LibreDOMEDETR(model_path=None, size="s", nb_classes=9, device="cpu")
+
+
 @pytest.mark.parametrize(
     "fmt",
     ["onnx", "torchscript", "tensorrt", "openvino", "ncnn", "tflite",
      "coreml", "coreai", "paddle", "mnn", "executorch", "rknn"],
 )
-def test_every_export_format_is_blocked_with_a_reason(fmt):
+def test_every_export_format_is_blocked_with_a_reason(_domedetr_wrapper, fmt):
     """Better a clear refusal than a graph that is only valid for one image.
 
     Parametrised over every registered format, and the guard sits in
@@ -392,9 +407,8 @@ def test_every_export_format_is_blocked_with_a_reason(fmt):
     constructor otherwise, telling the user to install a dependency that
     would not help.
     """
-    model = LibreDOMEDETR(model_path=None, size="s", nb_classes=9)
     with pytest.raises(NotImplementedError, match="query count per image"):
-        model.export(format=fmt)
+        _domedetr_wrapper.export(format=fmt)
 
 
 def test_support_registry_agrees_with_the_runtime_block():

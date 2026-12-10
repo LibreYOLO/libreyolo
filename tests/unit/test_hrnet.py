@@ -317,3 +317,124 @@ def test_hrnet_validation_routes_pose_dataset_fields(monkeypatch):
 def test_hrnet_training_is_explicitly_unsupported():
     with pytest.raises(NotImplementedError, match="inference-only"):
         LibreHRNet.train(None)
+
+
+# --- Consolidated from test_hrnet_postprocess.py ---
+
+import numpy as np
+import pytest
+
+from libreyolo.models.hrnet.utils import box_to_center_scale
+from libreyolo.postprocess.hrnet import oks_nms, postprocess_hrnet
+
+
+
+def _constant_pose_heatmaps(values: list[float]) -> np.ndarray:
+    heatmaps = np.zeros((len(values), 17, 8, 6), dtype=np.float32)
+    for instance, value in enumerate(values):
+        heatmaps[instance, :, 4, 3] = value
+    return heatmaps
+
+
+def test_postprocess_preserves_boxes_and_rescores_poses():
+    boxes = np.asarray(
+        [[10, 20, 110, 220], [200, 50, 300, 250]],
+        dtype=np.float32,
+    )
+    geometry = [box_to_center_scale(box, (256, 192)) for box in boxes]
+    centers = np.stack([item[0] for item in geometry])
+    scales = np.stack([item[1] for item in geometry])
+
+    result = postprocess_hrnet(
+        _constant_pose_heatmaps([0.8, 0.5]),
+        centers,
+        scales,
+        boxes,
+        np.asarray([0.9, 0.6], dtype=np.float32),
+        oks_threshold=1.0,
+    )
+
+    assert result["num_detections"] == 2
+    assert np.array_equal(result["boxes"], boxes)
+    assert np.allclose(result["scores"], [0.72, 0.30])
+    assert result["keypoints"].shape == (2, 17, 3)
+    assert np.allclose(result["keypoints"][:, :, 2], [[0.8] * 17, [0.5] * 17])
+
+
+def test_postprocess_suppresses_duplicate_poses_by_oks():
+    boxes = np.asarray([[10, 20, 110, 220], [10, 20, 110, 220]], dtype=np.float32)
+    center, scale = box_to_center_scale(boxes[0], (256, 192))
+    result = postprocess_hrnet(
+        _constant_pose_heatmaps([0.9, 0.8]),
+        np.stack([center, center]),
+        np.stack([scale, scale]),
+        boxes,
+        np.asarray([0.9, 0.8], dtype=np.float32),
+        oks_threshold=0.9,
+    )
+
+    assert result["num_detections"] == 1
+    assert result["scores"][0] == pytest.approx(0.81)
+
+
+def test_oks_nms_empty_input():
+    keep = oks_nms(
+        np.zeros((0, 17, 3), dtype=np.float32),
+        np.zeros((0,), dtype=np.float32),
+        np.zeros((0,), dtype=np.float32),
+    )
+    assert keep.shape == (0,)
+
+
+# --- Consolidated from test_hrnet_weight_converter.py ---
+
+import sys
+from pathlib import Path
+
+import pytest
+import torch
+
+
+WEIGHTS_DIR = Path(__file__).resolve().parents[2] / "weights"
+if str(WEIGHTS_DIR) not in sys.path:
+    sys.path.insert(0, str(WEIGHTS_DIR))
+
+import convert_hrnet_weights  # noqa: E402
+
+
+def test_original_layout_preserves_tensor_keys_and_objects():
+    weight = torch.randn(2, 3)
+
+    normalized = convert_hrnet_weights.normalize_state_dict(
+        {"conv1.weight": weight},
+        "original",
+    )
+
+    assert normalized == {"conv1.weight": weight}
+    assert normalized["conv1.weight"] is weight
+
+
+def test_mmpose_layout_remaps_backbone_and_heatmap_head():
+    backbone = torch.randn(2, 3)
+    head = torch.randn(17, 32, 1, 1)
+    raw = {
+        "state_dict": {
+            "module.backbone.conv1.weight": backbone,
+            "module.head.final_layer.weight": head,
+            "module.data_preprocessor.mean": torch.zeros(3),
+        }
+    }
+
+    normalized = convert_hrnet_weights.normalize_state_dict(raw, "mmpose")
+
+    assert set(normalized) == {"conv1.weight", "final_layer.weight"}
+    assert normalized["conv1.weight"] is backbone
+    assert normalized["final_layer.weight"] is head
+
+
+def test_checkpoint_payload_must_only_contain_tensors():
+    with pytest.raises(TypeError, match="string keys to tensors"):
+        convert_hrnet_weights.normalize_state_dict(
+            {"conv1.weight": torch.zeros(1), "epoch": 3},
+            "original",
+        )
