@@ -12,7 +12,7 @@ pytestmark = pytest.mark.unit
 _DETR_CASES = (
     ("LibreDFINE", "n", 256),
     ("LibreDEIM", "n", 256),
-    ("LibreDEIMv2", "atto", 160),
+    ("LibreDEIMv2", "atto", 320),
     ("LibreEC", "s", 160),
     ("LibreRTDETR", "r18", 160),
     ("LibreRTDETRv2", "r18", 640),
