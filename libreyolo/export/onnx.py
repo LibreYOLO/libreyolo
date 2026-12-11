@@ -269,6 +269,8 @@ def export_onnx(
     is_rfdetr_pose = model_family == "rfdetr" and task == "pose"
     # GTR and LoopDVR pose reuse the ECPose decoder and its (logits, keypoints) outputs.
     is_ec_pose = model_family in ("ec", "gtr", "loopdvr") and task == "pose"
+    # D-FINE-seg pose keeps the box head: (logits, boxes, keypoints).
+    is_dfine_pose = model_family == "dfine" and task == "pose"
     is_yolonas_pose = model_family == "yolonas" and task == "pose"
     is_obb = task == "obb"
     is_yolonas_obb = model_family == "yolonas" and is_obb
@@ -472,6 +474,18 @@ def export_onnx(
                 "images": {0: "batch"},
                 "predictions": {0: "batch", 2: "anchors"},
                 "keypoints": {0: "batch", 1: "anchors", 2: "keypoints"},
+            }
+            if dynamic
+            else None
+        )
+    elif is_dfine_pose:
+        output_names = ["pred_logits", "pred_boxes", "pred_keypoints"]
+        dynamic_axes = (
+            {
+                "images": {0: "batch"},
+                "pred_logits": {0: "batch", 1: "queries"},
+                "pred_boxes": {0: "batch", 1: "queries"},
+                "pred_keypoints": {0: "batch", 1: "queries", 2: "keypoints"},
             }
             if dynamic
             else None

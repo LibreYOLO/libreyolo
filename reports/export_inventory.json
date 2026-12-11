@@ -579,7 +579,9 @@
     "class": "libreyolo.models.dfine.model.LibreDFINE",
     "tasks": [
       "detect",
-      "segment"
+      "segment",
+      "semantic",
+      "pose"
     ],
     "default_task": "detect",
     "sizes": {
@@ -605,6 +607,35 @@
         "x": 640
       },
       "segment": {
+        "n": 640,
+        "s": 640,
+        "m": 640,
+        "l": 640,
+        "x": 640
+      },
+      "semantic": {
+        "n": [
+          1024,
+          2048
+        ],
+        "s": [
+          1024,
+          2048
+        ],
+        "m": [
+          1024,
+          2048
+        ],
+        "l": [
+          1024,
+          2048
+        ],
+        "x": [
+          1024,
+          2048
+        ]
+      },
+      "pose": {
         "n": 640,
         "s": 640,
         "m": 640,

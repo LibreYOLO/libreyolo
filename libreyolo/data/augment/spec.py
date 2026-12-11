@@ -24,6 +24,11 @@ Statuses:
   - ``IGNORED``: the knob never reaches the family's train pipeline; setting
     it silently does nothing.
 
+A ``USED`` knob of a multi-task family may name the ``tasks`` whose pipelines
+honor it; ``ignored_aug_params(family, task)`` then reports it as ignored for
+the family's other tasks. Without a task, only ``IGNORED`` knobs are reported,
+so a warning is never wrong for any task.
+
 Keys are TrainConfig field names (``mosaic_prob``, not the CLI alias
 ``mosaic``); the CLI consumer maps to CLI spellings via
 ``libreyolo.cli.aliases.TRAIN_ALIASES``.
@@ -31,7 +36,7 @@ Keys are TrainConfig field names (``mosaic_prob``, not the CLI alias
 
 from __future__ import annotations
 
-from typing import Dict, NamedTuple, Optional, Set
+from typing import Dict, FrozenSet, Iterable, NamedTuple, Optional, Set
 
 USED = "used"
 GATED_BY_MOSAIC = "gated_by_mosaic"
@@ -45,6 +50,9 @@ class Support(NamedTuple):
 
     status: str
     note: str = ""
+    # Multi-task families: the tasks whose pipelines honor the knob; the
+    # family's other tasks ignore it. None means every task.
+    tasks: Optional[FrozenSet[str]] = None
 
 
 # Base TrainConfig augmentation knobs covered by the matrix, with one-line
@@ -113,8 +121,8 @@ FAMILY_DISPLAY_NAMES: Dict[str, str] = {
 }
 
 
-def _u(note: str = "") -> Support:
-    return Support(USED, note)
+def _u(note: str = "", tasks: Optional[Iterable[str]] = None) -> Support:
+    return Support(USED, note, frozenset(tasks) if tasks is not None else None)
 
 
 def _g(note: str = "") -> Support:
@@ -281,7 +289,17 @@ FAMILY_AUG_SUPPORT: Dict[str, Dict[str, Support]] = {
         **_CLS_KNOBS_IGNORED,
     },
     # --- DETR-style pass-through pipelines ------------------------------
-    "dfine": dict(_DETR_STYLE),
+    # D-FINE is multi-task: its pose and semantic pipelines honor knobs that
+    # detection and instance segmentation ignore.
+    "dfine": {
+        **_DETR_STYLE,
+        "mosaic_prob": _u("task='pose' only (keypoint mosaic); semantic refuses it.", tasks=("pose",)),
+        "hsv_prob": _u("task='semantic' only; detect/pose use fixed photometric recipes.", tasks=("semantic",)),
+        "degrees": _u("task='pose' (mosaic affine) and task='semantic' (rotation) only.", tasks=("pose", "semantic")),
+        "translate": _u("task='pose' only (mosaic affine).", tasks=("pose",)),
+        "mosaic_scale": _u("task='pose' only (mosaic affine scale).", tasks=("pose",)),
+        "flipud": _u("task='semantic' only.", tasks=("semantic",)),
+    },
     "gtr": {
         **_DETR_STYLE,
         "mosaic_prob": _u("Upstream cached Mosaic for the first mosaic_epochs epochs."),
@@ -305,18 +323,19 @@ FAMILY_AUG_SUPPORT: Dict[str, Dict[str, Support]] = {
     # EC is multi-task (detect/segment/pose). Its pose pipeline honors
     # hsv_prob/degrees/translate, so those cannot be marked IGNORED for the
     # family as a whole; the CLI warning must never be wrong for any task.
+    # ``tasks`` keeps the warning for the tasks that do ignore them.
     "ec": {
         **_DETR_STYLE,
-        "hsv_prob": _u("task='pose' only; detect/segment use fixed photometric recipes."),
-        "degrees": _u("task='pose' only (keypoint-aware affine)."),
-        "translate": _u("task='pose' only (keypoint-aware affine)."),
+        "hsv_prob": _u("task='pose' only; detect/segment use fixed photometric recipes.", tasks=("pose",)),
+        "degrees": _u("task='pose' only (keypoint-aware affine).", tasks=("pose",)),
+        "translate": _u("task='pose' only (keypoint-aware affine).", tasks=("pose",)),
     },
     # LoopDVR reuses EC's multi-task (detect/segment/pose) pipelines.
     "loopdvr": {
         **_DETR_STYLE,
-        "hsv_prob": _u("task='pose' only; detect/segment use fixed photometric recipes."),
-        "degrees": _u("task='pose' only (keypoint-aware affine)."),
-        "translate": _u("task='pose' only (keypoint-aware affine)."),
+        "hsv_prob": _u("task='pose' only; detect/segment use fixed photometric recipes.", tasks=("pose",)),
+        "degrees": _u("task='pose' only (keypoint-aware affine).", tasks=("pose",)),
+        "translate": _u("task='pose' only (keypoint-aware affine).", tasks=("pose",)),
     },
     "rtdetrv4": dict(_DETR_STYLE),
     # --- RF-DETR: native pipeline (flip + scale jitter + crop) ----------
@@ -334,10 +353,10 @@ FAMILY_AUG_SUPPORT: Dict[str, Dict[str, Support]] = {
         **_DETR_STYLE,
         "hsv_prob": _i("No HSV jitter in any DINOv2 task pipeline."),
         "no_aug_epochs": _u("Shapes the scheduler's plateau tail."),
-        "auto_augment": _u("task='classify' only."),
-        "erasing": _u("task='classify' only."),
-        "mixup": _u("task='classify' only (API-only knob)."),
-        "cutmix": _u("task='classify' only."),
+        "auto_augment": _u("task='classify' only.", tasks=("classify",)),
+        "erasing": _u("task='classify' only.", tasks=("classify",)),
+        "mixup": _u("task='classify' only (API-only knob).", tasks=("classify",)),
+        "cutmix": _u("task='classify' only.", tasks=("classify",)),
     },
     # --- Classification-only families -----------------------------------
     "resnet": dict(_CLASSIFY_STYLE),
@@ -416,16 +435,22 @@ def aug_support(family: Optional[str]) -> Optional[Dict[str, Support]]:
     return FAMILY_AUG_SUPPORT.get(family)
 
 
-def ignored_aug_params(family: Optional[str]) -> Set[str]:
+def ignored_aug_params(family: Optional[str], task: Optional[str] = None) -> Set[str]:
     """TrainConfig field names of augmentation knobs a family ignores.
 
-    Returns an empty set for unknown families (no spurious warnings for
-    families the spec does not cover yet).
+    With ``task``, knobs that only other tasks of the family honor (see
+    ``Support.tasks``) count as ignored too. Returns an empty set for unknown
+    families (no spurious warnings for families the spec does not cover yet).
     """
     table = aug_support(family)
     if table is None:
         return set()
-    return {knob for knob, support in table.items() if support.status == IGNORED}
+    return {
+        knob
+        for knob, support in table.items()
+        if support.status == IGNORED
+        or (task is not None and support.tasks is not None and task not in support.tasks)
+    }
 
 
 def uses_mosaic_gating(family: Optional[str]) -> bool:

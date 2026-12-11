@@ -48,6 +48,8 @@ class LibreGTR(LibreDFINE):
     val_preprocessor_class = DEIMv2DINOValPreprocessor
     POSE_NUM_KEYPOINTS = 17
     KEYPOINT_DIM = 3
+    # GTR checkpoints load their decoder anchors (strict loading).
+    REGENERATED_ANCHOR_TASKS: ClassVar[tuple[str, ...]] = ()
     # Depth task (ADR 0006): square stretch resize, as in upstream validation.
     depth_imgsz_divisor = 32
     depth_resize_mode = "stretch"

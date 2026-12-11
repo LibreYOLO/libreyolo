@@ -236,11 +236,31 @@ def _needs_rfdetr_extra(filename: str) -> bool:
     return Path(filename).name.lower().startswith(_RFDETR_EXTRA_PREFIXES)
 
 
+_RFDETR_IMPORT_FAILURE_LOGGED = False
+
+
 def try_ensure_rfdetr():
-    """Try to register RF-DETR. Returns the model class or ``None`` if unavailable."""
+    """Try to register RF-DETR. Returns the model class or ``None`` if unavailable.
+
+    An optional install whose import fails with another error (a
+    transformers / kernels version clash raises ``ValueError``) is also
+    unavailable here, so discovery and auto-conversion of other families keep
+    working; it is logged once. Loading RF-DETR or DINOv2 weights still raises.
+    """
+    global _RFDETR_IMPORT_FAILURE_LOGGED
     try:
         _ensure_rfdetr()
     except (ImportError, ModuleNotFoundError):
+        return None
+    except Exception as exc:
+        if not _RFDETR_IMPORT_FAILURE_LOGGED:
+            _RFDETR_IMPORT_FAILURE_LOGGED = True
+            logger.warning(
+                "RF-DETR and DINOv2 are unavailable: importing them failed "
+                "with %s: %s",
+                type(exc).__name__,
+                exc,
+            )
         return None
     for cls in BaseModel._registry:
         if cls.__name__ == "LibreRFDETR":

@@ -2,8 +2,9 @@
 
 Ported from D-FINE (https://github.com/Peterande/D-FINE).
 Copyright (c) 2024 The D-FINE Authors. All Rights Reserved.
-D-FINE-seg mask head additions adapted from https://github.com/ArgoHA/D-FINE-seg.
-Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
+D-FINE-seg mask head, semantic head and keypoint head additions adapted from
+https://github.com/ArgoHA/D-FINE-seg (Apache-2.0; keypoint and semantic heads
+at commit 87169a0). Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
 Modified from RT-DETR (https://github.com/lyuwenyu/RT-DETR)
 Copyright (c) 2023 lyuwenyu. All Rights Reserved.
 
@@ -276,6 +277,99 @@ class TransformerDecoderLayer(nn.Module):
         return target
 
 
+class KeypointDecoderLayer(TransformerDecoderLayer):
+    """Decoder layer over keypoint tokens ``[B, N, K, C]``.
+
+    Self-attention runs among the K points of one instance; deformable
+    cross-attention samples around each point's own reference box.
+    """
+
+    def forward(self, target, reference_points, value, spatial_shapes, query_pos_embed):
+        b, n, k, c = target.shape
+        q = (target + query_pos_embed).reshape(b * n, k, c)
+        target2, _ = self.self_attn(q, q, value=target.reshape(b * n, k, c))
+        target = self.norm1(target + target2.reshape(b, n, k, c))
+
+        q = (target + query_pos_embed).reshape(b, n * k, c)
+        ref = reference_points.reshape(b, n * k, 1, 4)
+        target2 = self.cross_attn(q, ref, value, spatial_shapes)
+        target = self.gateway(target, target2.reshape(b, n, k, c))
+        target = target + self.forward_ffn(target)
+        return self.norm3(target.clamp(min=-65504, max=65504))
+
+
+class KeypointDecoder(nn.Module):
+    """Refine the keypoints of the top-scoring instances, one token per point.
+
+    Each point token samples the encoder memory around its current location,
+    attends to the instance's other points and predicts a box-relative
+    residual; presence and visible logits refine the same way. Every layer
+    starts as the identity (zero-initialized heads), so an untrained decoder
+    returns the per-query head's points unchanged.
+    """
+
+    def __init__(
+        self,
+        num_kpts,
+        hidden_dim,
+        nhead,
+        dim_feedforward,
+        num_levels,
+        num_points,
+        num_layers,
+        ref_scale=0.25,
+    ):
+        super().__init__()
+        self.ref_scale = ref_scale  # sampling extent around a point, x its box size
+        layer = KeypointDecoderLayer(
+            hidden_dim, nhead, dim_feedforward, 0.0, "relu", num_levels, num_points
+        )
+        self.layers = nn.ModuleList(copy.deepcopy(layer) for _ in range(num_layers))
+        self.kpt_embed = nn.Embedding(num_kpts, hidden_dim)
+        self.instance_proj = nn.Linear(hidden_dim, hidden_dim)
+        self.pos_head = MLP(4, 2 * hidden_dim, hidden_dim, 2)
+        # Per point: dx, dy and the log Laplace scales x / y (train-only uncertainty).
+        self.reg_head = nn.ModuleList(
+            MLP(hidden_dim, hidden_dim, 4, 3) for _ in range(num_layers)
+        )
+        self.score_head = nn.ModuleList(nn.Linear(hidden_dim, 2) for _ in range(num_layers))
+        for head in list(self.reg_head) + list(self.score_head):
+            last = head.layers[-1] if isinstance(head, MLP) else head
+            init.constant_(last.weight, 0)
+            init.constant_(last.bias, 0)
+        init.xavier_uniform_(self.pos_head.layers[0].weight)
+        init.xavier_uniform_(self.pos_head.layers[1].weight)
+        # Instance keypoint quality: the logit of the predicted OKS, for rescoring.
+        self.quality_head = MLP(hidden_dim, hidden_dim, 1, 2)
+
+    def forward(self, h, boxes, kpts, value, spatial_shapes):
+        """Refine ``kpts``.
+
+        ``h`` is ``[B, N, C]``, ``boxes`` ``[B, N, 4]`` cxcywh and ``kpts``
+        ``[B, N, K, 4]`` (x, y, presence logit, visible logit). Returns the
+        stacked per-layer points ``[L, B, N, K, C]`` (every layer with the two
+        log scales, C=6, in training; the last layer, C=4, in eval) and the
+        instance quality logit ``[B, N]``.
+        """
+        wh = boxes[..., None, 2:].detach()
+        xy, logits = kpts[..., :2].detach(), kpts[..., 2:].detach()
+        target = self.instance_proj(h)[:, :, None] + self.kpt_embed.weight
+        out = []
+        for i, layer in enumerate(self.layers):
+            ref = torch.cat([xy, (wh * self.ref_scale).expand_as(xy)], -1)
+            pos = self.pos_head(ref).clamp(min=-10, max=10)
+            target = layer(target, ref, value, spatial_shapes, pos)
+            reg = self.reg_head[i](target)
+            xy = xy + reg[..., :2] * wh
+            logits = logits + self.score_head[i](target)
+            if self.training:
+                out.append(torch.cat([xy, logits, reg[..., 2:]], -1))
+            elif i == len(self.layers) - 1:
+                out.append(torch.cat([xy, logits], -1))
+            xy, logits = xy.detach(), logits.detach()
+        return torch.stack(out), self.quality_head(target.mean(2)).squeeze(-1)
+
+
 class LQE(nn.Module):
     def __init__(self, k, hidden_dim, num_layers, reg_max, act="relu"):
         super().__init__()
@@ -341,6 +435,73 @@ class MaskDecoder(nn.Module):
         x = self.act(self.fusion_norm(self.fusion_conv(x)))
         x = F.interpolate(x, scale_factor=2.0, mode="bilinear", align_corners=False)
         return self.act(self.bn1(self.up_conv(x)))
+
+
+def conv_gn_act(in_ch, out_ch):
+    return nn.Sequential(
+        nn.Conv2d(in_ch, out_ch, 3, padding=1, bias=False),
+        nn.GroupNorm(32, out_ch),
+        nn.ReLU(inplace=True),
+    )
+
+
+class SemSegDecoder(nn.Module):
+    """Dense per-pixel head for the semantic task.
+
+    Takes the decoder slot of ``LibreDFINEModel`` and bypasses the whole
+    query / matcher path: the instance-segmentation ``MaskDecoder`` fuser
+    (same attribute name, so ``-seg`` weights transfer), a two-conv neck and a
+    1x1 classifier. Logits are produced at 1/4 scale and upsampled x4
+    (bilinear) to the input resolution. ``aux_head`` is train-only deep
+    supervision on the finest encoder feature. Upstream names the outputs
+    ``sem_seg_logits``/``sem_seg_logits_aux``; they are returned under the
+    ``semantic_logits`` key the shared semantic validator and exporter read.
+    """
+
+    def __init__(
+        self,
+        num_classes,
+        feat_channels,
+        mask_dim=256,
+        mask_low_level_ch=None,
+        neck_dim=128,
+        dropout=0.1,
+        aux=True,
+    ):
+        super().__init__()
+        in_chs = list(feat_channels)
+        if mask_low_level_ch is not None:  # nano: prepend the backbone 1/8 feature
+            in_chs = [int(mask_low_level_ch)] + in_chs
+        self.num_classes = int(num_classes)
+        self.mask_decoder = MaskDecoder(in_chs=in_chs, out_ch=mask_dim)
+        self.neck = nn.Sequential(
+            conv_gn_act(mask_dim, neck_dim), conv_gn_act(neck_dim, neck_dim)
+        )
+        self.dropout = nn.Dropout2d(dropout)
+        self.classifier = nn.Conv2d(neck_dim, num_classes, 1)
+        self.aux_head = (
+            nn.Sequential(
+                conv_gn_act(feat_channels[0], neck_dim),
+                nn.Dropout2d(dropout),
+                nn.Conv2d(neck_dim, num_classes, 1),
+            )
+            if aux
+            else None
+        )
+
+    def forward(self, feats, targets=None, low_level_feat=None):
+        del targets
+        mask_feats = list(feats) if low_level_feat is None else [low_level_feat] + list(feats)
+        x = self.mask_decoder(mask_feats)  # (B, mask_dim, H/4, W/4)
+        logits_q = self.classifier(self.dropout(self.neck(x)))  # (B, C, H/4, W/4)
+        logits = F.interpolate(logits_q, scale_factor=4.0, mode="bilinear", align_corners=False)
+        out = {"semantic_logits": logits}  # (B, C, H, W)
+        if self.training and self.aux_head is not None:
+            aux = self.aux_head(feats[0])
+            out["semantic_logits_aux"] = F.interpolate(
+                aux, size=logits.shape[-2:], mode="bilinear", align_corners=False
+            )
+        return out
 
 
 class TransformerDecoder(nn.Module):
@@ -537,7 +698,22 @@ class DFINETransformer(nn.Module):
         enable_mask_head=False,
         mask_dim=256,
         mask_low_level_ch=None,
+        num_kpts=0,
+        num_kpt_layers=0,
+        num_kpt_queries=50,
+        kpt_dn_noise=0.0,
+        kpt_rescore=0.0,
+        kpt_ref_scale=0.25,
+        kpt_dn_groups=1,
     ):
+        """``num_kpts > 0`` adds the D-FINE-seg keypoint head: per decoder
+        layer, per point (dx, dy, presence logit, visible logit) relative to
+        the box, refined for the ``num_kpt_queries`` top-scoring queries by a
+        ``num_kpt_layers``-deep ``KeypointDecoder``. ``kpt_rescore`` (eval
+        only) ranks refined queries by ``cls^(1 - a) * quality^a``;
+        ``kpt_dn_noise`` / ``kpt_dn_groups`` control train-only keypoint
+        denoising.
+        """
         super().__init__()
         feat_channels = list(feat_channels)
         feat_strides = list(feat_strides)
@@ -561,6 +737,11 @@ class DFINETransformer(nn.Module):
         self.reg_max = reg_max
         self.enable_mask_head = bool(enable_mask_head)
         self.mask_dim = int(mask_dim)
+        self.num_kpts = int(num_kpts)
+        self.num_kpt_queries = int(num_kpt_queries)
+        self.kpt_dn_noise = float(kpt_dn_noise)
+        self.kpt_dn_groups = int(kpt_dn_groups)
+        self.kpt_rescore = float(kpt_rescore)
         self._anchor_cache = OrderedDict()
         # See ``TransformerDecoder.emit_loss_outputs``: eval assembles a
         # two-key inference dict, and the criterion needs the training keys.
@@ -676,6 +857,29 @@ class DFINETransformer(nn.Module):
         )
         self.integral = Integral(self.reg_max)
 
+        if self.num_kpts:
+            self.kpt_head = nn.ModuleList(
+                [
+                    MLP(hidden_dim, hidden_dim, self.num_kpts * 4, 3, act=activation)
+                    for _ in range(self.eval_idx + 1)
+                ]
+                + [
+                    MLP(scaled_dim, scaled_dim, self.num_kpts * 4, 3, act=activation)
+                    for _ in range(num_layers - self.eval_idx - 1)
+                ]
+            )
+            if num_kpt_layers:
+                self.kpt_decoder = KeypointDecoder(
+                    self.num_kpts,
+                    hidden_dim,
+                    nhead,
+                    dim_feedforward,
+                    num_levels,
+                    num_points,
+                    int(num_kpt_layers),
+                    kpt_ref_scale,
+                )
+
         if self.eval_spatial_size:
             anchors, valid_mask = self._generate_anchors()
             self.register_buffer("anchors", anchors)
@@ -716,6 +920,11 @@ class DFINETransformer(nn.Module):
             if hasattr(reg_, "layers"):
                 init.constant_(reg_.layers[-1].weight, 0)
                 init.constant_(reg_.layers[-1].bias, 0)
+
+        if self.num_kpts:  # points start at the box center
+            for head in self.kpt_head:
+                init.constant_(head.layers[-1].weight, 0)
+                init.constant_(head.layers[-1].bias, 0)
 
         init.xavier_uniform_(self.enc_output[0].weight)
         if self.learn_query_content:
@@ -948,8 +1157,85 @@ class DFINETransformer(nn.Module):
         mask_embed = mask_embed * scale
         return torch.einsum("bqc,bchw->bqhw", mask_embed, mask_feat)
 
+    def _kpts_from_h(self, hs, boxes, every_layer):
+        """Per-query keypoints ``[L, B, Q, K, 4]``: (x, y) normalized, presence
+        and visible logits.
+
+        A point is its box center plus a box-relative offset, unbounded so it
+        may leave the box. Every layer adds a correction to the previous
+        layer's (detached) offset, like the box refinement; only the last
+        layer is decoded unless ``every_layer`` (loss-shaped outputs).
+        """
+        offsets, out = None, []
+        for i, h in enumerate(hs):
+            raw = self.kpt_head[i](h).reshape(h.shape[0], h.shape[1], self.num_kpts, 4)
+            offsets = raw[..., :2] if offsets is None else raw[..., :2] + offsets.detach()
+            if every_layer or i == len(hs) - 1:
+                box = boxes[i if every_layer else -1].detach().unsqueeze(-2)
+                out.append(torch.cat([box[..., :2] + offsets * box[..., 2:], raw[..., 2:]], -1))
+        return torch.stack(out)
+
+    def _refine_kpts(self, h, logits, boxes, kpts, value, spatial_shapes):
+        """Run the keypoint decoder on the top ``num_kpt_queries`` queries by
+        score; the others keep the per-query head's points.
+
+        Returns the points ``[L, B, Q, K, C]`` and the quality ``[B, Q, 2]``
+        (quality logit, 1 where the query was refined).
+        """
+        n = min(self.num_kpt_queries, logits.shape[1])
+        idx = torch.topk(logits.detach().max(-1).values, n, dim=1).indices  # [B, N]
+
+        def take(x):
+            index = idx.reshape(*idx.shape, *[1] * (x.dim() - 2)).expand(-1, -1, *x.shape[2:])
+            return x.gather(1, index)
+
+        refined, quality = self.kpt_decoder(take(h), take(boxes), take(kpts), value, spatial_shapes)
+        # Queries outside the top N keep the per-query points (log scale 0).
+        base = F.pad(kpts, (0, refined.shape[-1] - kpts.shape[-1]))
+        index = idx[:, :, None, None].expand(-1, -1, *refined.shape[-2:])
+        refined = torch.stack([base.scatter(1, index, r) for r in refined])
+        quality = torch.stack([quality, torch.ones_like(quality)], -1)
+        quality = quality.new_zeros(*logits.shape[:2], 2).scatter(
+            1, idx[..., None].expand(-1, -1, 2), quality
+        )
+        return refined, quality
+
+    def _rescore(self, logits, quality):
+        """Refined queries score ``cls^(1 - a) * quality^a`` with
+        ``a = kpt_rescore``, so a detection whose points are likely off ranks
+        lower (COCO keypoint AP ranks by score)."""
+        a = self.kpt_rescore
+        score = F.sigmoid(logits).pow(1 - a) * F.sigmoid(quality[..., :1]).pow(a)
+        return torch.where(quality[..., 1:] > 0, inverse_sigmoid(score), logits)
+
+    def _denoise_kpts(self, h, boxes, kpts, targets, num_groups, value, spatial_shapes):
+        """Train-only keypoint denoising.
+
+        The keypoint decoder starts from the GT points plus uniform noise
+        (``kpt_dn_noise`` x the GT box size per axis) and learns to pull them
+        back. It runs on the positive queries of the first ``kpt_dn_groups``
+        denoising groups (slot ``g * 2M + j`` is GT ``j``); unlabeled points
+        start from the per-query head. Returns ``[L, B, G * M, K, C]``.
+        """
+        m = max(len(t["labels"]) for t in targets)
+        g = min(self.kpt_dn_groups, num_groups)
+        arange = functools.partial(torch.arange, device=h.device)
+        slots = (arange(g)[:, None] * 2 * m + arange(m)).flatten()
+        gt = kpts.new_zeros(kpts.shape[0], m, *kpts.shape[2:3], 3)
+        gt_wh = kpts.new_zeros(kpts.shape[0], m, 1, 2)
+        for i, t in enumerate(targets):
+            gt[i, : len(t["labels"])] = t["kpts"]
+            gt_wh[i, : len(t["labels"]), 0] = t["boxes"][:, 2:]
+        gt, gt_wh, kpts = gt.repeat(1, g, 1, 1), gt_wh.repeat(1, g, 1, 1), kpts[:, slots]
+        noise = (torch.rand_like(gt[..., :2]) * 2 - 1) * self.kpt_dn_noise * gt_wh
+        xy = torch.where(gt[..., 2:] > 0, gt[..., :2] + noise, kpts[..., :2])
+        kpts = torch.cat([xy, kpts[..., 2:]], -1)
+        return self.kpt_decoder(h[:, slots], boxes[:, slots], kpts, value, spatial_shapes)[0]
+
     def forward(self, feats, targets=None, low_level_feat=None):
         enable_mask_head = self._should_do_masks(targets)
+        enable_kpt_head = self.num_kpts > 0
+        loss_shaped = self.training or self.emit_loss_outputs
         memory, spatial_shapes = self._get_encoder_input(feats)
 
         if self.training and self.num_denoising > 0 and targets is not None:
@@ -1004,9 +1290,15 @@ class DFINETransformer(nn.Module):
                 self.reg_scale,
                 attn_mask=attn_mask,
                 dn_meta=dn_meta,
-                return_queries=enable_mask_head,
+                return_queries=enable_mask_head or enable_kpt_head,
             )
         )
+        out_kpts = (
+            self._kpts_from_h(hs, out_bboxes, every_layer=loss_shaped)
+            if enable_kpt_head
+            else None
+        )
+        dn_out_kpts = None
 
         if self.training and dn_meta is not None:
             dn_pre_logits, pre_logits = torch.split(
@@ -1027,10 +1319,44 @@ class DFINETransformer(nn.Module):
             dn_out_refs, out_refs = torch.split(
                 out_refs, dn_meta["dn_num_split"], dim=2
             )
-            if enable_mask_head and hs is not None:
+            if hs is not None:
                 dn_hs, hs = torch.split(hs, dn_meta["dn_num_split"], dim=2)
+            else:
+                dn_hs = None
+            if enable_kpt_head:
+                dn_out_kpts, out_kpts = torch.split(
+                    out_kpts, dn_meta["dn_num_split"], dim=2
+                )
         else:
             dn_hs = None
+
+        # Keypoint decoder: the final points, plus the per-query head and every
+        # refine layer but the last for the loss.
+        kpts = kpt_quality = None
+        kpt_refine_aux, kpt_dn = [], []
+        if enable_kpt_head:
+            kpts = out_kpts[-1]
+            if hasattr(self, "kpt_decoder"):
+                value = self.decoder.value_op(memory, None, None, None, spatial_shapes)
+                refined, kpt_quality = self._refine_kpts(
+                    hs[-1], out_logits[-1], out_bboxes[-1], kpts, value, spatial_shapes
+                )
+                kpt_refine_aux = [kpts] + list(refined[:-1])
+                kpts = refined[-1]
+                if not self.training and self.kpt_rescore > 0:
+                    rescored = self._rescore(out_logits[-1], kpt_quality)
+                    out_logits = torch.cat([out_logits[:-1], rescored[None]])
+                has_dn = dn_meta is not None and dn_meta["dn_num_group"] > 0
+                if self.training and self.kpt_dn_noise > 0 and has_dn:
+                    kpt_dn = self._denoise_kpts(
+                        dn_hs[-1],
+                        dn_out_bboxes[-1],
+                        dn_out_kpts[-1],
+                        targets,
+                        dn_meta["dn_num_group"],
+                        value,
+                        spatial_shapes,
+                    )
 
         if enable_mask_head:
             mask_feats = (
@@ -1059,7 +1385,6 @@ class DFINETransformer(nn.Module):
         # ``emit_loss_outputs`` reproduces the training-shaped dict during
         # validation. ``out_logits[-1]`` is the same layer either way because
         # loss outputs are only allowed when ``eval_idx`` is the last layer.
-        loss_shaped = self.training or self.emit_loss_outputs
         if loss_shaped:
             out = {
                 "pred_logits": out_logits[-1],
@@ -1071,10 +1396,20 @@ class DFINETransformer(nn.Module):
             }
             if enable_mask_head:
                 out["pred_masks"] = pred_masks
+            if enable_kpt_head:
+                out["pred_kpts"] = kpts
+                out["kpt_aux_outputs"] = [{"pred_kpts": k} for k in kpt_refine_aux]
+                out["kpt_dn_outputs"] = [{"pred_kpts": k} for k in kpt_dn]
+                if kpt_quality is not None:
+                    out["pred_kpt_quality"] = kpt_quality
         else:
             out = {"pred_logits": out_logits[-1], "pred_boxes": out_bboxes[-1]}
             if enable_mask_head:
                 out["pred_masks"] = torch.sigmoid(pred_masks)
+            if enable_kpt_head:
+                # (x, y) normalized to the input canvas, presence and visible
+                # probabilities.
+                out["pred_kpts"] = torch.cat([kpts[..., :2], kpts[..., 2:].sigmoid()], -1)
 
         if loss_shaped and self.aux_loss:
             out["aux_outputs"] = self._set_aux_loss2(
@@ -1085,6 +1420,7 @@ class DFINETransformer(nn.Module):
                 out_corners[-1],
                 out_logits[-1],
                 aux_masks=aux_masks if enable_mask_head else None,
+                aux_kpts=out_kpts[:-1] if enable_kpt_head else None,
             )
             out["enc_aux_outputs"] = self._set_aux_loss(
                 enc_topk_logits_list, enc_topk_bboxes_list
@@ -1101,6 +1437,7 @@ class DFINETransformer(nn.Module):
                     dn_out_corners[-1],
                     dn_out_logits[-1],
                     aux_masks=dn_aux_masks if enable_mask_head else None,
+                    aux_kpts=dn_out_kpts if enable_kpt_head else None,
                 )
                 if enable_mask_head and dn_pred_masks is not None:
                     out["dn_pred_masks"] = dn_pred_masks
@@ -1129,6 +1466,7 @@ class DFINETransformer(nn.Module):
         teacher_corners=None,
         teacher_logits=None,
         aux_masks=None,
+        aux_kpts=None,
     ):
         results = []
         for idx, (a, b, c, d) in enumerate(
@@ -1144,5 +1482,7 @@ class DFINETransformer(nn.Module):
             }
             if aux_masks is not None and idx < len(aux_masks):
                 item["pred_masks"] = aux_masks[idx]
+            if aux_kpts is not None and idx < len(aux_kpts):
+                item["pred_kpts"] = aux_kpts[idx]
             results.append(item)
         return results

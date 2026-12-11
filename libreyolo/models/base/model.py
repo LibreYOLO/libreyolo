@@ -493,6 +493,18 @@ class BaseModel(ABC):
             configure_input(self, requested_input_profile)
 
     @classmethod
+    def train_config_for_task(
+        cls, task: Optional[str]
+    ) -> Optional[type[TrainConfig]]:
+        """The ``TRAIN_CONFIG`` dataclass that training ``task`` uses.
+
+        Families whose tasks train with different defaults override this; the
+        CLI reads it to fill the task's defaults, and those families set the
+        instance's ``TRAIN_CONFIG`` from it so resume keeps the task's fields.
+        """
+        return cls.TRAIN_CONFIG
+
+    @classmethod
     def _from_scratch(
         cls,
         *,
@@ -1026,17 +1038,7 @@ class BaseModel(ABC):
         finally:
             self._in_rebuild = False
 
-        if getattr(self, "input_profile", None) is not None:
-            from ...utils.event_histogram import configure_input
-            configure_input(self, self.input_profile, initialization=self.input_initialization)
-        channels = self.__dict__.pop("input_channels", None)
-        if channels is not None:
-            from ...utils.input_channels import configure_channels
-
-            # The rebuilt network reads RGB again; the old grayscale input
-            # weights are copied back below (their shapes match).
-            self.model.to(self.device)
-            configure_channels(self, channels, pretrained=False)
+        self._reapply_input_configuration()
         new_state = self.model.state_dict()
         for key in old_state:
             if key in new_state and old_state[key].shape == new_state[key].shape:
@@ -1044,6 +1046,23 @@ class BaseModel(ABC):
 
         self.model.load_state_dict(new_state)
         self.model.to(self.device)
+
+    def _reapply_input_configuration(self) -> None:
+        """Give a network rebuilt by ``_init_model()`` the wrapper's input.
+
+        The rebuilt network reads RGB again. Re-applying the event-histogram
+        input and ``channels: 1`` before the old weights are copied back keeps
+        those input weights (their shapes match again).
+        """
+        if getattr(self, "input_profile", None) is not None:
+            from ...utils.event_histogram import configure_input
+            configure_input(self, self.input_profile, initialization=self.input_initialization)
+        channels = self.__dict__.pop("input_channels", None)
+        if channels is not None:
+            from ...utils.input_channels import configure_channels
+
+            self.model.to(self.device)
+            configure_channels(self, channels, pretrained=False)
 
     def _rebuild_for_checkpoint_classes(self, new_nb_classes: int, state_dict: dict):
         """Rebuild for checkpoint class count before loading its state dict."""

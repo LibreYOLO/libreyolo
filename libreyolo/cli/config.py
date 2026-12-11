@@ -23,7 +23,9 @@ def get_unsupported_train_params(
     ``UNSUPPORTED_TRAIN_PARAMS`` class attribute (RF-DETR: optimizer/momentum/
     nesterov), which is unioned in. ``task`` selects the alias table: on a
     classification model the CLI ``mixup`` is the classification MixUp field,
-    so it is not reported as ignored there.
+    so it is not reported as ignored there. It also reports the knobs that
+    only other tasks of a multi-task family honor (D-FINE, EC, LoopDVR,
+    DINOv2).
     """
     from libreyolo.data.augment.spec import ignored_aug_params
 
@@ -32,7 +34,7 @@ def get_unsupported_train_params(
     aliases = train_aliases(task)
     internal_to_cli = {v: k for k, v in aliases.items()}
     unsupported: set[str] = set()
-    for name in ignored_aug_params(family):
+    for name in ignored_aug_params(family, task):
         # Fields whose name collides with a CLI alias key (the classification
         # ``mixup`` field vs the ``mixup`` -> ``mixup_prob`` alias) have no CLI
         # spelling of their own; the CLI name belongs to the aliased field.
@@ -305,37 +307,40 @@ def detect_family_from_model_ref(
 # =========================================================================
 
 
-def get_train_config_class(family: str) -> type:
+def get_train_config_class(family: str, task: str | None = None) -> type:
     """Look up the TrainConfig subclass for a model family from the registry.
 
-    Returns the base TrainConfig if the family has no specific config.
+    ``task`` selects the task's own config for families whose tasks train
+    with different defaults (``train_config_for_task``). Returns the base
+    TrainConfig if the family has no specific config.
     """
     from libreyolo.models.base.model import BaseModel
     from libreyolo.training.config import TrainConfig
 
     for cls in BaseModel._registry:
         if cls.FAMILY == family and cls.TRAIN_CONFIG is not None:
-            return cls.TRAIN_CONFIG
+            return cls.train_config_for_task(task) or cls.TRAIN_CONFIG
 
     # Check RF-DETR (lazily registered)
     from libreyolo.models import try_ensure_rfdetr
 
     rfcls = try_ensure_rfdetr()
     if rfcls is not None and rfcls.FAMILY == family and rfcls.TRAIN_CONFIG is not None:
-        return rfcls.TRAIN_CONFIG
+        return rfcls.train_config_for_task(task) or rfcls.TRAIN_CONFIG
 
     return TrainConfig
 
 
-def get_family_defaults(family: str) -> dict[str, Any]:
+def get_family_defaults(family: str, task: str | None = None) -> dict[str, Any]:
     """Get family-specific training defaults from the config dataclass.
 
     Returns a dict of {field_name: default_value} for fields where the
-    family config differs from the base TrainConfig.
+    family config (``task``'s, when the family has per-task configs) differs
+    from the base TrainConfig.
     """
     from libreyolo.training.config import TrainConfig
 
-    config_cls = get_train_config_class(family)
+    config_cls = get_train_config_class(family, task)
     if config_cls is TrainConfig:
         return {}
 
@@ -365,16 +370,18 @@ def apply_family_defaults(
     mode: str,
     *,
     user_provided: set[str] | None = None,
+    task: str | None = None,
 ) -> dict[str, Any]:
     """Apply family-specific defaults to parameters that weren't explicitly set.
 
-    Discovers defaults from the model's TRAIN_CONFIG dataclass, no hardcoded
-    dicts. Only overrides values that came from Typer defaults (not user input).
+    Discovers defaults from the model's TRAIN_CONFIG dataclass (the one for
+    ``task``, see ``train_config_for_task``), no hardcoded dicts. Only
+    overrides values that came from Typer defaults (not user input).
     """
     if mode != "train":
         return params
 
-    family_diffs = get_family_defaults(family)
+    family_diffs = get_family_defaults(family, task)
     if not family_diffs:
         return params
 
@@ -549,6 +556,10 @@ def _build_rfdetr_train_kwargs(
 # user set.
 _FAMILY_RESOLVED_TRAIN_DEFAULTS = frozenset({"gtr", "instanthmr", "ppliteseg", "yolonas"})
 
+# The same for one task of a family: D-FINE semantic resolves its learning rate
+# per size and trains on the whole model canvas unless imgsz is set.
+_TASK_RESOLVED_TRAIN_DEFAULTS = frozenset({("dfine", "semantic")})
+
 # Families whose own train() restores a resumed run's saved settings and run
 # directory (RF-DETR has its own builder below). On resume the CLI passes only
 # the options the user set, as for RESUME_RESTORES_TRAIN_ARGS families.
@@ -570,7 +581,11 @@ def build_family_train_kwargs(
         family in _SELF_RESTORING_RESUME_FAMILIES
         or getattr(get_model_class(family), "RESUME_RESTORES_TRAIN_ARGS", False)
     )
-    if family in _FAMILY_RESOLVED_TRAIN_DEFAULTS or resume_restores:
+    if (
+        family in _FAMILY_RESOLVED_TRAIN_DEFAULTS
+        or (family, task) in _TASK_RESOLVED_TRAIN_DEFAULTS
+        or resume_restores
+    ):
         from .aliases import train_aliases
 
         aliases = train_aliases(task)

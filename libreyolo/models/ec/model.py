@@ -693,6 +693,9 @@ class LibreEC(BaseModel):
                         else ""
                     )
                 )
+            # A class-count or keypoint rebuild above replaces the module with a
+            # fresh one in training mode; leave it in eval, as the base loader does.
+            self.model.to(self.device).eval()
         except RuntimeError:
             raise
         except Exception as e:

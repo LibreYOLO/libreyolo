@@ -37,6 +37,8 @@ in preflight.
 | dexined | edge | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | available |  | ✓ |  |  |
 | dfine | detect | ✓ | ✓ |  | available | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |
 | dfine | segment | ✓ | ✓ |  | available | ✓ |  |  |  |  |  |  |  |  |
+| dfine | semantic | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
+| dfine | pose | ✓ | ✓ |  | available | available |  |  |  |  |  |  |  |  |
 | diffusion_policy | act |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | dinodetr | detect | ✓ | available | available | available | available |  |  |  |  |  |  |  |  |
 | dinov2 | semantic | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
@@ -295,6 +297,10 @@ A check mark applies only under any constraint listed here.
 - `dfine` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
 - `dfine` / `detect` / `coreai`: fixed export canvas; trained LibreDFINEn weights are covered on macOS 27 by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `dfine` / `segment` / `openvino`: fixed export canvas
+- `dfine` / `semantic` / `onnx`: FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched to it; the backend resizes the logits bilinearly to the source and takes the argmax, as predict())
+- `dfine` / `semantic` / `torchscript`: FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched to it; the backend resizes the logits bilinearly to the source and takes the argmax, as predict())
+- `dfine` / `pose` / `onnx`: fixed export canvas; the keypoint-quality rescoring runs inside the graph, the backend decodes (logits, boxes, keypoints) as predict()
+- `dfine` / `pose` / `torchscript`: fixed export canvas; the keypoint-quality rescoring runs inside the graph, the backend decodes (logits, boxes, keypoints) as predict()
 - `dinodetr` / `detect` / `onnx`: FP32, fixed square input, ONNX opset 17
 - `dinov2` / `semantic` / `onnx`: fixed 518x518 input
 - `dinov2` / `semantic` / `torchscript`: fixed 518x518 input
@@ -637,6 +643,8 @@ These converter paths are callable with the recorded validation context.
 - `dexined` / `edge` / `axelera`: INT8 export compiled with Axelera's toolchain; the whole DexiNed graph runs on the Metis AIPU and the host resizes the fused edge probability map. Supported, not validated: measured as fidelity to FP32 (no BIPED ground truth was used): on 300 COCO val2017 images at 352 px the device edge maps keep cosine 0.997 and edge-pixel F1 0.965 at 0.5 against FP32 (docs/axelera.md). Weights: LibreYOLO neither hosts nor downloads the upstream checkpoint (MIT code; trained on BIPED, whose terms are non-commercial); the user supplies it and converts it locally. Constraint: supported sizes: b (measured fidelity, SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 352x352 input
 - `dfine` / `detect` / `tensorrt`: A published Apache-2.0 trained checkpoint exports and reloads, but public top-k class membership changes after TensorRT 10.16 FP32 conversion.
 - `dfine` / `segment` / `tensorrt`: A published Apache-2.0 trained segmentation checkpoint exports and reloads, but public top-k class membership changes after TensorRT 10.16 FP32 conversion.
+- `dfine` / `pose` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
+- `dfine` / `pose` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
 - `dinodetr` / `detect` / `torchscript`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `dinodetr` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `dinodetr` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
@@ -1014,6 +1022,26 @@ These converter paths are callable with the recorded validation context.
 - `dfine` / `segment` / `tflite`: onnx2tf flatbuffer-direct lowering crashes in GatherElements shape handling with an axis IndexError.
 - `dfine` / `segment` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
 - `dfine` / `segment` / `coreai`: This family and task have not been validated for Core AI export.
+- `dfine` / `semantic` / `executorch`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `tensorrt`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `openvino`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `paddle`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `mnn`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `rknn`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `axelera`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `ncnn`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `tflite`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `coreml`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `semantic` / `coreai`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
+- `dfine` / `pose` / `executorch`: Pose runs the same deformable-attention decoder as detection, whose strict capture reaches an untraceable ContextVar read; not measured separately for pose.
+- `dfine` / `pose` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.
+- `dfine` / `pose` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
+- `dfine` / `pose` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
+- `dfine` / `pose` / `axelera`: This family and task have not been compiled or measured on Axelera Metis; docs/axelera.md lists the supported ones.
+- `dfine` / `pose` / `ncnn`: NCNN export is not supported for D-FINE: the model requires decoder or sampling operations unavailable in NCNN. Use ONNX, OpenVINO, TorchScript, or TensorRT instead.
+- `dfine` / `pose` / `tflite`: This family and task have not been validated through the ONNX-to-TFLite path.
+- `dfine` / `pose` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
+- `dfine` / `pose` / `coreai`: This family and task have not been validated for Core AI export.
 - `diffusion_policy` / `act` / `onnx`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `torchscript`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `executorch`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).

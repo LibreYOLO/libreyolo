@@ -1194,11 +1194,41 @@ D-FINE-seg (ArgoHA)
 Source: https://github.com/ArgoHA/D-FINE-seg
 License: Apache License 2.0
 Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
+Commit: 87169a0 (semantic and keypoint heads)
 Used for: D-FINE instance-segmentation mask decoder/head, mask matching,
-          mask loss, and postprocess references
-          (libreyolo/models/dfine/, libreyolo/postprocess/dfine.py).
+          mask loss, and postprocess references; the dense semantic head,
+          the keypoint head and keypoint decoder, and the row-major encoder
+          position embedding of the semantic and keypoint checkpoints;
+          keypoint losses, matching cost and augmentation recipe, and the
+          semantic loss, optimizer grouping, OneCycle schedule and training
+          recipe (libreyolo/models/dfine/, libreyolo/postprocess/dfine.py,
+          libreyolo/preprocess/dfine.py, weights/convert_dfine_weights.py,
+          weights/parity_dfine_seg.py). Upstream's mosaic affine warp and
+          its box filter are not ported.
           The repository maintainer approved reuse with attribution in
           ArgoHA/D-FINE-seg#70.
+
+--------------------------------------------------------------------
+Muon optimizer (Keller Jordan, modded-nanogpt)
+--------------------------------------------------------------------
+Source: https://github.com/KellerJordan/modded-nanogpt
+License: MIT License
+Copyright (c) 2024 Keller Jordan
+Used for: the Muon update of MuonWithAuxAdam
+          (libreyolo/models/dfine/sem_trainer.py), by way of D-FINE-seg's
+          dfine_seg/model/muon.py, which adapts the modded-nanogpt
+          single-device reference.
+
+--------------------------------------------------------------------
+Adan optimizer (sail-sg)
+--------------------------------------------------------------------
+Source: https://github.com/sail-sg/Adan
+License: Apache License 2.0
+Copyright 2022 Garena Online Private Limited
+Used for: the Adan update of MuonWithAuxAdam
+          (libreyolo/models/dfine/sem_trainer.py), by way of D-FINE-seg's
+          dfine_seg/model/muon.py, which follows the sail-sg single-tensor
+          reference.
 
 --------------------------------------------------------------------
 Dome-DETR (RicePasteM)

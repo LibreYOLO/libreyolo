@@ -841,13 +841,42 @@ TinyFormer (Apache License 2.0)
     DINOv3-derived backbone parameters).
 
 D-FINE-seg (Apache License 2.0)
-    Path:    libreyolo/models/dfine/, libreyolo/postprocess/dfine.py
+    Path:    libreyolo/models/dfine/, libreyolo/postprocess/dfine.py,
+             libreyolo/preprocess/dfine.py, weights/convert_dfine_weights.py,
+             weights/parity_dfine_seg.py
     Source:  https://github.com/ArgoHA/D-FINE-seg
+             (semantic and keypoint heads from commit 87169a0)
 
     LibreDFINE segment support adapts D-FINE-seg's mask decoder/head,
     mask matching, mask loss, and mask postprocess references. The
+    semantic task ports its dense semantic head and the pose task its
+    keypoint head and keypoint decoder, with the row-major encoder
+    position embedding those checkpoints were trained with. Training
+    ports the keypoint losses, the keypoint matching cost and the
+    keypoint augmentation recipe (pose_trainer.py, pose_transforms.py,
+    loss.py, matcher.py), and the semantic loss, optimizer grouping,
+    OneCycle schedule and training recipe (sem_loss.py, sem_trainer.py).
+    Upstream's mosaic affine warp and its box filter are not ported. The
     D-FINE-seg repository is Apache-2.0; its maintainer approved reuse
     with attribution in ArgoHA/D-FINE-seg#70.
+
+Muon optimizer (MIT License)
+    Path:    libreyolo/models/dfine/sem_trainer.py (MuonWithAuxAdam)
+    Source:  https://github.com/KellerJordan/modded-nanogpt
+    Copyright (c) 2024 Keller Jordan
+
+    The Muon update (Newton-Schulz orthogonalized momentum) reaches
+    LibreYOLO through D-FINE-seg's dfine_seg/model/muon.py, which adapts
+    Keller Jordan's modded-nanogpt single-device reference.
+
+Adan optimizer (Apache License 2.0)
+    Path:    libreyolo/models/dfine/sem_trainer.py (MuonWithAuxAdam)
+    Source:  https://github.com/sail-sg/Adan
+    Copyright 2022 Garena Online Private Limited
+
+    The Adan update reaches LibreYOLO through D-FINE-seg's
+    dfine_seg/model/muon.py, which follows the sail-sg single-tensor
+    reference implementation.
 
 EdgeTAM runtime preprocessing and Transformers checkpoint converter (Apache License 2.0)
     Path:    libreyolo/models/sam/edgetam.py,

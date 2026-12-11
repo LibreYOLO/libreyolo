@@ -4,6 +4,11 @@ Ported from D-FINE (https://github.com/Peterande/D-FINE).
 Copyright (c) 2024 The D-FINE Authors. All Rights Reserved.
 Modified from RT-DETR (https://github.com/lyuwenyu/RT-DETR).
 Copyright (c) 2023 lyuwenyu. All Rights Reserved.
+Keypoint losses (``loss_kpts`` and the keypoint decoder / keypoint
+denoising terms in ``forward``) adapted from D-FINE-seg
+(https://github.com/ArgoHA/D-FINE-seg, Apache-2.0, commit 87169a0,
+``dfine_seg/model/dfine_criterion.py``).
+Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
 
 Differences from upstream:
 - ``@register()`` / ``__share__`` / ``__inject__`` stripped — ctor takes
@@ -27,6 +32,7 @@ import torchvision
 
 from .box_ops import box_cxcywh_to_xyxy, box_iou, generalized_box_iou
 from .fdr import bbox2distance
+from .matcher import BOX_AREA_FACTOR, kpt_oks
 
 
 def _is_dist_available_and_initialized() -> bool:
@@ -67,9 +73,19 @@ class DFINECriterion(nn.Module):
         boxes_weight_format=None,
         share_matched_indices=False,
         distributed_normalize=True,
+        kpt_sigmas=None,
+        kpt_visibility=True,
+        kpt_aspect=1.0,
     ):
+        """``kpt_sigmas`` are the per-point OKS sigmas of the ``"kpts"`` loss;
+        ``kpt_visibility`` says the labels carry visibility flags (else no
+        ``loss_kpt_visible``); ``kpt_aspect`` is the input W / H, so
+        ``loss_kpt_oks`` is the pixel-space OKS."""
         super().__init__()
         self.distributed_normalize = distributed_normalize
+        self.kpt_sigmas = kpt_sigmas
+        self.kpt_visibility = kpt_visibility
+        self.kpt_aspect = kpt_aspect
         self.num_classes = num_classes
         self.matcher = matcher
         self.weight_dict = weight_dict
@@ -379,6 +395,84 @@ class DFINECriterion(nn.Module):
             ),
         }
 
+    def loss_kpts(self, outputs, targets, indices, num_boxes):
+        """Keypoint losses of the matched queries.
+
+        Coordinates only count labeled points (flag > 0):
+
+        - ``loss_kpt_l1``: L1 normalized by the GT box size, mean over the
+          instance's labeled points.
+        - ``loss_kpt_oks``: 1 - OKS (area = ``BOX_AREA_FACTOR`` x GT box).
+        - ``loss_kpt_presence``: BCE of the presence logit against flag > 0
+          over all K slots.
+        - ``loss_kpt_visible``: BCE of the visible logit against flag == 2
+          over labeled points, only when the labels carry visibility flags.
+        - ``loss_kpt_quality``: BCE of the quality logit towards the achieved
+          OKS, refined queries only (keypoint decoder outputs).
+        - ``loss_kpt_nll``: Laplace NLL of the box-normalized residual with
+          the learned log scale; only with a nonzero weight and 6-channel
+          (keypoint decoder, training) points.
+
+        Coordinate, visible and quality losses average over instances with
+        labeled points, presence over all matched instances (``num_boxes``).
+        """
+        if "pred_kpts" not in outputs:
+            return {}
+        idx = self._get_src_permutation_idx(indices)
+        src = outputs["pred_kpts"][idx].float()  # [M, K, C]: x, y, presence, visible
+        tgt = torch.cat([t["kpts"][j] for t, (_, j) in zip(targets, indices)]).float()
+        boxes = torch.cat([t["boxes"][j] for t, (_, j) in zip(targets, indices)]).float()
+
+        labeled = tgt[..., 2] > 0  # [M, K]
+        n_labeled = labeled.sum(-1).clamp(min=1)
+        n_inst = labeled.any(-1).sum().clamp(min=1)
+        wh = boxes[:, None, 2:].clamp(min=1e-6)
+        l1 = ((src[..., :2] - tgt[..., :2]).abs() / wh).sum(-1)
+        area = boxes[:, 2] * boxes[:, 3] * BOX_AREA_FACTOR
+        sigmas = torch.as_tensor(self.kpt_sigmas, device=src.device)
+        oks = kpt_oks(src[..., :2], tgt[..., :2], labeled, area, sigmas, self.kpt_aspect)
+        presence = F.binary_cross_entropy_with_logits(
+            src[..., 2], labeled.float(), reduction="none"
+        )
+        losses = {
+            "loss_kpt_l1": ((l1 * labeled).sum(-1) / n_labeled).sum() / n_inst,
+            "loss_kpt_oks": ((1 - oks) * labeled.any(-1)).sum() / n_inst,
+            "loss_kpt_presence": presence.mean(-1).sum() / num_boxes,
+        }
+        if self.kpt_visibility:
+            visible = F.binary_cross_entropy_with_logits(
+                src[..., 3], (tgt[..., 2] == 2).float(), reduction="none"
+            )
+            losses["loss_kpt_visible"] = (
+                (visible * labeled).sum(-1) / n_labeled
+            ).sum() / n_inst
+        if "pred_kpt_quality" in outputs:
+            quality = outputs["pred_kpt_quality"][idx].float()
+            mask = (quality[:, 1] > 0) & labeled.any(-1)
+            bce = F.binary_cross_entropy_with_logits(
+                quality[:, 0], oks.detach(), reduction="none"
+            )
+            losses["loss_kpt_quality"] = (bce * mask).sum() / mask.sum().clamp(min=1)
+        if src.shape[-1] == 6 and self.weight_dict.get("loss_kpt_nll", 0):
+            log_b = src[..., 4:].clamp(min=-7)
+            r = (src[..., :2] - tgt[..., :2]).abs() / wh
+            nll = (log_b + r * torch.exp(-log_b)).sum(-1)
+            losses["loss_kpt_nll"] = ((nll * labeled).sum(-1) / n_labeled).sum() / n_inst
+        return losses
+
+    def _kpt_dn_indices(self, kpt_dn_outputs, targets):
+        """Keypoint denoising matches: slot ``g * M + j`` of every image is GT
+        ``j`` of group ``g`` (``M`` = most GTs in one image)."""
+        device = kpt_dn_outputs[0]["pred_kpts"].device
+        m = max(len(t["labels"]) for t in targets)
+        groups = kpt_dn_outputs[0]["pred_kpts"].shape[1] // m
+        dn_indices = []
+        for t in targets:
+            gt = torch.arange(len(t["labels"]), device=device)
+            src = (torch.arange(groups, device=device)[:, None] * m + gt).flatten()
+            dn_indices.append((src, gt.repeat(groups)))
+        return dn_indices
+
     def _get_src_permutation_idx(self, indices):
         batch_idx = torch.cat(
             [torch.full_like(src, i) for i, (src, _) in enumerate(indices)]
@@ -459,6 +553,7 @@ class DFINECriterion(nn.Module):
             "vfl": self.loss_labels_vfl,
             "local": self.loss_local,
             "masks": self.loss_masks,
+            "kpts": self.loss_kpts,
         }
         assert loss in loss_map, f"do you really want to compute {loss} loss?"
         return loss_map[loss](outputs, targets, indices, num_boxes, **kwargs)
@@ -565,6 +660,34 @@ class DFINECriterion(nn.Module):
                     }
                     l_dict = {k + f"_aux_{i}": v for k, v in l_dict.items()}
                     losses.update(l_dict)
+
+        # Keypoint decoder input and intermediate layers, on the final layer's
+        # matching. Only for a criterion built with the "kpts" loss (upstream
+        # runs these loops whenever the outputs carry them).
+        with_kpts = "kpts" in self.losses
+        for i, kpt_outputs in enumerate(
+            outputs.get("kpt_aux_outputs", []) if with_kpts else []
+        ):
+            l_dict = self.loss_kpts(kpt_outputs, targets, indices, num_boxes)
+            losses.update(
+                {
+                    f"{k}_kpt_{i}": v * self.weight_dict[k]
+                    for k, v in l_dict.items()
+                    if k in self.weight_dict
+                }
+            )
+        # Keypoint denoising (train-only): GT points plus noise, per layer.
+        if with_kpts and outputs.get("kpt_dn_outputs"):
+            dn_indices = self._kpt_dn_indices(outputs["kpt_dn_outputs"], targets)
+            for i, kpt_outputs in enumerate(outputs["kpt_dn_outputs"]):
+                l_dict = self.loss_kpts(kpt_outputs, targets, dn_indices, num_boxes)
+                losses.update(
+                    {
+                        f"{k}_kpt_dn_{i}": v * self.weight_dict[k]
+                        for k, v in l_dict.items()
+                        if k in self.weight_dict
+                    }
+                )
 
         if "pre_outputs" in outputs:
             aux_outputs = outputs["pre_outputs"]

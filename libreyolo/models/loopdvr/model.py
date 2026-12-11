@@ -99,6 +99,10 @@ class LibreLoopDVR(BaseModel):
     val_preprocessor_class = ECValPreprocessor
 
     @classmethod
+    def train_config_for_task(cls, task):
+        return cls._TASK_TRAIN_CONFIGS.get(task, LoopDVRConfig)
+
+    @classmethod
     def can_load(cls, weights_dict: dict) -> bool:
         """Fingerprint LoopDVR's looped ViT backbone and per-iteration adapters.
 
@@ -236,7 +240,7 @@ class LibreLoopDVR(BaseModel):
             task=resolved_task,
             **kwargs,
         )
-        self.TRAIN_CONFIG = self._TASK_TRAIN_CONFIGS.get(self.task, LoopDVRConfig)
+        self.TRAIN_CONFIG = self.train_config_for_task(self.task)
         if checkpoint is not None:
             self._cache_checkpoint_train_config(checkpoint)
         if self.task == "pose":
@@ -700,6 +704,9 @@ class LibreLoopDVR(BaseModel):
                         else ""
                     )
                 )
+            # A class-count or keypoint rebuild above replaces the module with a
+            # fresh one in training mode; leave it in eval, as the base loader does.
+            self.model.to(self.device).eval()
         except RuntimeError:
             raise
         except Exception as e:

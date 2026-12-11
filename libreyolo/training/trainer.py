@@ -109,6 +109,9 @@ RECTANGULAR_TRAINING_FAMILIES = {
     # DDRNet's high-resolution branch runs at stride 8 and every fusion
     # resizes the context branch to it, so any multiple of 8 lines them up.
     "ddrnet": 8,
+    # D-FINE-seg trains its Cityscapes semantic models on the whole 1024x2048
+    # frame; the encoder's deepest map is stride 32. Detection stays square.
+    "dfine": 32,
 }
 # Tasks each family may train on rectangularly. Detection is the historical
 # case and stays the default; a family whose rectangular support is not
@@ -117,6 +120,7 @@ RECTANGULAR_TRAINING_TASKS = {
     "ppliteseg": frozenset({"semantic"}),
     "unet": frozenset({"semantic"}),
     "ddrnet": frozenset({"semantic"}),
+    "dfine": frozenset({"semantic"}),
 }
 _DEFAULT_RECTANGULAR_TRAINING_TASKS = frozenset({"detect"})
 
@@ -305,10 +309,12 @@ class BaseTrainer(ABC):
         self.current_epoch = 0
         self.current_iter = 0
 
-        # Metric tracking
+        # Metric tracking. best_mAP50_95 holds the best value of the task's
+        # selection metric (mIoU, top-1, ...), named by best_metric_name.
         self.best_mAP50_95 = 0.0
         self.best_mAP50 = 0.0
         self.best_epoch = 0
+        self.best_metric_name: Optional[str] = None
         self.final_loss = 0.0
         self.epoch_losses: List[float] = []
         self.epoch_events: List[TrainEpochEvent] = []
@@ -2452,6 +2458,7 @@ class BaseTrainer(ABC):
             "epoch_metrics": epoch_metrics,
             "best_mAP50": self.best_mAP50,
             "best_mAP50_95": self.best_mAP50_95,
+            "best_metric_name": getattr(self, "best_metric_name", None),
             "best_epoch": self.best_epoch,
             "save_dir": str(self.save_dir),
             "best_checkpoint": (
@@ -2731,6 +2738,7 @@ class BaseTrainer(ABC):
         is_best = self.best_epoch == 0 or best_metric > self.best_mAP50_95
         if is_best:
             self.best_mAP50_95 = best_metric
+            self.best_metric_name = self._best_metric_name(val_metrics)
             mAP50 = self._as_float(val_metrics.get("mAP50", 0.0))
             self.best_mAP50 = mAP50 if mAP50 is not None else 0.0
             self.best_epoch = epoch + 1
@@ -4444,6 +4452,7 @@ class BaseTrainer(ABC):
                 )
                 self.best_mAP50 = checkpoint.get("best_mAP50", 0.0)
                 self.best_epoch = checkpoint.get("best_epoch", 0)
+                self.best_metric_name = checkpoint_metric_key
                 logger.info(
                     f"Restored best metrics: mAP50={self.best_mAP50:.4f}, "
                     f"mAP50-95={self.best_mAP50_95:.4f} (epoch {self.best_epoch})"

@@ -63,6 +63,15 @@ def _model_ref_exists(model_path: str) -> bool:
     return path.parent == Path(".") and (Path("weights") / path.name).exists()
 
 
+# Task heads a D-FINE checkpoint of another task can initialize, and the
+# LibreDFINE flag that makes the transfer explicit. GTR only transfers to segment.
+_DFINE_TRANSFER_FLAGS = {
+    "segment": "allow_detect_to_segment_transfer",
+    "pose": "allow_detect_to_pose_transfer",
+    "semantic": "allow_detect_to_semantic_transfer",
+}
+
+
 def _create_explicit_task_train_model(
     *,
     family: str | None,
@@ -123,7 +132,9 @@ def _create_explicit_task_train_model(
     train_task = normalize_task(task) if task is not None else filename_task
     if train_task is None:
         return None
-    if family in ("dfine", "gtr") and train_task != "segment":
+    if family == "gtr" and train_task != "segment":
+        return None
+    if family == "dfine" and train_task not in _DFINE_TRANSFER_FLAGS:
         return None
     if task is None and filename_task == train_task and _model_ref_exists(model_path):
         return None
@@ -131,7 +142,7 @@ def _create_explicit_task_train_model(
     size = model_cls.detect_size_from_filename(Path(model_path).name)
     if size is None:
         return None
-    if family in ("dfine", "gtr") and train_task == "segment":
+    if family in ("dfine", "gtr") and train_task in _DFINE_TRANSFER_FLAGS:
         if not _model_ref_exists(model_path):
             # Published weights (LibreDFINEn-seg.pt or a detect checkpoint used
             # as transfer source) must auto-download here; falling through to
@@ -146,16 +157,16 @@ def _create_explicit_task_train_model(
                 download_weights(str(dl_path), size)
                 model_path = str(dl_path)
         if _model_ref_exists(model_path):
-            # Detect checkpoints are legal segment-training starting points,
-            # but only as an explicit transfer (the mask head starts
-            # untrained). Seg checkpoints carry mask keys and load normally;
-            # the flag is inert for them.
+            # Detect checkpoints are legal segment / pose / semantic training
+            # starting points (segment ones too, for semantic), but only as an
+            # explicit transfer: the new head starts untrained. Checkpoints of
+            # the requested task load normally; the flag is inert for them.
             return model_cls(
                 model_path,
                 size=size,
                 task=train_task,
                 device=device,
-                allow_detect_to_segment_transfer=True,
+                **{_DFINE_TRANSFER_FLAGS[train_task]: True},
             )
     if family == "rfdetr" and train_task == "segment":
         # RF-DETR has no detect->segment transfer, so segment training starts
@@ -260,30 +271,39 @@ def _create_rfdetr_pose_from_loaded_detect_model(
     )
 
 
-def _create_dfine_segment_from_loaded_detect_model(
+def _create_dfine_task_from_loaded_model(
     loaded_model,
     *,
+    task: str,
     model_path: str,
     device: str,
 ):
-    """Switch an already-loaded D-FINE/GTR detect checkpoint to the segment architecture."""
-    family = get_loaded_model_family(loaded_model)
-    if family not in ("dfine", "gtr"):
-        return None
-    if getattr(loaded_model, "task", "detect") != "detect":
-        return None
+    """Switch an already-loaded D-FINE/GTR checkpoint to another task's architecture.
 
+    Detect weights start segment, pose or semantic training; segment weights
+    also start semantic training (the mask fuser carries over). GTR only
+    switches detect to segment.
+    """
+    family = get_loaded_model_family(loaded_model)
+    loaded_task = getattr(loaded_model, "task", "detect")
     if family == "gtr":
+        if (loaded_task, task) != ("detect", "segment"):
+            return None
         from libreyolo.models.gtr.model import LibreGTR as model_cls
-    else:
+    elif family == "dfine":
+        sources = ("detect", "segment") if task == "semantic" else ("detect",)
+        if task not in _DFINE_TRANSFER_FLAGS or loaded_task not in sources:
+            return None
         from libreyolo.models.dfine.model import LibreDFINE as model_cls
+    else:
+        return None
 
     return model_cls(
         model_path,
         size=getattr(loaded_model, "size", None),
-        task="segment",
+        task=task,
         device=device,
-        allow_detect_to_segment_transfer=True,
+        **{_DFINE_TRANSFER_FLAGS[task]: True},
     )
 
 
@@ -299,6 +319,11 @@ def _create_yolo9_task_from_loaded_model(loaded_model, task: str, device: str):
     if size is None:
         return None
     return LibreYOLO9(None, size=size, task=task, device=device)
+
+
+def _names_a_task_metric(name: str | None) -> bool:
+    """Whether a run picked its best epoch on a non-mAP metric (mIoU, top-1, ...)."""
+    return bool(name) and name.startswith("metrics/") and "mAP" not in name
 
 
 def _resolve_train_task(
@@ -774,9 +799,10 @@ def train_cmd(
                     model_path=model_path,
                     device=model_device,
                 )
-            if replacement is None and normalized_task == "segment":
-                replacement = _create_dfine_segment_from_loaded_detect_model(
+            if replacement is None and normalized_task in _DFINE_TRANSFER_FLAGS:
+                replacement = _create_dfine_task_from_loaded_model(
                     loaded_model,
+                    task=normalized_task,
                     model_path=model_path,
                     device=model_device,
                 )
@@ -867,12 +893,12 @@ def train_cmd(
         "log_interval": log_interval,
         "allow_download_scripts": allow_download_scripts,
     }
+    train_task = _resolve_train_task(normalized_task, loaded_model, family, model_path)
     if family:
         params = apply_family_defaults(
-            params, family, "train", user_provided=user_provided
+            params, family, "train", user_provided=user_provided, task=train_task
         )
 
-    train_task = _resolve_train_task(normalized_task, loaded_model, family, model_path)
     if train_task == "classify" and "mixup" not in user_provided:
         # The Typer default (1.0) is the detection mixup_prob default. On a
         # classification model the CLI ``mixup`` is the batch-MixUp knob,
@@ -1147,6 +1173,7 @@ def train_cmd(
         epochs_completed = len(epoch_losses)
     best_mAP50 = results.get("best_mAP50", None)
     best_mAP50_95 = results.get("best_mAP50_95", None)
+    best_metric_name = results.get("best_metric_name")
     best_epoch = results.get("best_epoch", None)
     save_dir = results.get("save_dir") or results.get(
         "output_dir", f"{project}/{params['name']}"
@@ -1167,6 +1194,7 @@ def train_cmd(
             if best_mAP50 is not None
             else None
         ),
+        "best_metric_name": best_metric_name,
         "best_weights": best_weights,
         "last_weights": last_weights,
         "training_time_hours": round(training_hours, 2),
@@ -1177,7 +1205,14 @@ def train_cmd(
         lines = [
             f"Training complete: {epochs_completed} epochs in {training_hours:.2f}h",
         ]
-        if best_mAP50 is not None:
+        if best_mAP50 is not None and _names_a_task_metric(best_metric_name):
+            # Classify, semantic, depth and restore runs select on one metric
+            # (top-1, mIoU, ...), which the mAP fields only carry.
+            lines.append(
+                f"Best results at epoch {best_epoch}:\n"
+                f"  {best_metric_name.rsplit('/', 1)[-1]}: {best_mAP50_95:.4f}"
+            )
+        elif best_mAP50 is not None:
             lines.append(
                 f"Best results at epoch {best_epoch}:\n"
                 f"  mAP50: {best_mAP50:.4f}  mAP50-95: {best_mAP50_95:.4f}"

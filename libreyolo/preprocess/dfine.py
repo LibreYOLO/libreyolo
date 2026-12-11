@@ -33,4 +33,24 @@ def preprocess_numpy(
     return arr.transpose(2, 0, 1), 1.0
 
 
-__all__ = ["preprocess_numpy"]
+def preprocess_cv2_numpy(
+    img_rgb_hwc: np.ndarray,
+    input_size: int | Tuple[int, int] = 640,
+) -> Tuple[np.ndarray, float]:
+    """Preprocess an RGB HWC uint8 array for the D-FINE-seg models (segment, semantic, pose).
+
+    OpenCV ``INTER_LINEAR`` stretch to ``input_size`` (square ``int`` or
+    ``(height, width)``) and ``uint8 / 255``: the preprocessing D-FINE-seg
+    trains and predicts with, the D-FINE validation preprocessing, and the
+    same ops as the exported backends, so PyTorch and exported models see
+    identical tensors.
+    """
+    import cv2
+
+    height, width = imgsz_to_hw(input_size)
+    resized = cv2.resize(img_rgb_hwc, (width, height), interpolation=cv2.INTER_LINEAR)
+    chw = np.ascontiguousarray(resized.astype(np.float32).transpose(2, 0, 1) / 255.0)
+    return chw, 1.0
+
+
+__all__ = ["preprocess_cv2_numpy", "preprocess_numpy"]

@@ -541,6 +541,46 @@ def test_train_rfdetr_actual_call_uses_reported_defaults(monkeypatch, tmp_path):
     assert data["epochs_completed"] == 100
 
 
+@pytest.mark.parametrize(
+    "metric_name,expected",
+    [
+        ("metrics/mIoU", "  mIoU: 0.7000"),
+        ("metrics/accuracy_top1", "  accuracy_top1: 0.7000"),
+        ("metrics/mAP50-95", "  mAP50: 0.8000  mAP50-95: 0.7000"),
+        ("loss/val", "  mAP50: 0.8000  mAP50-95: 0.7000"),
+        (None, "  mAP50: 0.8000  mAP50-95: 0.7000"),
+    ],
+)
+def test_train_summary_names_the_selection_metric(
+    monkeypatch, tmp_path, metric_name, expected
+):
+    """Semantic, classify, depth and restore runs report their own metric."""
+
+    class _Model:
+        FAMILY = "rfdetr"
+        device = "cpu"
+
+        def train(self, data, **kwargs):
+            return {
+                "best_mAP50": 0.8,
+                "best_mAP50_95": 0.7,
+                "best_metric_name": metric_name,
+                "best_epoch": 3,
+                "output_dir": str(tmp_path),
+            }
+
+    monkeypatch.setattr(
+        "libreyolo.cli.commands.train.load_model_or_exit",
+        lambda out, model, model_path, device: _Model(),
+    )
+    result = runner.invoke(
+        _make_app(),
+        ["data=dummy.yaml", "model=LibreRFDETRm.pt", f"project={tmp_path}"],
+    )
+    assert result.exit_code == 0, result.output
+    assert f"Best results at epoch 3:\n{expected}\n" in result.output
+
+
 def test_train_rfdetr_scheduler_override_reaches_trainer(monkeypatch, tmp_path):
     app = _make_app()
     captured = {}
