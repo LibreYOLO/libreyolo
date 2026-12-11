@@ -134,6 +134,16 @@ _W8A16_DETECTORS = [
     pytest.param("deformable_detr", "r50ss", "LibreDeformableDETRr50ss.pt", "79", 0.8, marks=pytest.mark.deformable_detr),
     pytest.param("deformable_detr", "r50ss", "LibreDeformableDETRr50ss.pt", "qcs6490", 0.8, marks=pytest.mark.deformable_detr),
     pytest.param("yolo1", "b", "LibreYOLO1b.pt", "qcs6490", 0.8),
+    # Darknet tiny stride-1 max-pools pad with finfo.min; that sentinel is
+    # folded into MaxPool pads before quantization. YOLOv2-tiny on dog.jpg: the
+    # 3 confident objects (0.64-0.74) all match; native also scores a person
+    # at 0.245 and a car at 0.230, which W8A16 lifts just over conf=0.25.
+    pytest.param("yolo2", "t", "LibreYOLO2t.pt", "79", 0.6),
+    pytest.param("yolo2", "t", "LibreYOLO2t.pt", "qcs6490", 0.6),
+    pytest.param("yolo3", "t", "LibreYOLO3t.pt", "79", 0.8),
+    pytest.param("yolo3", "t", "LibreYOLO3t.pt", "qcs6490", 0.8),
+    pytest.param("efficientdet", "d0", "LibreEfficientDetd0.pt", "79", 0.8, marks=pytest.mark.efficientdet),
+    pytest.param("efficientdet", "d0", "LibreEfficientDetd0.pt", "qcs6490", 0.8, marks=pytest.mark.efficientdet),
     pytest.param("yolo1", "b", "LibreYOLO1b.pt", "79", 0.8),
     pytest.param("rfdetr", "n", "LibreRFDETRn.pt", "qcs6490", 0.8, marks=pytest.mark.rfdetr),
     pytest.param("rtdetrv4", "s", "LibreRTDETRv4s.pt", "qcs6490", 0.8, marks=pytest.mark.rtdetrv4),
@@ -196,6 +206,10 @@ _W8A16_SEMANTIC_MODELS = [
     # deeplabv3 and segformer require HTP v69+ VTCM capacity for W8A16.
     pytest.param("deeplabv3", "mv3", "LibreDeepLabv3mv3-sem.pt", "79", 0.90, marks=pytest.mark.deeplabv3),
     pytest.param("segformer", "b0", "LibreSegformerb0-sem.pt", "79", 0.90),
+    # UNet needs one shared range per skip Concat (HTP fuses the Conv+ReLU
+    # producers into the Concat buffer and drops their requantization).
+    pytest.param("unet", "s", "LibreUNets-sem.pt", "79", 0.90, marks=pytest.mark.unet),
+    pytest.param("unet", "s", "LibreUNets-sem.pt", "qcs6490", 0.90, marks=pytest.mark.unet),
 ]
 
 # Export canvas overrides for semantic models whose default canvas is large.
@@ -281,6 +295,7 @@ _W8A16_ZERO_SHOT_MODELS = [
 # parity is checked on the raw graph outputs instead.
 _W8A16_RAW_OUTPUT_MODELS = [
     pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "79"),
+    pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "qcs6490"),
 ]
 
 _FP16_RAW_OUTPUT_MODELS = [
@@ -992,6 +1007,7 @@ _W8A16_DENSE_MODELS = [
     pytest.param("eomt", "semantic", None, "79"),
     pytest.param("eomt", "semantic", None, "qcs6490"),
     pytest.param("moge2", "normal", 224, "79"),
+    pytest.param("moge2", "normal", 224, "qcs6490"),
     pytest.param("depth_anything3", "depth", 140, "79"),
     pytest.param("depth_anything3", "depth", 140, "qcs6490"),
 ]

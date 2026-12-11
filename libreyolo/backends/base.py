@@ -2213,7 +2213,7 @@ class BaseBackend(ABC):
     ):
         """Parse ``(B, 5000, 6)`` decoded EfficientDet candidates."""
         candidates = np.asarray(all_outputs[0])[0]
-        keep = (candidates[:, 4] > conf) & (candidates[:, 5] >= 0)
+        keep = (candidates[:, 4] > conf) & (candidates[:, 5] > -0.5)
         candidates = candidates[keep]
         if candidates.shape[0] == 0:
             return (
@@ -2225,7 +2225,9 @@ class BaseBackend(ABC):
         input_h, input_w = _imgsz_hw(effective_imgsz)
         boxes = candidates[:, :4].astype(np.float32, copy=True)
         scores = candidates[:, 4].astype(np.float32, copy=False)
-        class_ids = candidates[:, 5].astype(np.int64, copy=False)
+        # Class ids travel in a float column; quantized runtimes (QNN W8A16)
+        # return 2.0 as 1.9999, which truncation would turn into class 1.
+        class_ids = np.rint(candidates[:, 5]).astype(np.int64)
         boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, input_w)
         boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, input_h)
         if ratio is None or ratio <= 0:
@@ -2254,7 +2256,7 @@ class BaseBackend(ABC):
 
         boxes = det[:, :4].copy()
         scores = det[:, 4].astype(np.float32)
-        class_ids = det[:, 5].astype(np.int64)
+        class_ids = np.rint(det[:, 5]).astype(np.int64)
 
         input_h, input_w = _imgsz_hw(effective_imgsz)
         ratio, _, _, dx, dy = letterbox_geometry(

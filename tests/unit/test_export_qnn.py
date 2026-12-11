@@ -3017,3 +3017,168 @@ def test_cap_onnx_ir_version_lowers_only_newer_models(tmp_path):
     onnx.save(_model(9), str(older))
     assert _cap_onnx_ir_version(str(older)) is False
     assert onnx.load(str(older)).ir_version == 9
+
+
+def test_fold_neg_inf_pad_into_maxpool_exact_and_guarded(tmp_path):
+    """A dtype-minimum Pad before MaxPool folds into MaxPool pads, bit-exactly.
+
+    The Darknet tiny stride-1 max-pool pads with finfo(float32).min through an
+    un-simplified Constant -> Reshape -> Cast chain; left in the graph, W8A16
+    calibration gives that tensor the range [-3.4e38, max] and zeroes every
+    downstream activation.
+    """
+    import onnxruntime as ort
+
+    from libreyolo.export.qnn import _fold_neg_inf_pad_into_maxpool
+    from libreyolo.models.darknet.blocks import DarknetMaxPool
+
+    torch_path = tmp_path / "darknet_pool.onnx"
+    torch.onnx.export(
+        DarknetMaxPool(size=2, stride=1).eval(),
+        torch.randn(1, 3, 13, 13),
+        str(torch_path),
+        opset_version=13,
+        dynamo=False,
+        input_names=["x"],
+        output_names=["y"],
+    )
+    raw = torch_path.read_bytes()
+    assert any(n.op_type == "Pad" for n in onnx.load(str(torch_path)).graph.node)
+    assert _fold_neg_inf_pad_into_maxpool(str(torch_path)) == 1
+    folded = onnx.load(str(torch_path))
+    assert not any(n.op_type == "Pad" for n in folded.graph.node)
+    pool = next(n for n in folded.graph.node if n.op_type == "MaxPool")
+    assert list(helper.get_attribute_value(
+        next(a for a in pool.attribute if a.name == "pads")
+    )) == [0, 0, 1, 1]
+
+    arr = np.random.default_rng(0).standard_normal((1, 3, 13, 13)).astype(np.float32)
+    ref = ort.InferenceSession(raw, providers=["CPUExecutionProvider"]).run(None, {"x": arr})[0]
+    got = ort.InferenceSession(str(torch_path), providers=["CPUExecutionProvider"]).run(
+        None, {"x": arr}
+    )[0]
+    np.testing.assert_array_equal(got, ref)
+
+    # Guards: a finite pad value, or a non-MaxPool consumer, leaves the graph alone.
+    def _graph(pad_value, consumer):
+        x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 4, 4])
+        y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2, 4, 4])
+        inits = [
+            helper.make_tensor("pads", TensorProto.INT64, [8], [0, 0, 0, 0, 0, 0, 1, 1]),
+            helper.make_tensor("val", TensorProto.FLOAT, [], [pad_value]),
+        ]
+        pad = helper.make_node("Pad", ["x", "pads", "val"], ["p"], mode="constant")
+        if consumer == "MaxPool":
+            nxt = helper.make_node("MaxPool", ["p"], ["y"], kernel_shape=[2, 2], strides=[1, 1])
+        else:
+            nxt = helper.make_node("AveragePool", ["p"], ["y"], kernel_shape=[2, 2], strides=[1, 1])
+        g = helper.make_graph([pad, nxt], "g", [x], [y], initializer=inits)
+        return helper.make_model(g, opset_imports=[helper.make_opsetid("", 13)])
+
+    for value, consumer, expected in (
+        (0.0, "MaxPool", 0),
+        (-float(np.finfo(np.float32).max), "AveragePool", 0),
+        (-float("inf"), "MaxPool", 1),
+    ):
+        path = tmp_path / f"guard_{expected}_{consumer}.onnx"
+        onnx.save(_graph(value, consumer), str(path))
+        assert _fold_neg_inf_pad_into_maxpool(str(path)) == expected
+
+
+def test_concat_groups_include_direct_producers_for_all_mode(tmp_path):
+    """Mode "all" also shares one range across Concats fed straight by producers."""
+    from libreyolo.export.qnn import (
+        _QNN_SHARED_CONCAT_QPARAM_FAMILIES,
+        _concat_layout_chain_groups,
+    )
+
+    nodes = [
+        helper.make_node("Relu", ["x"], ["a"], name="skip_relu"),
+        helper.make_node("Sigmoid", ["x"], ["b"], name="up_sig"),
+        helper.make_node("Concat", ["a", "b"], ["y"], name="concat", axis=1),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "g",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 2, 2])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4, 2, 2])],
+    )
+    path = tmp_path / "direct.onnx"
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(path))
+
+    assert _concat_layout_chain_groups(str(path)) == []
+    assert _concat_layout_chain_groups(str(path), include_direct=True) == [["y", "a", "b"]]
+
+    split = tmp_path / "split.onnx"
+    _layout_concat_model(split, split_root=True)
+    assert _concat_layout_chain_groups(str(split), include_direct=True) == []
+
+    assert _QNN_SHARED_CONCAT_QPARAM_FAMILIES["rfdetr"] == "layout"
+    assert _QNN_SHARED_CONCAT_QPARAM_FAMILIES["unet"] == "all"
+
+
+def test_efficientdet_candidate_parser_rounds_quantized_class_ids():
+    """A W8A16 runtime returns class 2.0 as 1.9999; truncation would give class 1."""
+    from libreyolo.backends.base import BaseBackend
+
+    candidates = np.array(
+        [
+            [10.0, 10.0, 50.0, 60.0, 0.9, 1.9999],
+            [20.0, 20.0, 40.0, 40.0, 0.8, 16.0004],
+            [5.0, 5.0, 9.0, 9.0, 0.7, -0.0002],
+            [5.0, 5.0, 9.0, 9.0, 0.1, 3.0],
+        ],
+        dtype=np.float32,
+    )[None]
+    boxes, scores, cls = BaseBackend._parse_efficientdet(
+        [candidates], (100, 100), 100, 100, 0.25
+    )
+    assert cls.tolist() == [2, 16, 0]
+    assert scores.shape == (3,) and boxes.shape == (3, 4)
+
+
+def test_strip_identity_resize_exact_and_keeps_real_resizes(tmp_path):
+    """Same-size Resizes (sizes from a static Shape chain or unit scales) go, real ones stay."""
+    import onnxruntime as ort
+
+    from libreyolo.export.qnn import _strip_identity_resize
+
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 8, 8])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 3, 16, 16])
+    nodes = [
+        # sizes = Concat(Shape(x)[:2], [8, 8]) -> identity (MoGe encoder pattern)
+        helper.make_node("Shape", ["x"], ["shp"]),
+        helper.make_node("Slice", ["shp", "s0", "s2"], ["nc"]),
+        helper.make_node("Concat", ["nc", "hw"], ["sizes"], axis=0),
+        helper.make_node("Resize", ["x", "", "", "sizes"], ["r0"], mode="linear"),
+        # unit scales -> identity
+        helper.make_node("Resize", ["r0", "", "ones"], ["r1"], mode="cubic"),
+        helper.make_node("Relu", ["r1"], ["a"]),
+        # real 2x upsample -> kept
+        helper.make_node("Resize", ["a", "", "twos"], ["y"], mode="linear"),
+    ]
+    inits = [
+        helper.make_tensor("s0", TensorProto.INT64, [1], [0]),
+        helper.make_tensor("s2", TensorProto.INT64, [1], [2]),
+        helper.make_tensor("hw", TensorProto.INT64, [2], [8, 8]),
+        helper.make_tensor("ones", TensorProto.FLOAT, [4], [1, 1, 1, 1]),
+        helper.make_tensor("twos", TensorProto.FLOAT, [4], [1, 1, 2, 2]),
+    ]
+    model = helper.make_model(
+        helper.make_graph(nodes, "g", [x], [y], initializer=inits),
+        opset_imports=[helper.make_opsetid("", 18)],
+        ir_version=9,
+    )
+    path = tmp_path / "resize.onnx"
+    onnx.save(model, str(path))
+    raw = path.read_bytes()
+
+    assert _strip_identity_resize(str(path)) == 2
+    resizes = [n for n in onnx.load(str(path)).graph.node if n.op_type == "Resize"]
+    assert [n.output[0] for n in resizes] == ["y"]
+
+    arr = np.random.default_rng(0).standard_normal((1, 3, 8, 8)).astype(np.float32)
+    ref = ort.InferenceSession(raw, providers=["CPUExecutionProvider"]).run(None, {"x": arr})[0]
+    got = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, {"x": arr})[0]
+    np.testing.assert_array_equal(got, ref)
+    assert _strip_identity_resize(str(path)) == 0

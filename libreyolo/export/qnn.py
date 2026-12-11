@@ -1008,6 +1008,332 @@ def _strip_identity_nodes(onnx_path: str) -> int:
     return removed
 
 
+def _onnx_constant_array(
+    name: str, inits: dict[str, Any], const_nodes: dict[str, Any]
+) -> np.ndarray | None:
+    """Return the value of an initializer or ``Constant`` output, else ``None``."""
+    from onnx import numpy_helper
+
+    if name in inits:
+        return numpy_helper.to_array(inits[name])
+    node = const_nodes.get(name)
+    if node is None:
+        return None
+    if node.op_type != "Constant":
+        return None
+    for attr in node.attribute:
+        if attr.name == "value":
+            return numpy_helper.to_array(attr.t)
+        if attr.name == "value_float":
+            return np.asarray(attr.f, dtype=np.float32)
+        if attr.name == "value_floats":
+            return np.asarray(attr.floats, dtype=np.float32)
+        if attr.name == "value_ints":
+            return np.asarray(attr.ints, dtype=np.int64)
+    return None
+
+
+def _eval_constant_subgraph(
+    model_proto: Any,
+    name: str,
+    *,
+    max_nodes: int = 64,
+    static_shapes: dict[str, list[int]] | None = None,
+) -> np.ndarray | None:
+    """Evaluate ``name`` when it depends only on initializers and ``Constant`` nodes.
+
+    Un-simplified exports leave small constant chains (``Constant -> Reshape ->
+    Cast``) in front of shape-like inputs such as ``Pad`` pads. ``Shape`` of a
+    tensor listed in ``static_shapes`` counts as a constant. Returns ``None``
+    when the tensor depends on a graph input or the chain is larger than
+    ``max_nodes``.
+    """
+    import onnx
+    import onnxruntime as ort
+
+    graph = model_proto.graph
+    producers = {o: n for n in graph.node for o in n.output if o}
+    inits = {i.name: i for i in graph.initializer}
+    graph_inputs = {i.name for i in graph.input} - set(inits)
+    needed: list[Any] = []
+    seen: set[str] = set()
+    stack = [name]
+    while stack:
+        cur = stack.pop()
+        if cur in seen or cur in inits or not cur:
+            continue
+        seen.add(cur)
+        if cur in graph_inputs:
+            return None
+        node = producers.get(cur)
+        if node is None:
+            return None
+        if (
+            node.op_type == "Shape"
+            and static_shapes is not None
+            and node.input[0] in static_shapes
+        ):
+            attrs = {a.name: a.i for a in node.attribute}
+            dims = static_shapes[node.input[0]]
+            start = attrs.get("start", 0)
+            end = attrs.get("end", len(dims))
+            node = onnx.helper.make_node(
+                "Constant",
+                [],
+                [cur],
+                value=onnx.numpy_helper.from_array(
+                    np.asarray(dims[start:end], dtype=np.int64)
+                ),
+            )
+            needed.append(node)
+            continue
+        if node not in needed:
+            needed.append(node)
+            if len(needed) > max_nodes:
+                return None
+        stack.extend(node.input)
+    order = {o: i for i, n in enumerate(graph.node) for o in n.output}
+    needed.sort(key=lambda n: order.get(n.output[0], -1))
+    used_inits = [
+        inits[i] for n in needed for i in n.input if i in inits
+    ]
+    sub = onnx.helper.make_graph(
+        needed,
+        "const_eval",
+        [],
+        [onnx.ValueInfoProto(name=name)],
+        initializer=list({i.name: i for i in used_inits}.values()),
+    )
+    try:
+        model = onnx.helper.make_model(sub, opset_imports=list(model_proto.opset_import))
+        model.ir_version = model_proto.ir_version
+        sess = ort.InferenceSession(
+            model.SerializeToString(), providers=["CPUExecutionProvider"]
+        )
+        return np.asarray(sess.run(None, {})[0])
+    except Exception as exc:  # noqa: BLE001 - any failure means "not foldable"
+        logger.debug("Constant sub-graph for %s is not evaluable (%s)", name, exc)
+        return None
+
+
+# A Pad value at or below the lowest finite FP16 number acts as -inf for a
+# following MaxPool (no real activation is smaller), and is the sentinel that
+# "same-size" stride-1 max-pools (Darknet yolov2/yolov3-tiny) pad with.
+_MAXPOOL_PAD_SENTINEL = -float(np.finfo(np.float16).max)
+
+
+def _fold_neg_inf_pad_into_maxpool(onnx_path: str) -> int:
+    """Fold ``Pad(constant, value <= -65504) -> MaxPool`` into MaxPool ``pads``.
+
+    ONNX ``MaxPool`` ignores padded cells, so a constant pad with a ``-inf``
+    (or dtype-minimum) value in front of it is exactly MaxPool's own padding.
+    Left as a separate ``Pad``, that sentinel becomes part of the tensor W8A16
+    calibrates: Darknet tiny models pad with ``finfo(float32).min`` and the
+    padded tensor gets the range ``[-3.4e38, max]``, so every activation after
+    it quantizes to zero (yolov2/yolov3-tiny: 0 detections). Folding removes the
+    sentinel from the graph. Only folds when every consumer of the ``Pad``
+    output is a ``MaxPool`` with explicit (``NOTSET``) padding and
+    ``ceil_mode=0``, the pad touches spatial axes only, and each resulting pad
+    stays smaller than the kernel (the ONNX Runtime pool constraint).
+    """
+    import onnx
+
+    probe = onnx.load(onnx_path, load_external_data=False)
+    if not any(n.op_type == "Pad" for n in probe.graph.node):
+        return 0
+
+    model = onnx.load(onnx_path)
+    graph = model.graph
+    inits = {i.name: i for i in graph.initializer}
+    const_nodes = {
+        n.output[0]: n for n in graph.node if n.op_type == "Constant" and n.output
+    }
+    consumers: dict[str, list[Any]] = {}
+    for node in graph.node:
+        for inp in node.input:
+            if inp:
+                consumers.setdefault(inp, []).append(node)
+    graph_outputs = {o.name for o in graph.output}
+
+    def _attr(node: Any, name: str, default: Any) -> Any:
+        for attr in node.attribute:
+            if attr.name == name:
+                return onnx.helper.get_attribute_value(attr)
+        return default
+
+    removed: set[int] = set()
+    folded = 0
+    for node in graph.node:
+        if node.op_type != "Pad" or len(node.input) < 2:
+            continue
+        mode = _attr(node, "mode", b"constant")
+        if isinstance(mode, bytes):
+            mode = mode.decode()
+        if mode != "constant" or (len(node.input) > 3 and node.input[3]):
+            continue
+        pads = _onnx_constant_array(node.input[1], inits, const_nodes)
+        if pads is None:
+            pads = _eval_constant_subgraph(model, node.input[1])
+        if pads is None or pads.ndim != 1 or pads.size % 2 or pads.size < 6:
+            continue
+        if len(node.input) < 3 or not node.input[2]:
+            continue
+        value = _onnx_constant_array(node.input[2], inits, const_nodes)
+        if value is None:
+            value = _eval_constant_subgraph(model, node.input[2])
+        if value is None or value.size != 1:
+            continue
+        if float(np.asarray(value, dtype=np.float64).reshape(())) > _MAXPOOL_PAD_SENTINEL:
+            continue
+        rank = pads.size // 2
+        begin, end = [int(v) for v in pads[:rank]], [int(v) for v in pads[rank:]]
+        if any(v < 0 for v in begin + end) or any(begin[:2]) or any(end[:2]):
+            continue
+        out = node.output[0]
+        users = consumers.get(out, [])
+        if not users or out in graph_outputs:
+            continue
+        ok = True
+        for user in users:
+            auto_pad = _attr(user, "auto_pad", b"NOTSET")
+            if isinstance(auto_pad, bytes):
+                auto_pad = auto_pad.decode()
+            kernel = list(_attr(user, "kernel_shape", []))
+            old = list(_attr(user, "pads", [0] * (2 * (rank - 2))))
+            if (
+                user.op_type != "MaxPool"
+                or auto_pad != "NOTSET"
+                or int(_attr(user, "ceil_mode", 0)) != 0
+                or len(kernel) != rank - 2
+                or len(old) != 2 * (rank - 2)
+                or len(user.output) != 1
+            ):
+                ok = False
+                break
+            spatial = rank - 2
+            new = [old[i] + begin[2 + i] for i in range(spatial)] + [
+                old[spatial + i] + end[2 + i] for i in range(spatial)
+            ]
+            if any(new[i] >= kernel[i] or new[spatial + i] >= kernel[i] for i in range(spatial)):
+                ok = False
+                break
+        if not ok:
+            continue
+        spatial = rank - 2
+        for user in users:
+            old = list(_attr(user, "pads", [0] * (2 * spatial)))
+            new = [old[i] + begin[2 + i] for i in range(spatial)] + [
+                old[spatial + i] + end[2 + i] for i in range(spatial)
+            ]
+            kept = [a for a in user.attribute if a.name != "pads"]
+            del user.attribute[:]
+            user.attribute.extend(kept)
+            user.attribute.append(onnx.helper.make_attribute("pads", new))
+            user.input[0] = node.input[0]
+        removed.add(id(node))
+        folded += 1
+
+    if not folded:
+        return 0
+    kept_nodes = [n for n in graph.node if id(n) not in removed]
+    del graph.node[:]
+    graph.node.extend(kept_nodes)
+    onnx.checker.check_model(model)
+    onnx.save(model, onnx_path)
+    logger.info("Folded %d -inf Pad node(s) into MaxPool padding", folded)
+    return folded
+
+
+def _strip_identity_resize(onnx_path: str) -> int:
+    """Remove ``Resize`` nodes whose static output shape equals their input shape.
+
+    A same-size ``Resize`` samples every output pixel exactly at a source pixel
+    centre, so for any interpolation mode (nearest / linear / cubic, without
+    antialias) and any coordinate mode except ``tf_crop_and_resize`` it is the
+    identity. Models that resize the input to a patch-size multiple (MoGe-2 /
+    MoGe-3 DINOv2 encoders) emit one when the export canvas is already a
+    multiple; HTP v68 rejects that Resize at W8A16, so the whole graph fails to
+    compile there. Outputs that are graph outputs are kept.
+    """
+    import onnx
+
+    probe = onnx.load(onnx_path, load_external_data=False)
+    if not any(n.op_type == "Resize" for n in probe.graph.node):
+        return 0
+
+    model = onnx.load(onnx_path)
+    graph = model.graph
+    try:
+        inferred = onnx.shape_inference.infer_shapes(model)
+    except Exception:  # noqa: BLE001 - shape inference failure means "leave as is"
+        return 0
+    shapes: dict[str, list[int]] = {}
+    for vi in list(inferred.graph.value_info) + list(inferred.graph.input) + list(
+        inferred.graph.output
+    ):
+        dims = vi.type.tensor_type.shape.dim
+        if dims and all(d.dim_value > 0 for d in dims):
+            shapes[vi.name] = [int(d.dim_value) for d in dims]
+    inits = {i.name: i for i in graph.initializer}
+    const_nodes = {
+        n.output[0]: n for n in graph.node if n.op_type == "Constant" and n.output
+    }
+    graph_outputs = {o.name for o in graph.output}
+
+    def _value(name: str) -> np.ndarray | None:
+        if not name:
+            return None
+        arr = _onnx_constant_array(name, inits, const_nodes)
+        if arr is not None:
+            return arr
+        return _eval_constant_subgraph(model, name, static_shapes=shapes)
+
+    remap: dict[str, str] = {}
+    kept = []
+    for node in graph.node:
+        if node.op_type != "Resize" or node.output[0] in graph_outputs:
+            kept.append(node)
+            continue
+        attrs = {a.name: onnx.helper.get_attribute_value(a) for a in node.attribute}
+        ctm = attrs.get("coordinate_transformation_mode", b"half_pixel")
+        ctm = ctm.decode() if isinstance(ctm, bytes) else str(ctm)
+        in_shape = shapes.get(node.input[0])
+        identity = False
+        if (
+            ctm != "tf_crop_and_resize"
+            and not int(attrs.get("antialias", 0))
+            and "axes" not in attrs
+        ):
+            sizes = _value(node.input[3]) if len(node.input) > 3 else None
+            scales = _value(node.input[2]) if len(node.input) > 2 else None
+            if sizes is not None and sizes.size:
+                identity = in_shape is not None and [
+                    int(v) for v in sizes.ravel()
+                ] == in_shape
+            elif scales is not None and scales.size:
+                identity = bool(np.all(np.asarray(scales, dtype=np.float64) == 1.0))
+        if identity:
+            src = node.input[0]
+            while src in remap:
+                src = remap[src]
+            remap[node.output[0]] = src
+        else:
+            kept.append(node)
+
+    if not remap:
+        return 0
+    for node in kept:
+        for idx, inp in enumerate(node.input):
+            if inp in remap:
+                node.input[idx] = remap[inp]
+    del graph.node[:]
+    graph.node.extend(kept)
+    onnx.checker.check_model(model)
+    onnx.save(model, onnx_path)
+    logger.info("Removed %d identity (same-size) Resize node(s)", len(remap))
+    return len(remap)
+
+
 def _fold_conv_relu_affine_to_clip(onnx_path: str) -> int:
     """Fold ``Conv -> Relu -> [Mul(s >= 0)] -> [Add(c)]`` into ``Conv -> Clip``.
 
@@ -1888,26 +2214,40 @@ def _collect_layernorm_w8a16_overrides(
     return overrides
 
 
-# Families whose W8A16 graphs concatenate pure layout chains with different
-# activation ranges (RF-DETR's DINOv2 multi-layer feature Concat). QNN HTP fuses
-# those layout chains into the Concat and drops the requantization, so the
-# inputs must share one range. Opt-in per family so already-validated W8A16
-# graphs keep their calibrated scales.
-_QNN_SHARED_CONCAT_QPARAM_FAMILIES = frozenset({"rfdetr"})
+# Families whose W8A16 graphs need one shared range across a ``Concat``. QNN
+# HTP writes fused producers straight into the ``Concat`` output buffer and
+# drops the requantization between mismatched input ranges, so the inputs are
+# read with the wrong scale. Two modes:
+#   "layout": only Concats fed through pure layout chains (RF-DETR's DINOv2
+#             multi-layer feature Concat).
+#   "all":    every Concat; inputs and output share the union range (the
+#             TFLite/AIMET concat convention). UNet skip connections concat a
+#             Conv+ReLU skip with a Conv+ReLU upsample of a different range:
+#             with the concats exposed as graph outputs (no fusion) HTP matches
+#             CPU QDQ at cosine 1.0, fused it loses pixel parity.
+# Opt-in per family so already-validated W8A16 graphs keep their calibrated
+# scales.
+_QNN_SHARED_CONCAT_QPARAM_FAMILIES: dict[str, str] = {
+    "rfdetr": "layout",
+    "unet": "all",
+}
 _QNN_LAYOUT_OPS = frozenset(
     {"Reshape", "Transpose", "Slice", "Flatten", "Squeeze", "Unsqueeze"}
 )
 
 
-def _concat_layout_chain_groups(onnx_path: str) -> list[list[str]]:
+def _concat_layout_chain_groups(
+    onnx_path: str, *, include_direct: bool = False
+) -> list[list[str]]:
     """Return tensor groups that must share W8A16 qparams.
 
     Each group is a ``Concat`` output plus, for every ``Concat`` input reached
     through one or more pure layout ops, every tensor along that chain down to
     the first non-layout producer's output. ``Concat`` nodes without any layout
-    chain input are skipped, as are chains rooted at graph inputs, initializers
-    or ``Split`` outputs (sharing a range across ``Split`` siblings changes the
-    producer's scale and its downstream ``Conv`` bias scales).
+    chain input are skipped unless ``include_direct`` is set, as are chains
+    rooted at graph inputs, initializers or ``Split`` outputs (sharing a range
+    across ``Split`` siblings changes the producer's scale and its downstream
+    ``Conv`` bias scales).
     """
     import onnx
 
@@ -1950,7 +2290,7 @@ def _concat_layout_chain_groups(onnx_path: str) -> list[list[str]]:
                 valid = False
                 break
             group.extend(chain)
-        if valid and has_layout_chain:
+        if valid and (has_layout_chain or include_direct):
             groups.append(group)
     return groups
 
@@ -2271,7 +2611,7 @@ def _quantize_qnn_w8a16(
     calibrate_method: str = "MinMax",
     per_channel: bool = True,
     nodes_to_exclude: Sequence[str] | None = None,
-    share_concat_layout_qparams: bool = False,
+    share_concat_qparams: str | None = None,
 ) -> str:
     """Quantize an FP32 ONNX graph to QNN-compatible QDQ W8A16."""
     from onnxruntime.quantization import QuantType, quantize
@@ -2386,8 +2726,10 @@ def _quantize_qnn_w8a16(
         )
         quantize(source_path, quantized_onnx_path, qnn_config)
 
-        if share_concat_layout_qparams:
-            groups = _concat_layout_chain_groups(source_path)
+        if share_concat_qparams:
+            groups = _concat_layout_chain_groups(
+                source_path, include_direct=share_concat_qparams == "all"
+            )
             concat_overrides = (
                 _shared_concat_range_overrides(
                     groups, _qdq_activation_qparams(quantized_onnx_path)
@@ -2397,7 +2739,7 @@ def _quantize_qnn_w8a16(
             )
             if concat_overrides:
                 logger.info(
-                    "Re-quantizing with one shared range for %d layout-chain "
+                    "Re-quantizing with one shared range for %d "
                     "Concat tensor(s) (QNN HTP drops their requantization)",
                     len(concat_overrides),
                 )
@@ -2690,6 +3032,8 @@ def export_qnn(
                 metadata=qnn_metadata,
             )
         _strip_identity_nodes(fp32_onnx)
+        _fold_neg_inf_pad_into_maxpool(fp32_onnx)
+        _strip_identity_resize(fp32_onnx)
         _rewrite_stride1_avgpool_to_dwconv(fp32_onnx)
         _rewrite_degenerate_dilated_conv_to_1x1(fp32_onnx)
         _rewrite_stack_reduce_sum_to_add(fp32_onnx)
@@ -2716,8 +3060,8 @@ def export_qnn(
                 calibrate_method=calibrate_method,
                 per_channel=per_channel,
                 nodes_to_exclude=nodes_to_exclude,
-                share_concat_layout_qparams=(
-                    metadata.get("model_family") in _QNN_SHARED_CONCAT_QPARAM_FAMILIES
+                share_concat_qparams=_QNN_SHARED_CONCAT_QPARAM_FAMILIES.get(
+                    str(metadata.get("model_family"))
                 ),
             )
         else:
