@@ -445,6 +445,15 @@ def LibreYOLO(
 
     # Non-PyTorch formats: delegate to inference backends
     if model_path.endswith(".onnx"):
+        from ..backends.qnn import is_qnn_onnx_model
+
+        if is_qnn_onnx_model(model_path):
+            from ..backends.qnn import QnnBackend
+
+            return QnnBackend(
+                model_path, nb_classes=nb_classes, device=device, task=task
+            )
+
         # Face embedding (facial-recognition) is an inference-only, two-stage
         # ONNX task with no detection-shaped output, so it routes to its own
         # runner rather than the detection ONNX backend.

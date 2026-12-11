@@ -517,9 +517,15 @@ class LibreRTDETR(BaseModel):
     # Public API
     # =========================================================================
 
-    def export(self, format: str = "onnx", *, opset: int = 17, **kwargs) -> str:
+    def export(
+        self, format: str = "onnx", *, opset: int | None = None, **kwargs
+    ) -> str:
         """Export model. RTDETR requires opset >= 17 for deformable attention (F.grid_sample)."""
-        return super().export(format, opset=opset, **kwargs)
+        if opset is None and str(format).lower() != "qnn":
+            opset = 17
+        if opset is not None:
+            kwargs["opset"] = opset
+        return super().export(format, **kwargs)
 
     @ddp_aware()
     def train(

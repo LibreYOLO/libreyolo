@@ -1000,11 +1000,12 @@ class LibreDINOv2(BaseModel):
                 "tensorrt",
                 "openvino",
                 "tflite",
+                "qnn",
             }:
                 return super().export(format=format, opset=opset, **kwargs)
             raise NotImplementedError(
                 "LibreDINOv2 task='embed' export currently supports ONNX, "
-                "TorchScript, ExecuTorch, TensorRT, OpenVINO, and TFLite only."
+                "TorchScript, ExecuTorch, TensorRT, OpenVINO, TFLite, and QNN only."
             )
         if self.task == "classify" and format.lower() in {
             "onnx",
@@ -1013,11 +1014,12 @@ class LibreDINOv2(BaseModel):
             "tensorrt",
             "openvino",
             "coreai",
+            "qnn",
         }:
             return super().export(format=format, opset=opset, **kwargs)
         if self.task == "semantic":
             return super().export(format=format, opset=opset, **kwargs)
         raise NotImplementedError(
             "LibreDINOv2 classify export currently supports ONNX, TorchScript, "
-            "ExecuTorch, TensorRT, OpenVINO, and Core AI only."
+            "ExecuTorch, TensorRT, OpenVINO, Core AI, and QNN only."
         )

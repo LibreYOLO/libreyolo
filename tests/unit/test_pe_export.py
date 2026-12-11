@@ -169,11 +169,11 @@ def test_video_torchscript_is_exact(visual):
 # =============================================================================
 
 
-def test_declared_validated_formats_are_onnx_and_torchscript():
+def test_declared_validated_formats_are_onnx_torchscript_and_qnn():
     from libreyolo.export.support import validated_alternatives
 
     for task in ("classify", "embed"):
-        assert set(validated_alternatives("pe", task)) == {"onnx", "torchscript"}
+        assert set(validated_alternatives("pe", task)) == {"onnx", "torchscript", "qnn"}
 
 
 def test_unvalidated_runtimes_are_blocked_not_advertised():

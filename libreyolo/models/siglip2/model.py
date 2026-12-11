@@ -520,12 +520,13 @@ class LibreSigLIP2(BaseModel):
                 "tensorrt",
                 "openvino",
                 "tflite",
+                "qnn",
             }:
                 kwargs.setdefault("opset", 17)
                 return super().export(format=format, **kwargs)
             raise NotImplementedError(
                 "LibreSigLIP2 task='embed' export currently supports ONNX, "
-                "TorchScript, ExecuTorch, TensorRT, OpenVINO, and TFLite only."
+                "TorchScript, ExecuTorch, TensorRT, OpenVINO, TFLite, and QNN only."
             )
         if format.lower() in {
             "torchscript",
@@ -533,6 +534,7 @@ class LibreSigLIP2(BaseModel):
             "tensorrt",
             "openvino",
             "tflite",
+            "qnn",
         }:
             if self._text_embeds is None:
                 raise RuntimeError(

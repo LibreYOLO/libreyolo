@@ -466,18 +466,20 @@ class LibreCLIP(BaseModel):
                 "executorch",
                 "tensorrt",
                 "openvino",
+                "qnn",
             }:
                 kwargs.setdefault("opset", 17)
                 return super().export(format=format, **kwargs)
             raise NotImplementedError(
                 "LibreCLIP task='embed' export currently supports ONNX, "
-                "TorchScript, ExecuTorch, TensorRT, and OpenVINO only."
+                "TorchScript, ExecuTorch, TensorRT, OpenVINO, and QNN only."
             )
         if format.lower() in {
             "torchscript",
             "executorch",
             "tensorrt",
             "openvino",
+            "qnn",
         }:
             if self._text_embeds is None:
                 raise RuntimeError(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, Optional
 
 from ..tasks import TASKS
 
@@ -19,6 +19,7 @@ EXPORT_FORMATS = (
     "mnn",
     "rknn",
     "axelera",
+    "qnn",
     "ncnn",
     "tflite",
     "coreml",
@@ -74,40 +75,40 @@ _add("available", ("gtr",), ("detect", "pose"), ("onnx", "torchscript"),
      constraint="FP32; static square input; no custom CUDA plugin")
 
 _add("blocked", ("gtr",), ("detect", "pose"),
-     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera")),
-     reason="GTR currently implements only portable ONNX and TorchScript export.")
+     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera", "qnn")),
+     reason="GTR currently implements only portable ONNX, TorchScript, and QNN export.")
 
 _add("available", ("gtr",), ("obb",), ("onnx", "torchscript"),
      reason="Portable gated recurrence with fixed 1024px input; NMS-free rotated boxes.",
      constraint="FP32; static square input; no custom CUDA plugin")
 
 _add("blocked", ("gtr",), ("obb",),
-     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera")),
-     reason="GTR currently implements only portable ONNX and TorchScript export.")
+     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera", "qnn")),
+     reason="GTR currently implements only portable ONNX, TorchScript, and QNN export.")
 
 _add("available", ("gtr",), ("depth",), ("onnx", "torchscript"),
      reason="Portable gated recurrence emitting a fixed-canvas inverse-depth map.",
      constraint="FP32; static square input; batch 1; no custom CUDA plugin")
 
 _add("blocked", ("gtr",), ("depth",),
-     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera")),
-     reason="GTR currently implements only portable ONNX and TorchScript export.")
+     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera", "qnn")),
+     reason="GTR currently implements only portable ONNX, TorchScript, and QNN export.")
 
 _add("available", ("gtr",), ("semantic",), ("onnx", "torchscript"),
      reason="Portable gated recurrence; the graph slides 1024px windows over a fixed canvas.",
      constraint="FP32; static 1024x2048 canvas; images are letterboxed into it")
 
 _add("blocked", ("gtr",), ("semantic",),
-     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera")),
-     reason="GTR currently implements only portable ONNX and TorchScript export.")
+     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera", "qnn")),
+     reason="GTR currently implements only portable ONNX, TorchScript, and QNN export.")
 
 _add("available", ("gtr",), ("segment",), ("onnx", "torchscript"),
      reason="Portable gated recurrence with fixed input resolution; raw mask logits.",
      constraint="FP32; static square input; no custom CUDA plugin")
 
 _add("blocked", ("gtr",), ("segment",),
-     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera")),
-     reason="GTR currently implements only portable ONNX and TorchScript export.")
+     tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "axelera", "qnn")),
+     reason="GTR currently implements only portable ONNX, TorchScript, and QNN export.")
 
 _add("blocked", ("gtr",), ("detect", "pose", "obb", "depth", "semantic", "segment"), ("axelera",),
      reason=(
@@ -135,8 +136,8 @@ _add(
     "blocked",
     ("loopdvr",),
     ("detect", "segment", "pose"),
-    tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript")),
-    reason="LoopDVR currently implements only portable ONNX and TorchScript export.",
+    tuple(fmt for fmt in EXPORT_FORMATS if fmt not in ("onnx", "torchscript", "qnn")),
+    reason="LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.",
 )
 
 # Existing parity-backed paths. New validated rows must land with a parity test.
@@ -2720,7 +2721,7 @@ _add(
     "blocked",
     ("faster_rcnn",),
     ("detect",),
-    ("tensorrt", "openvino", "ncnn", "tflite", "coreml", "coreai"),
+    ("tensorrt", "openvino", "qnn", "ncnn", "tflite", "coreml", "coreai"),
     reason=(
         "This runtime has no parity evidence for Faster R-CNN's proposal, "
         "RoIAlign, variable-length output, and embedded-NMS graph."
@@ -2820,7 +2821,8 @@ _add(
     ),
     reason=(
         "RetinaNet's dynamic P3-P7 anchor graph and external class-aware "
-        "postprocessing have parity evidence only through ONNX Runtime."
+        "postprocessing have parity evidence only through ONNX Runtime, Axelera, "
+        "and QNN."
     ),
 )
 _add(
@@ -5152,8 +5154,12 @@ def get_support(family: str, task: str, fmt: str) -> SupportEntry:
             "This family and task have not been compiled or measured on "
             "Axelera Metis; docs/axelera.md lists the supported ones.",
         )
-    if fmt in {"tensorrt", "openvino"}:
-        runtime = "TensorRT" if fmt == "tensorrt" else "OpenVINO"
+    if fmt in {"tensorrt", "openvino", "qnn"}:
+        runtime = {
+            "tensorrt": "TensorRT",
+            "openvino": "OpenVINO",
+            "qnn": "Qualcomm QNN",
+        }[fmt]
         return SupportEntry(
             "available",
             f"The converter path is available, but the project has not yet "
@@ -5629,7 +5635,7 @@ INT8_EXPORTS: dict[str, frozenset[tuple[str, str]]] = {
     ),
 }
 
-#: Families whose export accepts FP32 only.
+#: Families whose export accepts FP32 only (QNN excepted: it has no FP32 path).
 FP32_ONLY_FAMILIES = frozenset({"gtr"})
 
 
@@ -5642,10 +5648,47 @@ def precision_support(family: str, task: str, fmt: str) -> tuple[bool, bool]:
     family = str(family or "").lower()
     task = str(task or "detect").lower()
     fmt = str(fmt or "").lower()
-    if get_support(family, task, fmt).tier == "blocked" or family in FP32_ONLY_FAMILIES:
+    if get_support(family, task, fmt).tier == "blocked":
+        return False, False
+    if fmt == "qnn":
+        # Only advertise W8A16 for rows with quantized parity evidence.
+        return True, qnn_validated_w8a16(family, task) in {"v68", "v69"}
+    if family in FP32_ONLY_FAMILIES:
         return False, False
     int8_pairs = INT8_EXPORTS.get(fmt)
     return True, int8_pairs is None or (family, task) in int8_pairs
+
+
+# Physical failures can be narrower than an emulator generation. Keep these
+# separate from the simulator tier, indexed by family, task, SoC, then size.
+QNN_W8A16_DEVICE_LIMITS = {
+    ("rfdetr", "detect", "qcs6490"): {
+        "n": (
+            "RF-DETRn detection passed simulation but the RB3 Gen 2 (qcs6490) "
+            "failed to load its W8A16 context with QNN_COMMON_ERROR_MEM_ALLOC "
+            "at 384 and 320. Use YOLO9t on this board or a newer target for RF-DETR."
+        ),
+    },
+}
+
+
+def qnn_validated_w8a16(family: str, task: str) -> Optional[str]:
+    """Return how W8A16 QNN export is validated for a combination.
+
+    ``"v68"`` when W8A16 is validated on HTP v68 and newer, ``"v69"`` when only
+    on HTP v69 and newer, ``None`` when the validated QNN row is FP16 only, and
+    ``"unknown"`` when the combination has no validated QNN row.
+    """
+    entry = get_support(str(family or "").lower(), str(task or "detect").lower(), "qnn")
+    if entry.tier != "validated":
+        return "unknown"
+    if entry.constraint == _QNN_FP16_CONSTRAINT:
+        return None
+    if entry.constraint == _QNN_W8A16_V69_FP16_CONSTRAINT:
+        return "v69"
+    if entry.constraint == _QNN_W8A16_FP16_CONSTRAINT:
+        return "v68"
+    return "unknown"
 
 
 def validated_alternatives(family: str, task: str) -> tuple[str, ...]:
@@ -5672,6 +5715,7 @@ __all__ = [
     "iter_entries",
     "precision_support",
     "iter_validated",
+    "qnn_validated_w8a16",
     "validated_alternatives",
 ]
 
@@ -5705,9 +5749,9 @@ _add(
     "blocked",
     ("vjepa2",),
     ("embed", "classify"),
-    ("ncnn", "tflite"),
+    ("ncnn", "tflite", "qnn"),
     reason=(
-        "Both toolchains are built around rank-4 image tensors; a rank-5 clip "
+        "These toolchains are built around rank-4 image tensors; a rank-5 clip "
         "input has no supported conversion path."
     ),
 )
@@ -5735,9 +5779,9 @@ _add(
     "blocked",
     ("levjepa",),
     ("embed",),
-    ("ncnn", "tflite"),
+    ("ncnn", "tflite", "qnn"),
     reason=(
-        "Both toolchains are built around rank-4 image tensors; a rank-5 clip "
+        "These toolchains are built around rank-4 image tensors; a rank-5 clip "
         "input has no supported conversion path."
     ),
 )
@@ -5787,5 +5831,535 @@ _add(
         "ViTMatte needs a documented four-channel RGB-plus-trimap runtime "
         "input contract and guided-backend parity before export can be "
         "advertised. Use native PyTorch inference."
+    ),
+)
+
+
+# --- Qualcomm QNN (ONNX Runtime QNN EPContext) ---------------------------
+_QNN_FP16_CONSTRAINT = (
+    "onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 "
+    "(Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)"
+)
+_QNN_W8A16_FP16_CONSTRAINT = (
+    "onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 "
+    "(HTP v68+) and FP16 (HTP v69+)"
+)
+_QNN_W8A16_V69_FP16_CONSTRAINT = (
+    "onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 "
+    "(HTP v69+) and FP16 (HTP v69+)"
+)
+
+_add(
+    "validated",
+    (
+        "yolo9",
+        "yolo9_e2e",
+        "yolo9_p2",
+        "ppyoloe",
+        "yolox",
+        "yolonas",
+        "yolo4",
+        "yolo7",
+        "ssd",
+        "centernet",
+        "lwdetr",
+        "retinanet",
+        "fcos",
+        "detr",
+        "deformable_detr",
+        "yolo1",
+        "deim",
+        "deimv2",
+        "dfine",
+        "tinyformer",
+        "loopdvr",
+        "rfdetr",
+        "rtdetr",
+        "rtdetrv2",
+        "rtdetrv4",
+        "yolo2",
+        "yolo3",
+        "efficientdet",
+        "ec",
+        "picodet",
+    ),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and detection parity "
+        "verified for both W8A16 (QInt8 per-channel weights, QUInt16 "
+        "activations, HTP v68+) and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("rtmdet", "gtr"),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and detection parity "
+        "verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py. W8A16 is not "
+        "offered: RTMDet matches 5/8 detections even on CPU QDQ (one CSPNeXt "
+        "pointwise conv keeps 11 dB weight SQNR at 8 bits) and GTR loses "
+        "parity on HTP although CPU QDQ matches 8/9."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dfine", "rfdetr", "loopdvr", "ec"),
+    ("segment",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and box + instance-mask "
+        "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP "
+        "in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("gtr",),
+    ("segment",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but only 7/9 instances match native PyTorch on the parity "
+        "image (gate 80%), so instance parity is not validated."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("yolonas",),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and keypoint parity "
+        "verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP in "
+        "tests/e2e/test_qnn.py. On HTP v68 W8A16 YOLO-NAS reaches a 3.05 px "
+        "mean keypoint error (gate 3.0 px)."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("hrnet", "dekr", "loopdvr"),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and keypoint/heatmap "
+        "parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("rfdetr",),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but only 5/8 person detections match native PyTorch on the "
+        "parity image, so keypoint parity is not validated."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dfine",),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "D-FINEs FP16 person boxes and keypoints pass the HTP v79 simulator "
+        "test. W8A16 matched only 13/50 boxes on v68 and failed to set up "
+        "a graph without inputs on v79."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dfine",),
+    ("semantic",),
+    ("qnn",),
+    reason=(
+        "D-FINEn semantic FP16 masks agree with PyTorch on at least 99% of "
+        "pixels at the native 1024x2048 canvas on the HTP v79 simulator. "
+        "W8A16 pixel agreement was 94.47% on v68 and 94.45% on v79 "
+        "(required 95%)."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("ec", "gtr"),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and keypoint "
+        "parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py. W8A16 "
+        "is not offered: EC pose keeps 10/11 people on CPU QDQ but with a "
+        "27.9 px keypoint error (quantization reorders the TopK query "
+        "selection), and GTR pose loses parity on HTP."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("dinodetr",),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "Not validated on Hexagon HTP: CPU QDQ matches 4/4 detections, but on "
+        "the emulator the W8A16 v68 context fails to load (QNN memory "
+        "allocation error) and the FP16 and W8A16 v79 compiles of the "
+        "900-query R50 model did not finish within 4 hours."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("ppdoclayoutv3",),
+    ("detect",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but one raw output head drifts (cosine 0.85) on the parity "
+        "image, so detection parity is not yet validated."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("yolonas",),
+    ("obb",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and oriented-box "
+        "output parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("rtdetrv2", "riodetrv2"),
+    ("obb",),
+    ("qnn",),
+    reason=(
+        "FP16 box and logit parity verified after one-to-one query assignment "
+        "on the HTP v79 simulator in tests/e2e/test_qnn.py. W8A16 remains "
+        "unvalidated because rotated boxes drift under quantization."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("gtr",),
+    ("obb",),
+    ("qnn",),
+    reason=(
+        "GTRs compiles and reloads at 1024, but FP16 box cosine is 0.979 "
+        "after query alignment on the HTP v79 simulator (required 0.99). "
+        "Class logits alone pass. W8A16 parity is also unvalidated."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("rfdetr",),
+    ("obb",),
+    ("qnn",),
+    reason=(
+        "RF-DETRn box, class and angle outputs match after one-to-one query "
+        "assignment on the HTP simulator for FP16 (v79) and W8A16 (v68 and "
+        "v79) in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    (
+        "vit",
+        "convnextv2",
+        "efficientnetv2",
+        "alexnet",
+        "resnet",
+        "convnext",
+        "vgg",
+        "deit",
+        "swin",
+    ),
+    ("classify",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and ImageNet top-1 / "
+        "probability cosine parity verified for both W8A16 (HTP v68+) and "
+        "FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("clip",),
+    ("classify", "embed"),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, frozen-class top-1 + "
+        "probability cosine parity, and L2-normalized image-embedding cosine "
+        "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP in "
+        "tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dinov2", "siglip2", "pe"),
+    ("classify",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and frozen-class / "
+        "ImageNet top-1 + probability cosine parity verified for both W8A16 "
+        "(HTP v69+) and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("mobilenetv4",),
+    ("classify",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and top-1 / "
+        "probability cosine parity verified on Hexagon HTP FP16 in "
+        "tests/e2e/test_qnn.py. W8A16 is not offered: 8-bit weight error is "
+        "spread over all 47 convs and already flips top-1 on CPU QDQ "
+        "(probability cosine 0.94)."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dinov2", "siglip2", "pe"),
+    ("embed",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and L2-normalized "
+        "image-embedding cosine parity verified for both W8A16 (HTP v69+) "
+        "and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("ppliteseg", "pidnet", "ddrnet", "fcn", "eomt"),
+    ("semantic",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense semantic "
+        "mask parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("deeplabv3", "segformer"),
+    ("semantic",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense semantic "
+        "mask parity verified for both W8A16 (HTP v69+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    (
+        "dinov2",
+        "lingbotvision",
+        "gtr",
+        "unet",
+    ),
+    ("semantic",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense semantic "
+        "logit / mask parity verified on Hexagon HTP FP16 in "
+        "tests/e2e/test_qnn.py. W8A16 is not offered: on HTP v79 UNet and GTR "
+        "reach 49% and 47% pixel agreement (gate 90%), and the DINOv2 / "
+        "LingBot-Vision heads stay below the 0.98 raw-logit cosine gate."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("zipdepth", "depth_anything", "midas", "depth_anything3"),
+    ("depth",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense depth-map "
+        "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("gtr",),
+    ("depth",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense depth-map "
+        "cosine parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py. "
+        "W8A16 is not offered: GTR depth cosine drops to 0.85 on HTP v79."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("quicksrnet", "realesrgan", "nafnet", "swinir"),
+    ("restore",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and image-restoration "
+        "PSNR parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("fomo",),
+    ("point",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and point-heatmap "
+        "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dexined",),
+    ("edge",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense edge-map "
+        "cosine parity verified for both W8A16 (HTP v69+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py. On HTP v68 W8A16 the edge-map "
+        "cosine drops to 0.80."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("teed",),
+    ("edge",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense edge-map "
+        "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("l2cs",),
+    ("gaze",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and yaw/pitch head "
+        "logit cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("moge2",),
+    ("normal",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense unit-normal "
+        "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("moge3",),
+    ("normal",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense unit-normal "
+        "cosine parity verified for both W8A16 (HTP v69+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py. The W8A16 HTP v68 compile of "
+        "the large model at 420x420 did not finish within 5 hours on the "
+        "emulator, so v68 is not validated."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("ben2",),
+    ("matte",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and raw matte-logit "
+        "cosine parity verified for both W8A16 (HTP v69+) and FP16 on Hexagon "
+        "HTP in tests/e2e/test_qnn.py at the fixed 1024x1024 canvas. On HTP "
+        "v68 the W8A16 context fails to load (QNN memory allocation error)."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "blocked",
+    ("birefnet", "feynobg"),
+    ("matte",),
+    ("qnn",),
+    reason=(
+        "BiRefNet/FeynoBG decoders rely on DeformConv2d (ONNX DeformConv), "
+        "which is not supported by Qualcomm Hexagon HTP."
     ),
 )

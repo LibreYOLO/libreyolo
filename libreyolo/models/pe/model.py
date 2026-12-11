@@ -458,8 +458,8 @@ class LibrePE(BaseModel):
           ``set_classes`` matrix baked in (no text tower, no tokenizer).
         * ``video=True``             -> fixed-``F`` 5D clip graph, ``[B, D]``.
 
-        Only ONNX and TorchScript are implemented; both were parity tested.
-        Other formats are rejected rather than silently advertised.
+        ONNX, TorchScript, and QNN (image classify/embed) are implemented and
+        parity tested; other formats are rejected rather than silently advertised.
         """
         from .export import export_onnx, export_torchscript
 
@@ -481,7 +481,19 @@ class LibrePE(BaseModel):
             kwargs.pop("opset", None)
             kwargs.pop("dynamic_batch", None)
             return export_torchscript(self, kind, frames=frames, **kwargs)
+        if fmt == "qnn":
+            if video:
+                raise NotImplementedError(
+                    "LibrePE QNN export supports 4D image classify and embed graphs only "
+                    "(5D video clip graphs are not supported on Hexagon HTP)."
+                )
+            if self.task != "embed" and self._text_embeds is None:
+                raise RuntimeError(
+                    "No classes set; call set_classes() before export()."
+                )
+            kwargs.setdefault("opset", 20)
+            return super().export(format=format, **kwargs)
         raise NotImplementedError(
-            f"LibrePE export to {format!r} is not implemented. PE ships ONNX and "
-            "TorchScript, the two formats its graphs were parity tested in."
+            f"LibrePE export to {format!r} is not implemented. PE ships ONNX, "
+            "TorchScript, and QNN, the formats its graphs were parity tested in."
         )

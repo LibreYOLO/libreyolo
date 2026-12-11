@@ -148,10 +148,11 @@ class RetinaNetClassificationHead(nn.Module):
         all_logits = []
         for feature in features:
             logits = self.cls_logits(self.conv(feature))
-            batch, _, height, width = logits.shape
-            logits = logits.view(batch, -1, self.num_classes, height, width)
-            logits = logits.permute(0, 3, 4, 1, 2)
-            all_logits.append(logits.reshape(batch, -1, self.num_classes))
+            batch = logits.shape[0]
+            # Bit-exact <=4D form of view(B, A, C, H, W).permute(0, 3, 4, 1, 2).reshape(B, -1, C)
+            all_logits.append(
+                logits.flatten(2).transpose(1, 2).reshape(batch, -1, self.num_classes)
+            )
         return torch.cat(all_logits, dim=1)
 
 
@@ -212,10 +213,11 @@ class RetinaNetRegressionHead(nn.Module):
         all_regression = []
         for feature in features:
             regression = self.bbox_reg(self.conv(feature))
-            batch, _, height, width = regression.shape
-            regression = regression.view(batch, -1, 4, height, width)
-            regression = regression.permute(0, 3, 4, 1, 2)
-            all_regression.append(regression.reshape(batch, -1, 4))
+            batch = regression.shape[0]
+            # Bit-exact <=4D form of view(B, A, 4, H, W).permute(0, 3, 4, 1, 2).reshape(B, -1, 4)
+            all_regression.append(
+                regression.flatten(2).transpose(1, 2).reshape(batch, -1, 4)
+            )
         return torch.cat(all_regression, dim=1)
 
 

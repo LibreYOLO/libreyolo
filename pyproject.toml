@@ -102,6 +102,16 @@ onnx = [
     # Opset-21 runtime floor required by the embedded OpenCV Zoo LaMa graph.
     "onnxruntime>=1.18.0",
 ]
+qnn = [
+    # Qualcomm QNN (Hexagon NPU) export and inference via the ONNX Runtime QNN
+    # plugin execution provider. Ships Linux and Windows wheels for Python 3.11+
+    # only (no macOS wheels). Kept out of aggregate extras so macOS and Python
+    # 3.10 installs stay unaffected.
+    "onnx>=1.16.0; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxsim>=0.4.0; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxruntime>=1.24.1; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxruntime-qnn>=2.0.0; sys_platform != 'darwin' and python_version >= '3.11'",
+]
 triton = [
     # HTTP/HTTPS V2 inference only. gRPC and shared-memory extras are excluded.
     "tritonclient[http]>=2.40.0",
@@ -663,6 +673,7 @@ markers = [
     "tflite: tests requiring TensorFlow Lite export",
     "paddle: tests requiring PaddlePaddle export/runtime",
     "coreml: tests requiring CoreML (macOS only)",
+    "qnn: tests requiring onnxruntime-qnn (Qualcomm QNN Execution Provider)",
     "fiftyone: tests requiring the optional FiftyOne integration (fiftyone starts a local MongoDB)",
     "yolox: tests covering the YOLOX model family",
     "yolo7: tests covering the YOLOv7 model family",

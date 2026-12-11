@@ -7,211 +7,211 @@ Do not edit the matrix by hand.
 with the validation context described below, and an empty cell is blocked
 in preflight.
 
-| Family | Task | onnx | torchscript | executorch | tensorrt | openvino | paddle | mnn | rknn | axelera | ncnn | tflite | coreml | coreai |
-| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 3dmood | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| act_policy | act |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| alexnet | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | available |  |  |  |
-| ben2 | matte | ✓ | ✓ | available | available | available |  |  |  |  | available |  |  |  |
-| birefnet | matte | available | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| centernet | detect | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| clip | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |
-| clip | embed | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| convnext | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | ✓ |  | ✓ |
-| convnextv2 | classify | ✓ | ✓ | available | available | available |  |  |  |  | available |  |  |  |
-| crm | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ddcolor | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ddrnet | semantic | ✓ |  |  |  | available |  |  |  | available |  |  |  |  |
-| deeplabv3 | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | available |  |  |  |  |
-| deepseekocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| deformable_detr | detect | ✓ | available | available | available | available |  |  |  |  |  |  |  |  |
-| deim | detect | ✓ | ✓ |  | available | available | ✓ | ✓ |  |  |  |  |  | ✓ |
-| deimv2 | detect | available | ✓ |  | available | available | ✓ | available |  |  |  |  |  | ✓ |
-| deit | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  |  | available |  |  |  |
-| dekr | pose | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| depth_anything | depth | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |
-| depth_anything3 | depth | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| depthpro2 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| detany3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| detr | detect | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| dexined | edge | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | available |  | ✓ |  |  |
-| dfine | detect | ✓ | ✓ |  | available | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |
-| dfine | segment | ✓ | ✓ |  | available | ✓ |  |  |  |  |  |  |  |  |
-| dfine | semantic | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| dfine | pose | ✓ | ✓ |  | available | available |  |  |  |  |  |  |  |  |
-| diffusion_policy | act |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| dinodetr | detect | ✓ | available | available | available | available |  |  |  |  |  |  |  |  |
-| dinov2 | semantic | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| dinov2 | classify | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  |  |  |  | available |
-| dinov2 | embed | ✓ | ✓ | available | available | available |  |  |  |  |  | ✓ |  |  |
-| direct3d_s2 | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| domedetr | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| dpflow | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ec | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |
-| ec | pose | ✓ | ✓ | ✓ | available | available | ✓ |  |  |  |  |  |  |  |
-| ec | segment | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  |  |  |  |  |  |
-| edgetam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| efficientdet | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available | available |  |  |  |
-| efficientnetv2 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
-| eomt | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| eomt | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| eomt | panoptic |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| falconocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| falconperception | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| falconperception | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| faster_rcnn | detect | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
-| fcn | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | ✓ |  |  |  |  |
-| fcos | detect | ✓ | ✓ |  |  | available |  |  |  | available |  |  |  |  |
-| fcos3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| feynobg | matte | available | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| florence2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| flowseek | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| flux2_klein | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| fomo | point | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  | ✓ |
-| gemma4 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| glmocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ground_florence2 | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ground_qwen3vl | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| grounding_dino | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | detect | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | segment | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | pose | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | obb | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | depth | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| gtr | semantic | available | available |  |  |  |  |  |  |  |  |  |  |  |
-| hrnet | pose | ✓ | ✓ |  | ✓ | ✓ |  |  |  | ✓ |  |  |  |  |
-| hvi_cidnet | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| instanthmr | mesh | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
-| internvl3 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| kosmos2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| l2cs | gaze | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| lama | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| levjepa | embed | available | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| lfm2vl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| lgm | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| libremodus | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| libremodus | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| libremodus | normal |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| libremodus | edge |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| lingbotvision | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  |  |  |  | ✓ |
-| locateanything | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| locateanything | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| loopdvr | detect | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| loopdvr | pose | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| loopdvr | segment | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| lwdetr | detect | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| marigold_v2 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| marigold_v2 | normal |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| marigold_v2 | albedo |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| mask_rcnn | detect | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
-| mask_rcnn | segment | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
-| memfof | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| midas | depth | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available | available |  |  |  |
-| mobilenetv4 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
-| mobilesam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| moge2 | normal | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | available |  |  |  |
-| moge3 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| moge3 | normal | ✓ | ✓ |  |  |  |  |  |  |  |  |  |  |  |
-| molmo2 | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| moondream | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| moondream | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| nafnet | restore | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  | ✓ |
-| neuflowv2 | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| northmicrovision | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| omdet_turbo | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| open_vision_banana | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ov_deim | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| owlv2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| paddleocrvl | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| pe | classify | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| pe | embed | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| picodet | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | available | available | ✓ |  |  | ✓ |
-| picosam3 | segment | ✓ |  |  |  |  |  |  |  | available |  |  |  |  |
-| pidnet | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  | available | ✓ | ✓ |  | ✓ |
-| ppdoclayoutv3 | detect | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| ppliteseg | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | available |  |  |  |  |
-| ppocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ppyoloe | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | available |  |  |  |
-| prx | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| prxpixel | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| quicksrnet | restore | ✓ | ✓ | available | available | available |  |  |  | ✓ | available |  |  |  |
-| qwen3vl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| qwen3vl_embedding | embed |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| raft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| realesrgan | restore | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
-| resnet | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
-| retinanet | detect | ✓ |  |  |  |  |  |  |  | available |  |  |  |  |
-| rfdetr | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  | available | ✓ |
-| rfdetr | segment | ✓ | ✓ | ✓ | available | available |  |  |  |  |  |  |  |  |
-| rfdetr | pose | ✓ | ✓ | ✓ | available | available |  |  |  |  |  |  |  |  |
-| rfdetr | obb | ✓ | ✓ | ✓ | available | available |  |  |  |  |  |  |  |  |
-| riodetrv2 | obb | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| rtdetr | detect | ✓ | ✓ | ✓ | available | ✓ |  | ✓ |  |  |  |  | available | ✓ |
-| rtdetrv2 | detect | ✓ | ✓ | ✓ | available | available |  | ✓ |  |  |  |  |  | ✓ |
-| rtdetrv2 | obb | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| rtdetrv4 | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |
-| rtmdet | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available |  |  |  | ✓ |
-| rtmdet | segment |  |  |  |  |  |  |  |  | available |  |  |  |  |
-| sam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sam2 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sam3 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sam31 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sam3dbody | mesh |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sana_sprint | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| searaft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| segformer | semantic | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  |  |  |  |
-| sensenovavision | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | panoptic |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | pose |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| sensenovavision | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| showui | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| siglip2 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |  | ✓ |
-| siglip2 | embed | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |  |  |
-| smolvla | act |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| smolvlm2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| speridlabs_idol | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| speridlabs_irisz | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| speridlabs_irisz | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| ssd | detect | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
-| swin | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  |  | available |  |  |  |
-| swinir | restore | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  |  | ✓ |  |  |
-| teed | edge | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  |  | ✓ |  |  |
-| tinyformer | detect | available | available | available | available | available |  |  |  |  |  |  |  |  |
-| trellis | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| trellis2 | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| triposplat | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| triposr | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| unet | semantic | ✓ |  |  |  |  |  |  |  | available |  |  |  |  |
-| unimatch | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| vgg | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | available |  |  |  |
-| video_depth_anything | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| vit | classify | ✓ | available | available | available | available |  |  |  |  | available |  |  |  |
-| vitmatte | matte |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| vjepa2 | embed | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |
-| vjepa2 | classify | available | available | available | available | available |  |  |  |  |  |  |  |  |
-| waft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wevisonevl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wevisonevl | point |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wevisonevl | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wevisonevl | matte |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wevisonevl | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| wilddet3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| yolo1 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  | ✓ |
-| yolo2 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ |  |  |  | ✓ |
-| yolo3 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  | ✓ |
-| yolo4 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  | ✓ |
-| yolo7 | detect | ✓ | ✓ | ✓ | available | ✓ |  |  |  | ✓ | ✓ |  |  | ✓ |
-| yolo9 | detect | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ |
-| yolo9_e2e | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ |
-| yolo9_p2 | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  | ✓ | available |  | available | ✓ |
-| yolonas | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  | ✓ |
-| yolonas | pose | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  | ✓ | ✓ |  |  |  |
-| yolonas | obb | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | available |  |  |  |
-| yolox | detect | ✓ | ✓ | ✓ | available | ✓ |  |  |  | ✓ | ✓ | ✓ | available | ✓ |
-| zipdepth | depth | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ |  |  | ✓ |
+| Family | Task | onnx | torchscript | executorch | tensorrt | openvino | paddle | mnn | rknn | axelera | qnn | ncnn | tflite | coreml | coreai |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3dmood | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| act_policy | act |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| alexnet | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
+| ben2 | matte | ✓ | ✓ | available | available | available |  |  |  |  | ✓ | available |  |  |  |
+| birefnet | matte | available | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
+| centernet | detect | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| clip | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  | ✓ |
+| clip | embed | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| convnext | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
+| convnextv2 | classify | ✓ | ✓ | available | available | available |  |  |  |  | ✓ | available |  |  |  |
+| crm | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ddcolor | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ddrnet | semantic | ✓ |  |  |  | available |  |  |  | available | ✓ |  |  |  |  |
+| deeplabv3 | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | available | ✓ |  |  |  |  |
+| deepseekocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| deformable_detr | detect | ✓ | available | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| deim | detect | ✓ | ✓ |  | available | available | ✓ | ✓ |  |  | ✓ |  |  |  | ✓ |
+| deimv2 | detect | available | ✓ |  | available | available | ✓ | available |  |  | ✓ |  |  |  | ✓ |
+| deit | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  |  | ✓ | available |  |  |  |
+| dekr | pose | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| depth_anything | depth | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  | ✓ |
+| depth_anything3 | depth | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| depthpro2 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| detany3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| detr | detect | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| dexined | edge | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | available | ✓ |  | ✓ |  |  |
+| dfine | detect | ✓ | ✓ |  | available | ✓ | ✓ | ✓ |  |  | ✓ |  |  |  | ✓ |
+| dfine | segment | ✓ | ✓ |  | available | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| dfine | semantic | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| dfine | pose | ✓ | ✓ |  | available | available |  |  |  |  | ✓ |  |  |  |  |
+| diffusion_policy | act |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| dinodetr | detect | ✓ | available | available | available | available |  |  |  |  | available |  |  |  |  |
+| dinov2 | semantic | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| dinov2 | classify | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ |  |  |  | available |
+| dinov2 | embed | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  | ✓ |  |  |
+| direct3d_s2 | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| domedetr | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| dpflow | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ec | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  |  | ✓ |  |  |  | ✓ |
+| ec | pose | ✓ | ✓ | ✓ | available | available | ✓ |  |  |  | ✓ |  |  |  |  |
+| ec | segment | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ |  |  |  |  |
+| edgetam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| efficientdet | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available | ✓ | available |  |  |  |
+| efficientnetv2 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| eomt | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| eomt | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| eomt | panoptic |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| falconocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| falconperception | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| falconperception | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| faster_rcnn | detect | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| fcn | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  |  |  |
+| fcos | detect | ✓ | ✓ |  |  | available |  |  |  | available | ✓ |  |  |  |  |
+| fcos3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| feynobg | matte | available | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |
+| florence2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| flowseek | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| flux2_klein | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| fomo | point | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | ✓ |  |  | ✓ |
+| gemma4 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| glmocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ground_florence2 | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ground_qwen3vl | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| grounding_dino | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| gtr | detect | available | available |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| gtr | segment | available | available |  |  |  |  |  |  |  | available |  |  |  |  |
+| gtr | pose | available | available |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| gtr | obb | available | available |  |  |  |  |  |  |  | available |  |  |  |  |
+| gtr | depth | available | available |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| gtr | semantic | available | available |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| hrnet | pose | ✓ | ✓ |  | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  |  |  |
+| hvi_cidnet | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| instanthmr | mesh | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| internvl3 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| kosmos2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| l2cs | gaze | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| lama | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| levjepa | embed | available | ✓ | available | available | available |  |  |  |  |  |  |  |  |  |
+| lfm2vl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| lgm | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| libremodus | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| libremodus | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| libremodus | normal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| libremodus | edge |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| lingbotvision | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ |  |  |  | ✓ |
+| locateanything | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| locateanything | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| loopdvr | detect | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| loopdvr | pose | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| loopdvr | segment | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| lwdetr | detect | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| marigold_v2 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| marigold_v2 | normal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| marigold_v2 | albedo |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| mask_rcnn | detect | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| mask_rcnn | segment | ✓ |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| memfof | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| midas | depth | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available | ✓ | available |  |  |  |
+| mobilenetv4 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| mobilesam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| moge2 | normal | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | available |  |  |  |
+| moge3 | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| moge3 | normal | ✓ | ✓ |  |  |  |  |  |  |  | ✓ |  |  |  |  |
+| molmo2 | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| moondream | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| moondream | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| nafnet | restore | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | ✓ |  |  | ✓ |
+| neuflowv2 | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| northmicrovision | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| omdet_turbo | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| open_vision_banana | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ov_deim | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| owlv2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| paddleocrvl | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| pe | classify | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| pe | embed | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| picodet | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  | available | available | ✓ | ✓ |  |  | ✓ |
+| picosam3 | segment | ✓ |  |  |  |  |  |  |  | available |  |  |  |  |  |
+| pidnet | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  | available | ✓ | ✓ | ✓ |  | ✓ |
+| ppdoclayoutv3 | detect | ✓ | ✓ | available | available | available |  |  |  |  | available |  |  |  |  |
+| ppliteseg | semantic | ✓ | ✓ |  | ✓ | ✓ |  |  |  | available | ✓ |  |  |  |  |
+| ppocr | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ppyoloe | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
+| prx | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| prxpixel | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| quicksrnet | restore | ✓ | ✓ | available | available | available |  |  |  | ✓ | ✓ | available |  |  |  |
+| qwen3vl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| qwen3vl_embedding | embed |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| raft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| realesrgan | restore | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| resnet | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| retinanet | detect | ✓ |  |  |  |  |  |  |  | available | ✓ |  |  |  |  |
+| rfdetr | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  | ✓ |  |  | available | ✓ |
+| rfdetr | segment | ✓ | ✓ | ✓ | available | available |  |  |  |  | ✓ |  |  |  |  |
+| rfdetr | pose | ✓ | ✓ | ✓ | available | available |  |  |  |  | available |  |  |  |  |
+| rfdetr | obb | ✓ | ✓ | ✓ | available | available |  |  |  |  | ✓ |  |  |  |  |
+| riodetrv2 | obb | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| rtdetr | detect | ✓ | ✓ | ✓ | available | ✓ |  | ✓ |  |  | ✓ |  |  | available | ✓ |
+| rtdetrv2 | detect | ✓ | ✓ | ✓ | available | available |  | ✓ |  |  | ✓ |  |  |  | ✓ |
+| rtdetrv2 | obb | ✓ | ✓ | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| rtdetrv4 | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  |  | ✓ |  |  |  | ✓ |
+| rtmdet | detect | ✓ | ✓ | available | ✓ | ✓ |  |  |  | available | ✓ |  |  |  | ✓ |
+| rtmdet | segment |  |  |  |  |  |  |  |  | available |  |  |  |  |  |
+| sam | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sam2 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sam3 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sam31 | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sam3dbody | mesh |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sana_sprint | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| searaft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| segformer | semantic | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
+| sensenovavision | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | panoptic |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | pose |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| sensenovavision | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| showui | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| siglip2 | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  | ✓ |  | ✓ |
+| siglip2 | embed | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  | ✓ |  |  |
+| smolvla | act |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| smolvlm2 | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| speridlabs_idol | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| speridlabs_irisz | generate |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| speridlabs_irisz | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| ssd | detect | ✓ |  |  |  |  |  |  |  | ✓ | ✓ |  |  |  |  |
+| swin | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  |  | ✓ | available |  |  |  |
+| swinir | restore | ✓ | ✓ |  | ✓ | ✓ |  |  |  |  | ✓ |  | ✓ |  |  |
+| teed | edge | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  | ✓ |  |  |
+| tinyformer | detect | available | available | available | available | available |  |  |  |  | ✓ |  |  |  |  |
+| trellis | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| trellis2 | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| triposplat | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| triposr | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| unet | semantic | ✓ |  |  |  |  |  |  |  | available | ✓ |  |  |  |  |
+| unimatch | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| vgg | classify | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
+| video_depth_anything | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| vit | classify | ✓ | available | available | available | available |  |  |  |  | ✓ | available |  |  |  |
+| vitmatte | matte |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| vjepa2 | embed | ✓ | ✓ | available | available | available |  |  |  |  |  |  |  |  |  |
+| vjepa2 | classify | available | available | available | available | available |  |  |  |  |  |  |  |  |  |
+| waft | flow |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wevisonevl | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wevisonevl | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wevisonevl | segment |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wevisonevl | matte |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wevisonevl | ocr |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| wilddet3d | detect3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
+| yolo1 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  | ✓ |
+| yolo2 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  |  | ✓ |
+| yolo3 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  | ✓ |
+| yolo4 | detect | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  | ✓ |
+| yolo7 | detect | ✓ | ✓ | ✓ | available | ✓ |  |  |  | ✓ | ✓ | ✓ |  |  | ✓ |
+| yolo9 | detect | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | ✓ | available | ✓ |
+| yolo9_e2e | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | ✓ | available | ✓ |
+| yolo9_p2 | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ |  | ✓ | ✓ | available |  | available | ✓ |
+| yolonas | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | ✓ |  | ✓ |
+| yolonas | pose | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  |
+| yolonas | obb | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
+| yolox | detect | ✓ | ✓ | ✓ | available | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ | available | ✓ |
+| zipdepth | depth | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ | ✓ |  |  | ✓ |
 
 ## Parity thresholds
 
@@ -232,163 +232,210 @@ A check mark applies only under any constraint listed here.
 - `alexnet` / `classify` / `tensorrt`: TensorRT 10.16 FP32 at the fixed native 224x224 resolution
 - `alexnet` / `classify` / `openvino`: OpenVINO 2026.2 CPU FP32 at the fixed native 224x224 resolution
 - `alexnet` / `classify` / `axelera`: validated sizes: b; calibrated with in-domain images (data=). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 224 input
+- `alexnet` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `ben2` / `matte` / `onnx`: FP32, batch 1, fixed 1024x1024 input
 - `ben2` / `matte` / `torchscript`: FP32, batch 1, fixed 1024x1024 input
+- `ben2` / `matte` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `birefnet` / `matte` / `torchscript`: fixed 1024x1024 input
 - `centernet` / `detect` / `onnx`: FP32, fixed square input; ONNX Runtime CPU or TorchScript
 - `centernet` / `detect` / `torchscript`: FP32, fixed square input; ONNX Runtime CPU or TorchScript
+- `centernet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `clip` / `classify` / `onnx`: frozen-class labels and fixed input resolution
 - `clip` / `classify` / `torchscript`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `clip` / `classify` / `executorch`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `clip` / `classify` / `tensorrt`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `clip` / `classify` / `openvino`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
+- `clip` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `clip` / `classify` / `coreai`: frozen class set and fixed export canvas; permissively licensed trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `clip` / `embed` / `onnx`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `clip` / `embed` / `torchscript`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `clip` / `embed` / `executorch`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `clip` / `embed` / `tensorrt`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `clip` / `embed` / `openvino`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
+- `clip` / `embed` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `convnext` / `classify` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `convnext` / `classify` / `tensorrt`: FP32 with fixed family-native input resolution
 - `convnext` / `classify` / `openvino`: fixed family-native input resolution
+- `convnext` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `convnext` / `classify` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 at the family-native input resolution; two-input raw parity, factory reload, metadata, and public predict parity
 - `convnext` / `classify` / `coreai`: fixed export canvas; a representative published trained ImageNet checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `convnextv2` / `classify` / `onnx`: FP32; 224px ImageNet-1K classifiers; Atto CPU runtime parity
 - `convnextv2` / `classify` / `torchscript`: FP32; 224px ImageNet-1K classifiers; Atto CPU runtime parity
+- `convnextv2` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `ddrnet` / `semantic` / `onnx`: FP32 dense logits at a fixed canvas (stride 8; the backend resizes them bilinearly to the source and takes the argmax, as predict())
+- `ddrnet` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `deeplabv3` / `semantic` / `onnx`: FP32, batch 1, fixed 520x520 input
 - `deeplabv3` / `semantic` / `torchscript`: FP32, batch 1, fixed 520x520 input
 - `deeplabv3` / `semantic` / `tensorrt`: TensorRT 10.16 FP32, RTX 5070 Ti, batch 1, fixed 520x520 input
 - `deeplabv3` / `semantic` / `openvino`: OpenVINO 2026.2 FP32 IR, CPU default inference precision, batch 1, fixed 520x520 input
+- `deeplabv3` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `deformable_detr` / `detect` / `onnx`: FP32, fixed square input, ONNX opset 17
+- `deformable_detr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `deim` / `detect` / `onnx`: DETR query rows are aligned as an unordered set for parity
 - `deim` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `deim` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `deim` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `deim` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `deimv2` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
+- `deimv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `deimv2` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `deit` / `classify` / `onnx`: CPU FP32, fixed 224x224 input; ONNX uses opset 17
 - `deit` / `classify` / `torchscript`: CPU FP32 with fixed 224x224 input
 - `deit` / `classify` / `tensorrt`: TensorRT 10.16 FP16 on RTX 5070 Ti, fixed 224x224 batch-1 input, 0.25 GiB tactic workspace
 - `deit` / `classify` / `openvino`: OpenVINO 2026.2 CPU FP32 with fixed 224x224 input
+- `deit` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `dekr` / `pose` / `onnx`: PyTorch 2.11, ONNX 1.20.1 / ONNX Runtime 1.26 or TorchScript, CPU FP32, batch 1 and 2 through a dynamic batch axis, fixed 640x640 spatial input; the graph emits only raw heatmap_logits and offsets, so peak finding, pose NMS and the derived-box adapter stay out-of-graph
 - `dekr` / `pose` / `torchscript`: PyTorch 2.11, ONNX 1.20.1 / ONNX Runtime 1.26 or TorchScript, CPU FP32, batch 1 and 2 through a dynamic batch axis, fixed 640x640 spatial input; the graph emits only raw heatmap_logits and offsets, so peak finding, pose NMS and the derived-box adapter stay out-of-graph
 - `dekr` / `pose` / `tensorrt`: TensorRT 10.16.1.11, CUDA 12.8, RTX 5070 Ti, FP32, batch 1, fixed 640x640 input; decode and pose NMS stay out-of-graph
 - `dekr` / `pose` / `openvino`: OpenVINO 2026.2.1 CPU FP32, batch 1, fixed 640x640 input; decode and pose NMS stay out-of-graph
+- `dekr` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `depth_anything` / `depth` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape; Depth Anything uses the Apache-2.0 Small checkpoint
 - `depth_anything` / `depth` / `tensorrt`: FP32 with a fixed input resolution divisible by 14
 - `depth_anything` / `depth` / `openvino`: fixed input resolution divisible by 14
+- `depth_anything` / `depth` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `depth_anything` / `depth` / `coreai`: fixed export canvas; permissively licensed trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `depth_anything3` / `depth` / `onnx`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
 - `depth_anything3` / `depth` / `torchscript`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
 - `depth_anything3` / `depth` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed square input shape divisible by 14
 - `depth_anything3` / `depth` / `tensorrt`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
 - `depth_anything3` / `depth` / `openvino`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
+- `depth_anything3` / `depth` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `detr` / `detect` / `onnx`: FP32, batch 1, fixed square input
 - `detr` / `detect` / `torchscript`: FP32, batch 1, fixed square input
+- `detr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `dexined` / `edge` / `onnx`: fixed-resolution batch-1 edge-probability canvas
 - `dexined` / `edge` / `torchscript`: TorchScript CPU FP32, batch 1, fixed input shape
 - `dexined` / `edge` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `dexined` / `edge` / `tensorrt`: TensorRT 10.16 FP32, batch 1, fixed input shape
 - `dexined` / `edge` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed input shape
+- `dexined` / `edge` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `dexined` / `edge` / `tflite`: LiteRT 2.1.2 CPU FP32, batch 1, fixed input shape
 - `dfine` / `detect` / `openvino`: fixed export canvas
 - `dfine` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `dfine` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `dfine` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `dfine` / `detect` / `coreai`: fixed export canvas; trained LibreDFINEn weights are covered on macOS 27 by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `dfine` / `segment` / `openvino`: fixed export canvas
+- `dfine` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `dfine` / `semantic` / `onnx`: FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched to it; the backend resizes the logits bilinearly to the source and takes the argmax, as predict())
 - `dfine` / `semantic` / `torchscript`: FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched to it; the backend resizes the logits bilinearly to the source and takes the argmax, as predict())
+- `dfine` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `dfine` / `pose` / `onnx`: fixed export canvas; the keypoint-quality rescoring runs inside the graph, the backend decodes (logits, boxes, keypoints) as predict()
 - `dfine` / `pose` / `torchscript`: fixed export canvas; the keypoint-quality rescoring runs inside the graph, the backend decodes (logits, boxes, keypoints) as predict()
+- `dfine` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `dinodetr` / `detect` / `onnx`: FP32, fixed square input, ONNX opset 17
 - `dinov2` / `semantic` / `onnx`: fixed 518x518 input
 - `dinov2` / `semantic` / `torchscript`: fixed 518x518 input
 - `dinov2` / `semantic` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed 518x518 input shape
 - `dinov2` / `semantic` / `tensorrt`: FP32 with a fixed family-native export canvas
 - `dinov2` / `semantic` / `openvino`: fixed family-native export canvas
+- `dinov2` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `dinov2` / `classify` / `onnx`: fixed 224x224 input
 - `dinov2` / `classify` / `torchscript`: fixed 224x224 input
 - `dinov2` / `classify` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `dinov2` / `classify` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed 224x224 input
+- `dinov2` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `dinov2` / `embed` / `onnx`: FP32, batch 1, fixed 224x224 input
 - `dinov2` / `embed` / `torchscript`: FP32, batch 1, fixed 224x224 input
+- `dinov2` / `embed` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `dinov2` / `embed` / `tflite`: onnx2tf 2.6.7, LiteRT 2.1.2 CPU FP32, batch 1, fixed square input
 - `ec` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `ec` / `detect` / `openvino`: fixed export canvas
 - `ec` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `ec` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `ec` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `ec` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `ec` / `pose` / `onnx`: fixed 640x640 input
 - `ec` / `pose` / `torchscript`: fixed 640x640 input
 - `ec` / `pose` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `ec` / `pose` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
+- `ec` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `ec` / `segment` / `onnx`: fixed 640x640 input
 - `ec` / `segment` / `torchscript`: fixed 640x640 input
 - `ec` / `segment` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1; fixed input shape large enough for the top-300 query selection
 - `ec` / `segment` / `openvino`: fixed 640x640 input
 - `ec` / `segment` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
+- `ec` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `efficientdet` / `detect` / `onnx`: FP32, batch 1, fixed per-variant square input
 - `efficientdet` / `detect` / `torchscript`: FP32, batch 1, fixed per-variant square input
 - `efficientdet` / `detect` / `tensorrt`: TensorRT 10.16, FP32, batch 1, fixed per-variant square input; TensorRT's ITopK limit uses 3840 candidates instead of the native 5000-candidate budget
 - `efficientdet` / `detect` / `openvino`: OpenVINO 2026.2, FP32, batch 1, fixed per-variant square input on CPU
+- `efficientdet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `efficientnetv2` / `classify` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `efficientnetv2` / `classify` / `tensorrt`: FP32 with fixed family-native input resolution
 - `efficientnetv2` / `classify` / `openvino`: fixed family-native input resolution
 - `efficientnetv2` / `classify` / `axelera`: validated sizes: b1, b3; supported sizes: b0, b2 (measured drops, SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input (b0 224, b1 240, b2 260, b3 300 px)
+- `efficientnetv2` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `efficientnetv2` / `classify` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 at the family-native input resolution; two-input raw parity, factory reload, metadata, and public predict parity
 - `efficientnetv2` / `classify` / `coreai`: fixed export canvas; a representative published trained ImageNet checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `eomt` / `semantic` / `onnx`: fixed 512x512 input
 - `eomt` / `semantic` / `torchscript`: fixed 512x512 input
 - `eomt` / `semantic` / `tensorrt`: FP32 with a fixed family-native export canvas
 - `eomt` / `semantic` / `openvino`: fixed family-native export canvas
+- `eomt` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `faster_rcnn` / `detect` / `onnx`: ONNX Runtime, FP32, opset 18, batch 1, dynamic source H/W; upstream aspect resize and final class-wise NMS are embedded in the graph
 - `fcn` / `semantic` / `onnx`: FP32, batch 1, fixed square input divisible by 8
 - `fcn` / `semantic` / `torchscript`: FP32, batch 1, fixed square input divisible by 8
 - `fcn` / `semantic` / `tensorrt`: TensorRT 10.16 FP32, batch 1, fixed square input divisible by 8
 - `fcn` / `semantic` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed square input divisible by 8
 - `fcn` / `semantic` / `axelera`: validated sizes: r50, r101. axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 520x520 input
+- `fcn` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `fcos` / `detect` / `onnx`: FP32, batch 1, out-of-graph aspect resize, opset 18, dynamic padded H/W
 - `fcos` / `detect` / `torchscript`: FP32, batch 1, out-of-graph aspect resize, variable padded H/W
+- `fcos` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `feynobg` / `matte` / `torchscript`: fixed 1024x1024 input
 - `fomo` / `point` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed square input shape
 - `fomo` / `point` / `tensorrt`: FP32 with a fixed 96x96 input
 - `fomo` / `point` / `openvino`: fixed square input
+- `fomo` / `point` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `fomo` / `point` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed 96x96 input; two-input raw parity, factory reload, metadata, and public predict parity
 - `fomo` / `point` / `coreai`: native 96 canvas; a deterministic model state trained from scratch for eight steps on synthetic tensors is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; this validates conversion and the existing heatmap contract, not point-localization accuracy
+- `gtr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `gtr` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `gtr` / `depth` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
+- `gtr` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `hrnet` / `pose` / `onnx`: PyTorch 2.11, ONNX 1.20.1 / ONNX Runtime 1.26 or TorchScript, CPU FP32, batch 1, fixed checkpoint-native 256x192 (W32) or 384x288 (W48) person-crop input; the full-image person detector is not in-graph
 - `hrnet` / `pose` / `torchscript`: PyTorch 2.11, ONNX 1.20.1 / ONNX Runtime 1.26 or TorchScript, CPU FP32, batch 1, fixed checkpoint-native 256x192 (W32) or 384x288 (W48) person-crop input; the full-image person detector is not in-graph
 - `hrnet` / `pose` / `tensorrt`: TensorRT 10.16.1.11, CUDA 12.8, RTX 5070 Ti, FP32, batch 1, fixed checkpoint-native 256x192 (W32) or 384x288 (W48) person-crop input; the full-image person detector is not in-graph
 - `hrnet` / `pose` / `openvino`: OpenVINO 2026.2.1 CPU FP32, batch 1, fixed checkpoint-native 256x192 (W32) or 384x288 (W48) person-crop input; the full-image person detector is not in-graph
 - `hrnet` / `pose` / `axelera`: validated sizes: w32 (256x192 person crops; slower than the FP32 CPU at batch 1 with 4 host threads, 4.02 vs 4.98 img/s, 2.6x faster batched); w48 (384x288) is supported with a measured drop (SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, fixed crop input
+- `hrnet` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `instanthmr` / `mesh` / `onnx`: raw fixed-288 person-crop contract: image, cliff_cond -> mhr_params, shape_params, cam_trans, joints_2d, joints_3d, vertices; mesh faces in metadata
 - `l2cs` / `gaze` / `onnx`: head-only contract: each input image is one face crop
 - `l2cs` / `gaze` / `torchscript`: head-only contract: each input image is one face crop
 - `l2cs` / `gaze` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed 448x448 face crop
 - `l2cs` / `gaze` / `tensorrt`: TensorRT 10.16 FP32, batch 1, fixed 448x448 face-crop input
 - `l2cs` / `gaze` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed 448x448 face-crop input
+- `l2cs` / `gaze` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `levjepa` / `embed` / `torchscript`: FP32, batch 1, fixed 16-frame 224x224 input. Drive the graph directly with a preprocessed 5D clip; exported-backend video preprocessing is not implemented.
 - `lingbotvision` / `semantic` / `onnx`: fixed 512x512 input
 - `lingbotvision` / `semantic` / `torchscript`: fixed 512x512 input
 - `lingbotvision` / `semantic` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `lingbotvision` / `semantic` / `openvino`: fixed family-native export canvas
+- `lingbotvision` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `lingbotvision` / `semantic` / `coreai`: fixed family-native canvases (PIDNet 1024, LingBotVision 512); trained LibrePIDNets-sem and LibreLingBotVisions-sem checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; exported backends already implement the shared dense-logit resize and argmax contract
 - `loopdvr` / `detect` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `detect` / `torchscript`: FP32; static square input; no custom CUDA plugin
+- `loopdvr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `loopdvr` / `pose` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `pose` / `torchscript`: FP32; static square input; no custom CUDA plugin
+- `loopdvr` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `loopdvr` / `segment` / `onnx`: FP32; static square input; no custom CUDA plugin
 - `loopdvr` / `segment` / `torchscript`: FP32; static square input; no custom CUDA plugin
+- `loopdvr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
+- `lwdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `mask_rcnn` / `detect` / `onnx`: ONNX Runtime, FP32, opset 18, batch 1, dynamic source H/W; upstream aspect resize, class-wise NMS, RoIAlign, and mask paste are embedded
 - `mask_rcnn` / `segment` / `onnx`: ONNX Runtime, FP32, opset 18, batch 1, dynamic source H/W; upstream aspect resize, class-wise NMS, RoIAlign, and mask paste are embedded
 - `midas` / `depth` / `onnx`: FP32, batch 1, fixed square canvas: 256 for s and 384 for l; backend inference follows the ADR 0006 stretch-resize contract; TensorRT 10.16 engines target the build GPU and OpenVINO evidence uses 2026.2
 - `midas` / `depth` / `torchscript`: FP32, batch 1, fixed square canvas: 256 for s and 384 for l; backend inference follows the ADR 0006 stretch-resize contract; TensorRT 10.16 engines target the build GPU and OpenVINO evidence uses 2026.2
 - `midas` / `depth` / `tensorrt`: FP32, batch 1, fixed square canvas: 256 for s and 384 for l; backend inference follows the ADR 0006 stretch-resize contract; TensorRT 10.16 engines target the build GPU and OpenVINO evidence uses 2026.2
 - `midas` / `depth` / `openvino`: FP32, batch 1, fixed square canvas: 256 for s and 384 for l; backend inference follows the ADR 0006 stretch-resize contract; TensorRT 10.16 engines target the build GPU and OpenVINO evidence uses 2026.2
+- `midas` / `depth` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `mobilenetv4` / `classify` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `mobilenetv4` / `classify` / `tensorrt`: FP32 with fixed family-native input resolution
 - `mobilenetv4` / `classify` / `openvino`: fixed family-native input resolution
 - `mobilenetv4` / `classify` / `axelera`: validated sizes: m, s (learned INT8 rounding, AXELERA_SIZE_RECIPES); l is supported with a measured drop (SIZE_ACCURACY_NOTES, docs/axelera.md), calibrated with in-domain images (data=). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 224 input
+- `mobilenetv4` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `mobilenetv4` / `classify` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 at the family-native input resolution; two-input raw parity, factory reload, metadata, and public predict parity
 - `mobilenetv4` / `classify` / `coreai`: fixed export canvas; a representative published trained ImageNet checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `moge2` / `normal` / `onnx`: fixed square batch-1 export canvas divisible by 14; exported inference rejects non-square sources rather than stretching image-plane geometry; the official MIT ViT-S/B/L normal checkpoints are covered by FP32 same-canvas native-versus-ONNX angular parity below 0.1 degree
@@ -396,27 +443,34 @@ A check mark applies only under any constraint listed here.
 - `moge2` / `normal` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed square input shape
 - `moge2` / `normal` / `tensorrt`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
 - `moge2` / `normal` / `openvino`: FP32, batch 1, fixed square input divisible by 14; TensorRT evidence uses TensorRT 10.16 and OpenVINO evidence uses OpenVINO 2026.2
+- `moge2` / `normal` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `moge3` / `normal` / `onnx`: FP32, batch 1, fixed square input divisible by 14; exported inference rejects non-square sources
 - `moge3` / `normal` / `torchscript`: FP32, batch 1, fixed square input divisible by 14; exported inference rejects non-square sources
+- `moge3` / `normal` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `nafnet` / `restore` / `onnx`: fixed-resolution export canvas
 - `nafnet` / `restore` / `torchscript`: fixed-resolution export canvas
 - `nafnet` / `restore` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `nafnet` / `restore` / `tensorrt`: FP32 with a fixed-resolution export canvas
 - `nafnet` / `restore` / `openvino`: fixed-resolution export canvas
+- `nafnet` / `restore` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `nafnet` / `restore` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed-resolution export canvas; two-input raw parity, factory reload, metadata, and public predict parity
 - `nafnet` / `restore` / `coreai`: fixed export canvas; permissively licensed trained restoration checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `pe` / `classify` / `onnx`: fixed square input; dynamic batch only. Video graphs have a static frame count -- a dynamic F is not advertised. The classify graph freezes the class set present at export time.
 - `pe` / `classify` / `torchscript`: fixed square input; dynamic batch only. Video graphs have a static frame count -- a dynamic F is not advertised. The classify graph freezes the class set present at export time.
+- `pe` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `pe` / `embed` / `onnx`: fixed square input; dynamic batch only. Video graphs have a static frame count -- a dynamic F is not advertised. The classify graph freezes the class set present at export time.
 - `pe` / `embed` / `torchscript`: fixed square input; dynamic batch only. Video graphs have a static frame count -- a dynamic F is not advertised. The classify graph freezes the class set present at export time.
+- `pe` / `embed` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `picodet` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `picodet` / `detect` / `tensorrt`: TensorRT 10.16 FP32 with a fixed canvas; YOLO1 requires 448x448
 - `picodet` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
+- `picodet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `picodet` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a permissively licensed trained checkpoint; two-input raw parity, factory reload, metadata, and public predict parity
 - `picodet` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `picosam3` / `segment` / `onnx`: raw fixed-96 ROI contract: roi_image -> mask_logits
 - `pidnet` / `semantic` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `pidnet` / `semantic` / `openvino`: fixed square input
+- `pidnet` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `pidnet` / `semantic` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed export canvas; two-input raw parity, factory reload, metadata, and public predict parity
 - `pidnet` / `semantic` / `coreai`: fixed family-native canvases (PIDNet 1024, LingBotVision 512); trained LibrePIDNets-sem and LibreLingBotVisions-sem checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; exported backends already implement the shared dense-logit resize and argmax contract
 - `ppdoclayoutv3` / `detect` / `onnx`: FP32, fixed 800x800 input, ONNX opset 17
@@ -425,20 +479,24 @@ A check mark applies only under any constraint listed here.
 - `ppliteseg` / `semantic` / `torchscript`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
 - `ppliteseg` / `semantic` / `tensorrt`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
 - `ppliteseg` / `semantic` / `openvino`: fixed native rectangle per size (512x1024 for t50/b50, 768x1536 for t75/b75). All four sizes were exported and run in each format: raw-logit cosine vs eager >= 0.999994 at batch 1 and batch 2 (ONNX is exact to 8e-05 max abs diff), and original-canvas semantic-mask agreement >= 99.6% through the factory reload. TensorRT 10.x FP32 engines were built and executed, not just parsed
+- `ppliteseg` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `ppyoloe` / `detect` / `onnx`: Fixed 640 canvas, FP32, batch 1 and 2
 - `ppyoloe` / `detect` / `torchscript`: Fixed 640 canvas, FP32, batch 1 and 2
 - `ppyoloe` / `detect` / `tensorrt`: TensorRT 10.16, FP32 engine (half=False), fixed 640 canvas, fixed batch 1
 - `ppyoloe` / `detect` / `openvino`: OpenVINO CPU FP32, fixed 640 canvas, batch 1 and 2
 - `ppyoloe` / `detect` / `axelera`: validated sizes: l, m (m with histogram activation ranges); s and x are supported with a measured drop (SIZE_ACCURACY_NOTES, docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `ppyoloe` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `quicksrnet` / `restore` / `onnx`: FP32, dynamic spatial input
 - `quicksrnet` / `restore` / `torchscript`: FP32, fixed-resolution export canvas
 - `quicksrnet` / `restore` / `axelera`: validated sizes: m2 (learned INT8 rounding, AXELERA_SIZE_RECIPES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input canvas (smaller images are padded)
+- `quicksrnet` / `restore` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `realesrgan` / `restore` / `onnx`: dynamic spatial input
 - `realesrgan` / `restore` / `torchscript`: fixed-resolution export canvas
 - `realesrgan` / `restore` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `realesrgan` / `restore` / `tensorrt`: FP32 with a fixed-resolution export canvas
 - `realesrgan` / `restore` / `openvino`: fixed-resolution export canvas
 - `realesrgan` / `restore` / `axelera`: validated sizes: x4 (three compiled parts), x4t (equalized trunk, AXELERA_SIZE_RECIPES) and x2 (three compiled parts, histogram activation ranges). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input canvas, 64x64 for x4/x4t and 128x128 for x2 (smaller images are padded)
+- `realesrgan` / `restore` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `realesrgan` / `restore` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed-resolution export canvas; two-input raw parity, factory reload, metadata, and public predict parity
 - `realesrgan` / `restore` / `tflite`: fixed-resolution export canvas
 - `realesrgan` / `restore` / `coreai`: fixed export canvas; permissively licensed trained restoration checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
@@ -446,52 +504,65 @@ A check mark applies only under any constraint listed here.
 - `resnet` / `classify` / `tensorrt`: FP32 with fixed family-native input resolution
 - `resnet` / `classify` / `openvino`: fixed family-native input resolution
 - `resnet` / `classify` / `axelera`: validated sizes: 18, 34, 50, 101, calibrated with in-domain images (data=; the coco128 fallback costs about 0.5 more top-1). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 224 input
+- `resnet` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `resnet` / `classify` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 at the family-native input resolution; two-input raw parity, factory reload, metadata, and public predict parity
 - `resnet` / `classify` / `coreai`: fixed export canvas; a representative published trained ImageNet checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `retinanet` / `detect` / `onnx`: ONNX Runtime, FP32, opset 13, batch 1, dynamic preprocessed H/W; class-aware NMS runs in the LibreYOLO backend
+- `retinanet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rfdetr` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rfdetr` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `rfdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rfdetr` / `detect` / `coreai`: fixed export canvas; trained LibreRFDETRn weights are covered on macOS 27 against the graph the exporter itself prepares, using direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin. Conversion needed _rebake_rfdetr_pos_embed in export/coreai.py: the backbone bakes its position embedding for its configured 384 canvas, so exporting at any other size left an antialiased bicubic in the graph and the converter has no lowering for aten._upsample_bicubic2d_aa. The rebake re-runs the model's OWN baking path for the actual canvas, so the interpolation happens eagerly, outside the graph, computing exactly what it computed before. NOTE the reference. This family is verified against the exporter's prepared graph, not against ONNX, and the difference is not a detail: at a 640 canvas the rfdetr ONNX artifact disagrees with that same prepared graph by 9.3e-01. Core AI's rebake preserves the antialiased resize the eager model performs, whereas the ONNX path disables antialiasing (the model checks torch.onnx.is_in_onnx_export). Which artifact is right is an ONNX question and is not settled here, but ONNX cannot be used as the reference for this family at a non-native canvas.
 - `rfdetr` / `segment` / `onnx`: fixed task-native input resolution
 - `rfdetr` / `segment` / `torchscript`: fixed task-native input resolution
 - `rfdetr` / `segment` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed task-native input shape; segment and pose use Apache-2.0 trained checkpoints
+- `rfdetr` / `segment` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rfdetr` / `pose` / `onnx`: fixed task-native input resolution
 - `rfdetr` / `pose` / `torchscript`: fixed task-native input resolution
 - `rfdetr` / `pose` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed task-native input shape; segment and pose use Apache-2.0 trained checkpoints
 - `rfdetr` / `obb` / `onnx`: fixed task-native input resolution
 - `rfdetr` / `obb` / `torchscript`: fixed task-native input resolution
 - `rfdetr` / `obb` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed task-native input shape; segment and pose use Apache-2.0 trained checkpoints
+- `rfdetr` / `obb` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `riodetrv2` / `obb` / `onnx`: FP32, batch 1, fixed square canvas (1024 DOTA, 800 DIOR-R)
 - `riodetrv2` / `obb` / `torchscript`: FP32, batch 1, fixed square canvas (1024 DOTA, 800 DIOR-R)
+- `riodetrv2` / `obb` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `rtdetr` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rtdetr` / `detect` / `openvino`: fixed export canvas
 - `rtdetr` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `rtdetr` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rtdetr` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtdetrv2` / `detect` / `onnx`: fixed export canvas; same-device CPU raw parity after one shared unordered-query permutation; published Apache-2.0 trained checkpoint covered by non-square public predict parity
 - `rtdetrv2` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rtdetrv2` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `rtdetrv2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rtdetrv2` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtdetrv2` / `obb` / `onnx`: FP32, batch 1, fixed 1024x1024 input canvas
 - `rtdetrv2` / `obb` / `torchscript`: FP32, batch 1, fixed 1024x1024 input canvas
+- `rtdetrv2` / `obb` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `rtdetrv4` / `detect` / `onnx`: fixed export canvas; same-device CPU raw parity after one shared unordered-query permutation; published Apache-2.0 trained checkpoint covered by non-square public predict parity
 - `rtdetrv4` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `rtdetrv4` / `detect` / `openvino`: fixed export canvas
 - `rtdetrv4` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `rtdetrv4` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
+- `rtdetrv4` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `rtdetrv4` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `rtmdet` / `detect` / `tensorrt`: TensorRT 10.16 FP32 with a fixed canvas; YOLO1 requires 448x448
 - `rtmdet` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
+- `rtmdet` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `rtmdet` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `segformer` / `semantic` / `onnx`: fixed square input divisible by 32
 - `segformer` / `semantic` / `torchscript`: fixed square input divisible by 32
 - `segformer` / `semantic` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape divisible by 32
 - `segformer` / `semantic` / `tensorrt`: TensorRT 10.16 FP32, batch 1, fixed square input divisible by 32
 - `segformer` / `semantic` / `openvino`: fixed square input divisible by 32
+- `segformer` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `siglip2` / `classify` / `onnx`: frozen-class labels and fixed input resolution
 - `siglip2` / `classify` / `torchscript`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `siglip2` / `classify` / `executorch`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `siglip2` / `classify` / `tensorrt`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
 - `siglip2` / `classify` / `openvino`: batch 1, fixed square input, class set frozen at export time; SigLIP2 uses single-label softmax mode
+- `siglip2` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `siglip2` / `classify` / `tflite`: onnx2tf 2.6.7, LiteRT 2.1.2 CPU FP32, batch 1, fixed square input, class set frozen at export time, single-label softmax mode
 - `siglip2` / `classify` / `coreai`: frozen class set and fixed export canvas; permissively licensed trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `siglip2` / `embed` / `onnx`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
@@ -499,65 +570,80 @@ A check mark applies only under any constraint listed here.
 - `siglip2` / `embed` / `executorch`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `siglip2` / `embed` / `tensorrt`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
 - `siglip2` / `embed` / `openvino`: FP32, batch 1, fixed family-native square input; ExecuTorch uses 1.2/XNNPACK, TensorRT uses 10.16, and OpenVINO uses 2026.2
+- `siglip2` / `embed` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `siglip2` / `embed` / `tflite`: onnx2tf 2.6.7, LiteRT 2.1.2 CPU FP32, batch 1, fixed square input
 - `ssd` / `detect` / `onnx`: ONNX Runtime, FP32, opset 13, fixed 300 x 300 input
 - `ssd` / `detect` / `axelera`: validated sizes: 300 (two .axm parts + metadata parts; keep them together). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 300x300 input
+- `ssd` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `swin` / `classify` / `onnx`: Swin V1 at its fixed 224x224 native input resolution
 - `swin` / `classify` / `torchscript`: Swin V1 at its fixed 224x224 native input resolution
 - `swin` / `classify` / `tensorrt`: FP32, batch 1, and a fixed 224x224 input resolution
 - `swin` / `classify` / `openvino`: FP32 with a fixed 224x224 input resolution
+- `swin` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `swinir` / `restore` / `onnx`: fixed export canvas; raw-output and predict parity are validated when the source dimensions exactly match that canvas. Smaller sources are padded to the canvas before the exported transformer and can diverge from native variable-size inference.
 - `swinir` / `restore` / `torchscript`: fixed export canvas; raw-output and predict parity are validated when the source dimensions exactly match that canvas. Smaller sources are padded to the canvas before the exported transformer and can diverge from native variable-size inference.
 - `swinir` / `restore` / `tensorrt`: FP32 with a fixed export canvas; raw-output and predict parity are validated when the source dimensions exactly match that canvas.
 - `swinir` / `restore` / `openvino`: fixed export canvas; raw-output and predict parity are validated when the source dimensions exactly match that canvas. Smaller sources are padded to the canvas before the exported transformer and can diverge from native variable-size inference.
+- `swinir` / `restore` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `swinir` / `restore` / `tflite`: fixed export canvas; raw-output and predict parity are validated when the source dimensions exactly match that canvas. Smaller sources are padded to the canvas before the exported transformer and can diverge from native variable-size inference.
 - `teed` / `edge` / `onnx`: fixed-resolution batch-1 edge-probability canvas
 - `teed` / `edge` / `torchscript`: TorchScript CPU FP32, batch 1, fixed input shape
 - `teed` / `edge` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `teed` / `edge` / `tensorrt`: TensorRT 10.16 FP32, batch 1, fixed input shape
 - `teed` / `edge` / `openvino`: OpenVINO 2026.2 CPU FP32, batch 1, fixed input shape
+- `teed` / `edge` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `teed` / `edge` / `tflite`: LiteRT 2.1.2 CPU FP32, batch 1, fixed input shape
+- `tinyformer` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `unet` / `semantic` / `onnx`: fixed rectangle. Measured at the 512x1024 training crop: UNet-s exported and run through the factory reload at batch 1 gives raw-logit cosine 1.000000 vs eager and identical semantic masks on 3 COCO val2017 images. The 1024x2048 frame exports the same graph at a larger canvas but was not run here (host memory)
+- `unet` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `vgg` / `classify` / `onnx`: FP32, batch 1, fixed 224x224 input
 - `vgg` / `classify` / `torchscript`: FP32, batch 1, fixed 224x224 input
 - `vgg` / `classify` / `tensorrt`: FP32, batch 1, fixed 224x224 input
 - `vgg` / `classify` / `openvino`: FP32, batch 1, fixed 224x224 input
 - `vgg` / `classify` / `axelera`: validated sizes: 16, 19, 16bn; supported sizes: 19bn (measured drop, SIZE_ACCURACY_NOTES); calibrated with in-domain images (data=). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 224 input
+- `vgg` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `vit` / `classify` / `onnx`: FP32, fixed 224x224 input
+- `vit` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `vjepa2` / `embed` / `onnx`: FP32, dynamic batch, fixed frame count / crop / tubelet geometry per graph; ONNX needs opset >= 14 for scaled_dot_product_attention. The graph must be driven with a 5D clip: LibreYOLO's exported-backend path still preprocesses to a 4D image batch and raises NotImplementedError for this family.
 - `vjepa2` / `embed` / `torchscript`: FP32, dynamic batch, fixed frame count / crop / tubelet geometry per graph; ONNX needs opset >= 14 for scaled_dot_product_attention. The graph must be driven with a 5D clip: LibreYOLO's exported-backend path still preprocesses to a 4D image batch and raises NotImplementedError for this family.
 - `yolo1` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo1` / `detect` / `tensorrt`: TensorRT 10.16 FP32 with a fixed canvas; YOLO1 requires 448x448
 - `yolo1` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolo1` / `detect` / `axelera`: validated sizes: b (t has no published weights). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo1` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo1` / `detect` / `ncnn`: fixed 448x448 input; PNNX/NCNN 20260526 CPU FP32 with a public-domain trained checkpoint; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolo1` / `detect` / `coreai`: fixed family-native canvases (YOLO1 448, YOLO2 608, YOLO3 416, YOLO4 608); representative published trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; Core AI graph preparation exactly folds Darknet inference batch normalization into the preceding convolutions because Core AI 0.4.1 does not preserve Darknet's epsilon-after-square-root formula
 - `yolo2` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo2` / `detect` / `tensorrt`: FP32 with a fixed export canvas
 - `yolo2` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolo2` / `detect` / `axelera`: validated sizes: t, b. axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo2` / `detect` / `coreai`: fixed family-native canvases (YOLO1 448, YOLO2 608, YOLO3 416, YOLO4 608); representative published trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; Core AI graph preparation exactly folds Darknet inference batch normalization into the preceding convolutions because Core AI 0.4.1 does not preserve Darknet's epsilon-after-square-root formula
 - `yolo3` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo3` / `detect` / `tensorrt`: FP32 with a fixed export canvas
 - `yolo3` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolo3` / `detect` / `axelera`: validated sizes: t, b, spp (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo3` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo3` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with public-domain trained checkpoints; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolo3` / `detect` / `coreai`: fixed family-native canvases (YOLO1 448, YOLO2 608, YOLO3 416, YOLO4 608); representative published trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; Core AI graph preparation exactly folds Darknet inference batch normalization into the preceding convolutions because Core AI 0.4.1 does not preserve Darknet's epsilon-after-square-root formula
 - `yolo4` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo4` / `detect` / `tensorrt`: FP32 with a fixed export canvas
 - `yolo4` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolo4` / `detect` / `axelera`: validated sizes: t; b is supported with a measured drop (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo4` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo4` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with public-domain trained checkpoints; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolo4` / `detect` / `coreai`: fixed family-native canvases (YOLO1 448, YOLO2 608, YOLO3 416, YOLO4 608); representative published trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; Core AI graph preparation exactly folds Darknet inference batch normalization into the preceding convolutions because Core AI 0.4.1 does not preserve Darknet's epsilon-after-square-root formula
 - `yolo7` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo7` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolo7` / `detect` / `axelera`: validated sizes: b (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo7` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo7` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a permissively licensed trained checkpoint; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolo7` / `detect` / `coreai`: fixed 640x640 export canvas; trained LibreYOLO7b weights are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; the export decoder uses direct arange grids because Core AI 0.4.1 mislowers the equivalent cumulative-sum expression
 - `yolo9` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolo9` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `yolo9` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
 - `yolo9` / `detect` / `axelera`: validated sizes: t, s, m, c (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo9` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo9` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed export canvas; trained MIT checkpoint covered by two-input raw parity, factory reload, metadata, and non-square public predict parity
 - `yolo9` / `detect` / `coreai`: fixed export canvas; trained LibreYOLO9t weights are covered on macOS 27 by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `yolo9_e2e` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
@@ -565,6 +651,7 @@ A check mark applies only under any constraint listed here.
 - `yolo9_e2e` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `yolo9_e2e` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
 - `yolo9_e2e` / `detect` / `axelera`: validated sizes: t, s, m, c (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo9_e2e` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo9_e2e` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with permissively licensed trained checkpoints; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolo9_e2e` / `detect` / `tflite`: onnx2tf 2.6.9 or newer, LiteRT 2.1.2, fixed 128x128 export canvas
 - `yolo9_e2e` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
@@ -573,12 +660,14 @@ A check mark applies only under any constraint listed here.
 - `yolo9_p2` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `yolo9_p2` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
 - `yolo9_p2` / `detect` / `axelera`: validated sizes: s (t has no published checkpoint). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolo9_p2` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolo9_p2` / `detect` / `coreai`: fixed 640x640 export canvas; a deterministic YOLO9-P2-T model initialized from the SHA-256-pinned, permissively licensed trained LibreYOLO9t checkpoint is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; this validates conversion, not P2 task accuracy, and does not depend on the restricted VisDrone research-preview checkpoint
 - `yolonas` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolonas` / `detect` / `openvino`: fixed export canvas
 - `yolonas` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `yolonas` / `detect` / `mnn`: MNN 3.6.1, CPU, FP32, batch 1, fixed NCHW input shape
 - `yolonas` / `detect` / `axelera`: validated sizes: s, m, l. axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed square input
+- `yolonas` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolonas` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with deterministic synthetic trained fixtures; two-input raw parity, factory reload, metadata, and public predict parity; pose additionally validates matched keypoints; this validates conversion, not task accuracy
 - `yolonas` / `detect` / `tflite`: fixed export canvas
 - `yolonas` / `detect` / `coreai`: fixed 96x96 export canvas with pre-shaped canonical RGB tensors; a deterministic, license-clean synthetic YOLO-NAS-S state is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; the state receives 12 native training steps and a 20x regression-head scale to make both exported outputs non-degenerate; this validates conversion, not detection accuracy, raw-image preprocessing, or native-640 behavior, and does not convert restricted official weights
@@ -586,21 +675,25 @@ A check mark applies only under any constraint listed here.
 - `yolonas` / `pose` / `openvino`: fixed export canvas
 - `yolonas` / `pose` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; WSL2 Ubuntu 22.04
 - `yolonas` / `pose` / `axelera`: validated sizes: m, l; n and s are supported with a measured drop (SIZE_ACCURACY_NOTES, docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed square input
+- `yolonas` / `pose` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v69+) and FP16 (HTP v69+)
 - `yolonas` / `pose` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with deterministic synthetic trained fixtures; two-input raw parity, factory reload, metadata, and public predict parity; pose additionally validates matched keypoints; this validates conversion, not task accuracy
 - `yolonas` / `obb` / `onnx`: fixed 1024x1024 export canvas, batch 1, FP32; the official YOLO-NAS-R-S DOTA2 checkpoint exports, reloads through the factory, and its public OBB results match native inference on the same image (max xywhr delta 6e-08 px TorchScript, 0.06 px ONNX, 0.04 px OpenVINO, 0.18 px TensorRT; max score delta 0.0, 1.0e-03, 1.5e-03 and 1.6e-03 respectively). Rotated NMS is not embedded in the graph
 - `yolonas` / `obb` / `torchscript`: fixed 1024x1024 export canvas, batch 1, FP32; the official YOLO-NAS-R-S DOTA2 checkpoint exports, reloads through the factory, and its public OBB results match native inference on the same image (max xywhr delta 6e-08 px TorchScript, 0.06 px ONNX, 0.04 px OpenVINO, 0.18 px TensorRT; max score delta 0.0, 1.0e-03, 1.5e-03 and 1.6e-03 respectively). Rotated NMS is not embedded in the graph
 - `yolonas` / `obb` / `tensorrt`: fixed 1024x1024 export canvas, batch 1, FP32; the official YOLO-NAS-R-S DOTA2 checkpoint exports, reloads through the factory, and its public OBB results match native inference on the same image (max xywhr delta 6e-08 px TorchScript, 0.06 px ONNX, 0.04 px OpenVINO, 0.18 px TensorRT; max score delta 0.0, 1.0e-03, 1.5e-03 and 1.6e-03 respectively). Rotated NMS is not embedded in the graph
 - `yolonas` / `obb` / `openvino`: fixed 1024x1024 export canvas, batch 1, FP32; the official YOLO-NAS-R-S DOTA2 checkpoint exports, reloads through the factory, and its public OBB results match native inference on the same image (max xywhr delta 6e-08 px TorchScript, 0.06 px ONNX, 0.04 px OpenVINO, 0.18 px TensorRT; max score delta 0.0, 1.0e-03, 1.5e-03 and 1.6e-03 respectively). Rotated NMS is not embedded in the graph
 - `yolonas` / `obb` / `axelera`: validated sizes: s, m, l (300 DOTA-v2.0 tiles). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed square input
+- `yolonas` / `obb` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolox` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolox` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
 - `yolox` / `detect` / `axelera`: validated sizes: t, s, m, l, x; n is supported with a measured drop (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
+- `yolox` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolox` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with permissively licensed trained checkpoints; two-input raw parity, factory reload, metadata, and public predict parity
 - `yolox` / `detect` / `coreai`: fixed export canvas; a representative published trained checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin; RT-DETRv2 permits one shared whole-query permutation across its box and logit outputs because DETR query rows are an unordered set
 - `zipdepth` / `depth` / `onnx`: fixed-resolution export canvas
 - `zipdepth` / `depth` / `torchscript`: fixed-resolution export canvas
 - `zipdepth` / `depth` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape; Depth Anything uses the Apache-2.0 Small checkpoint
 - `zipdepth` / `depth` / `openvino`: fixed-resolution export canvas
+- `zipdepth` / `depth` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `zipdepth` / `depth` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with a fixed-resolution export canvas; two-input raw parity, factory reload, metadata, and public predict parity
 - `zipdepth` / `depth` / `coreai`: fixed export canvas; permissively licensed trained checkpoints are covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 
@@ -649,6 +742,7 @@ These converter paths are callable with the recorded validation context.
 - `dinodetr` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `dinodetr` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
 - `dinodetr` / `detect` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
+- `dinodetr` / `detect` / `qnn`: Not validated on Hexagon HTP: CPU QDQ matches 4/4 detections, but on the emulator the W8A16 v68 context fails to load (QNN memory allocation error) and the FP16 and W8A16 v79 compiles of the 900-query R50 model did not finish within 4 hours. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `dinov2` / `classify` / `tensorrt`: A deterministic input-sensitive fixture exports, reloads, and runs, but changed-input logits carry only 2.2x more native signal than TensorRT 10.16 FP32 conversion error; validation requires more than 20x.
 - `dinov2` / `classify` / `coreai`: Conversion has been measured, but the LibreDINOv2 classification checkpoint is not publicly downloadable for a reproducible trained-weight Core AI parity gate.
 - `dinov2` / `embed` / `executorch`: The real pretrained DINOv2 backbone has full XNNPACK conversion, runtime execution, input sensitivity, embedding-vector parity, normalization, and result parsing coverage. Constraint: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed 224x224 input shape
@@ -668,10 +762,12 @@ These converter paths are callable with the recorded validation context.
 - `gtr` / `detect` / `torchscript`: Portable gated recurrence with fixed input resolution. Constraint: FP32; static square input; no custom CUDA plugin
 - `gtr` / `segment` / `onnx`: Portable gated recurrence with fixed input resolution; raw mask logits. Constraint: FP32; static square input; no custom CUDA plugin
 - `gtr` / `segment` / `torchscript`: Portable gated recurrence with fixed input resolution; raw mask logits. Constraint: FP32; static square input; no custom CUDA plugin
+- `gtr` / `segment` / `qnn`: AOT EPContext compilation and QnnBackend reload work on Hexagon HTP FP16, but only 7/9 instances match native PyTorch on the parity image (gate 80%), so instance parity is not validated. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `gtr` / `pose` / `onnx`: Portable gated recurrence with fixed input resolution. Constraint: FP32; static square input; no custom CUDA plugin
 - `gtr` / `pose` / `torchscript`: Portable gated recurrence with fixed input resolution. Constraint: FP32; static square input; no custom CUDA plugin
 - `gtr` / `obb` / `onnx`: Portable gated recurrence with fixed 1024px input; NMS-free rotated boxes. Constraint: FP32; static square input; no custom CUDA plugin
 - `gtr` / `obb` / `torchscript`: Portable gated recurrence with fixed 1024px input; NMS-free rotated boxes. Constraint: FP32; static square input; no custom CUDA plugin
+- `gtr` / `obb` / `qnn`: GTRs compiles and reloads at 1024, but FP16 box cosine is 0.979 after query alignment on the HTP v79 simulator (required 0.99). Class logits alone pass. W8A16 parity is also unvalidated. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `gtr` / `depth` / `onnx`: Portable gated recurrence emitting a fixed-canvas inverse-depth map. Constraint: FP32; static square input; batch 1; no custom CUDA plugin
 - `gtr` / `depth` / `torchscript`: Portable gated recurrence emitting a fixed-canvas inverse-depth map. Constraint: FP32; static square input; batch 1; no custom CUDA plugin
 - `gtr` / `semantic` / `onnx`: Portable gated recurrence; the graph slides 1024px windows over a fixed canvas. Constraint: FP32; static 1024x2048 canvas; images are letterboxed into it
@@ -702,6 +798,7 @@ These converter paths are callable with the recorded validation context.
 - `ppdoclayoutv3` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `ppdoclayoutv3` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
 - `ppdoclayoutv3` / `detect` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
+- `ppdoclayoutv3` / `detect` / `qnn`: AOT EPContext compilation and QnnBackend reload work on Hexagon HTP FP16, but one raw output head drifts (cosine 0.85) on the parity image, so detection parity is not yet validated. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `ppliteseg` / `semantic` / `axelera`: INT8 export compiled with Axelera's toolchain; the whole PP-LiteSeg graph runs on the Metis AIPU after exact graph rewrites (channel reductions as 1x1 convolutions, pyramid-pool resizes as factor-2/3 steps, wide pool windows staged, and each UAFM blend as x * sigmoid(z) + skip * sigmoid(-z): the native 1 - sigmoid(z) breaks under INT8) and the host upsamples the class logits. Supported, not validated: PP-LiteSeg is trained on Cityscapes, so the paired measurement is fidelity to FP32 on 1000 COCO val2017 images (device labels against FP32 labels: mIoU t50 0.850, b50 0.857, t75 0.807, b75 0.848; docs/axelera.md). Constraint: supported sizes: t50, b50, t75, b75 (measured fidelity, SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 512x1024 (t50, b50) or 768x1536 (t75, b75) input
 - `ppyoloe` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `ppyoloe` / `detect` / `ncnn`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
@@ -715,6 +812,7 @@ These converter paths are callable with the recorded validation context.
 - `rfdetr` / `segment` / `openvino`: After Hungarian query alignment, measured converted-runtime element match rates remain below validation: trained segment 69.0%, trained pose 72.75%, and input-sensitive OBB 91.25%.
 - `rfdetr` / `pose` / `tensorrt`: A published Apache-2.0 trained pose checkpoint exports and reloads, but matched public boxes fall to 0.704 IoU with 41.4-pixel coordinate drift.
 - `rfdetr` / `pose` / `openvino`: After Hungarian query alignment, measured converted-runtime element match rates remain below validation: trained segment 69.0%, trained pose 72.75%, and input-sensitive OBB 91.25%.
+- `rfdetr` / `pose` / `qnn`: AOT EPContext compilation and QnnBackend reload work on Hexagon HTP FP16, but only 5/8 person detections match native PyTorch on the parity image, so keypoint parity is not validated. Constraint: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, FP16 (Hexagon HTP v69 / v73 / v75 / v79 / v81 / v85)
 - `rfdetr` / `obb` / `tensorrt`: A deterministic synthetic OBB fixture exports and reloads, but public top-k class membership changes.
 - `rfdetr` / `obb` / `openvino`: After Hungarian query alignment, measured converted-runtime element match rates remain below validation: trained segment 69.0%, trained pose 72.75%, and input-sensitive OBB 91.25%.
 - `riodetrv2` / `obb` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
@@ -783,6 +881,7 @@ These converter paths are callable with the recorded validation context.
 - `3dmood` / `detect3d` / `mnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `3dmood` / `detect3d` / `rknn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `3dmood` / `detect3d` / `axelera`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
+- `3dmood` / `detect3d` / `qnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `3dmood` / `detect3d` / `ncnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `3dmood` / `detect3d` / `tflite`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `3dmood` / `detect3d` / `coreml`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
@@ -796,6 +895,7 @@ These converter paths are callable with the recorded validation context.
 - `act_policy` / `act` / `mnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `act_policy` / `act` / `rknn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `act_policy` / `act` / `axelera`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
+- `act_policy` / `act` / `qnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `act_policy` / `act` / `ncnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `act_policy` / `act` / `tflite`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `act_policy` / `act` / `coreml`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
@@ -820,6 +920,7 @@ These converter paths are callable with the recorded validation context.
 - `birefnet` / `matte` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `birefnet` / `matte` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `birefnet` / `matte` / `axelera`: This family and task have not been compiled or measured on Axelera Metis; docs/axelera.md lists the supported ones.
+- `birefnet` / `matte` / `qnn`: BiRefNet/FeynoBG decoders rely on DeformConv2d (ONNX DeformConv), which is not supported by Qualcomm Hexagon HTP.
 - `birefnet` / `matte` / `ncnn`: BiRefNet's decoder requires torchvision deformable convolution, which PNNX/NCNN cannot lower to a runnable graph.
 - `birefnet` / `matte` / `tflite`: This family and task have not been validated through the ONNX-to-TFLite path.
 - `birefnet` / `matte` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
@@ -868,6 +969,7 @@ These converter paths are callable with the recorded validation context.
 - `crm` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `crm` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `crm` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `crm` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `crm` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `crm` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `crm` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -881,6 +983,7 @@ These converter paths are callable with the recorded validation context.
 - `ddcolor` / `restore` / `mnn`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
 - `ddcolor` / `restore` / `rknn`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
 - `ddcolor` / `restore` / `axelera`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
+- `ddcolor` / `restore` / `qnn`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
 - `ddcolor` / `restore` / `ncnn`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
 - `ddcolor` / `restore` / `tflite`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
 - `ddcolor` / `restore` / `coreml`: DDColor export needs a two-input contract that preserves the source image's original-resolution OpenCV Lab luminance plane through RGB reconstruction. Native prediction is supported; no exported runtime contract or parity gate is defined yet.
@@ -912,6 +1015,7 @@ These converter paths are callable with the recorded validation context.
 - `deepseekocr` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `deepseekocr` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `deepseekocr` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `deepseekocr` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `deepseekocr` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `deepseekocr` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `deepseekocr` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -976,6 +1080,7 @@ These converter paths are callable with the recorded validation context.
 - `depthpro2` / `depth` / `mnn`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
 - `depthpro2` / `depth` / `rknn`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
 - `depthpro2` / `depth` / `axelera`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
+- `depthpro2` / `depth` / `qnn`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
 - `depthpro2` / `depth` / `ncnn`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
 - `depthpro2` / `depth` / `tflite`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
 - `depthpro2` / `depth` / `coreml`: Depth Pro 2 rejects export for every format: the network uses dynamic multi-frame cross-attention with host-side window streaming and an auxiliary variable-resolution FoV estimator, which the single-image depth export contract does not describe.
@@ -989,6 +1094,7 @@ These converter paths are callable with the recorded validation context.
 - `detany3d` / `detect3d` / `mnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `detany3d` / `detect3d` / `rknn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `detany3d` / `detect3d` / `axelera`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
+- `detany3d` / `detect3d` / `qnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `detany3d` / `detect3d` / `ncnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `detany3d` / `detect3d` / `tflite`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `detany3d` / `detect3d` / `coreml`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
@@ -1051,6 +1157,7 @@ These converter paths are callable with the recorded validation context.
 - `diffusion_policy` / `act` / `mnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `rknn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `axelera`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
+- `diffusion_policy` / `act` / `qnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `ncnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `tflite`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `diffusion_policy` / `act` / `coreml`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
@@ -1094,6 +1201,7 @@ These converter paths are callable with the recorded validation context.
 - `direct3d_s2` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `direct3d_s2` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `direct3d_s2` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `direct3d_s2` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `direct3d_s2` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `direct3d_s2` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `direct3d_s2` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -1107,6 +1215,7 @@ These converter paths are callable with the recorded validation context.
 - `domedetr` / `detect` / `mnn`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
 - `domedetr` / `detect` / `rknn`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
 - `domedetr` / `detect` / `axelera`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
+- `domedetr` / `detect` / `qnn`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
 - `domedetr` / `detect` / `ncnn`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
 - `domedetr` / `detect` / `tflite`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
 - `domedetr` / `detect` / `coreml`: Dome-DETR rejects export for every format. PAQI sets the query count per image, so a traced graph is only valid for the image it was traced on; a static formulation would need the greedy density-adaptive NMS unrolled over all 250-1500 candidates. Use D-FINE for an exportable DETR.
@@ -1120,6 +1229,7 @@ These converter paths are callable with the recorded validation context.
 - `dpflow` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `dpflow` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `dpflow` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `dpflow` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `dpflow` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `dpflow` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `dpflow` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -1152,6 +1262,7 @@ These converter paths are callable with the recorded validation context.
 - `edgetam` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `edgetam` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `edgetam` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `edgetam` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `edgetam` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `edgetam` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `edgetam` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -1184,6 +1295,7 @@ These converter paths are callable with the recorded validation context.
 - `eomt` / `segment` / `mnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `segment` / `rknn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `segment` / `axelera`: EoMT instance and panoptic export do not yet have runtime parsing.
+- `eomt` / `segment` / `qnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `segment` / `ncnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `segment` / `tflite`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `segment` / `coreml`: EoMT instance and panoptic export do not yet have runtime parsing.
@@ -1197,6 +1309,7 @@ These converter paths are callable with the recorded validation context.
 - `eomt` / `panoptic` / `mnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `panoptic` / `rknn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `panoptic` / `axelera`: EoMT instance and panoptic export do not yet have runtime parsing.
+- `eomt` / `panoptic` / `qnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `panoptic` / `ncnn`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `panoptic` / `tflite`: EoMT instance and panoptic export do not yet have runtime parsing.
 - `eomt` / `panoptic` / `coreml`: EoMT instance and panoptic export do not yet have runtime parsing.
@@ -1210,6 +1323,7 @@ These converter paths are callable with the recorded validation context.
 - `falconocr` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `falconocr` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `falconocr` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `falconocr` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `falconocr` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `falconocr` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `falconocr` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1223,6 +1337,7 @@ These converter paths are callable with the recorded validation context.
 - `falconperception` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `falconperception` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `falconperception` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1236,6 +1351,7 @@ These converter paths are callable with the recorded validation context.
 - `falconperception` / `segment` / `mnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `segment` / `rknn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `segment` / `axelera`: Generative VLM export is out of scope for v1.
+- `falconperception` / `segment` / `qnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `segment` / `ncnn`: Generative VLM export is out of scope for v1.
 - `falconperception` / `segment` / `tflite`: Generative VLM export is out of scope for v1.
 - `falconperception` / `segment` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1248,6 +1364,7 @@ These converter paths are callable with the recorded validation context.
 - `faster_rcnn` / `detect` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `faster_rcnn` / `detect` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `faster_rcnn` / `detect` / `axelera`: not supported on Metis: part of the network would run on the host CPU, and Axelera support means the whole network runs on the Metis.
+- `faster_rcnn` / `detect` / `qnn`: This runtime has no parity evidence for Faster R-CNN's proposal, RoIAlign, variable-length output, and embedded-NMS graph.
 - `faster_rcnn` / `detect` / `ncnn`: This runtime has no parity evidence for Faster R-CNN's proposal, RoIAlign, variable-length output, and embedded-NMS graph.
 - `faster_rcnn` / `detect` / `tflite`: This runtime has no parity evidence for Faster R-CNN's proposal, RoIAlign, variable-length output, and embedded-NMS graph.
 - `faster_rcnn` / `detect` / `coreml`: This runtime has no parity evidence for Faster R-CNN's proposal, RoIAlign, variable-length output, and embedded-NMS graph.
@@ -1278,6 +1395,7 @@ These converter paths are callable with the recorded validation context.
 - `fcos3d` / `detect3d` / `mnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `fcos3d` / `detect3d` / `rknn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `fcos3d` / `detect3d` / `axelera`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
+- `fcos3d` / `detect3d` / `qnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `fcos3d` / `detect3d` / `ncnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `fcos3d` / `detect3d` / `tflite`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `fcos3d` / `detect3d` / `coreml`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
@@ -1289,6 +1407,7 @@ These converter paths are callable with the recorded validation context.
 - `feynobg` / `matte` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `feynobg` / `matte` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `feynobg` / `matte` / `axelera`: Out of scope: FeyNobg (BiRefNet) runs a Swin-L transformer backbone; Axelera Metis support covers CNN backbones (docs/axelera.md section 11).
+- `feynobg` / `matte` / `qnn`: BiRefNet/FeynoBG decoders rely on DeformConv2d (ONNX DeformConv), which is not supported by Qualcomm Hexagon HTP.
 - `feynobg` / `matte` / `ncnn`: BiRefNet's decoder requires torchvision deformable convolution, which PNNX/NCNN cannot lower to a runnable graph.
 - `feynobg` / `matte` / `tflite`: This family and task have not been validated through the ONNX-to-TFLite path.
 - `feynobg` / `matte` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
@@ -1302,6 +1421,7 @@ These converter paths are callable with the recorded validation context.
 - `florence2` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `florence2` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `florence2` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `florence2` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `florence2` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `florence2` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `florence2` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1315,6 +1435,7 @@ These converter paths are callable with the recorded validation context.
 - `flowseek` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `flowseek` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `flowseek` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `flowseek` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `flowseek` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `flowseek` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `flowseek` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -1328,6 +1449,7 @@ These converter paths are callable with the recorded validation context.
 - `flux2_klein` / `generate` / `mnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `flux2_klein` / `generate` / `rknn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `flux2_klein` / `generate` / `axelera`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
+- `flux2_klein` / `generate` / `qnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `flux2_klein` / `generate` / `ncnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `flux2_klein` / `generate` / `tflite`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `flux2_klein` / `generate` / `coreml`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
@@ -1347,6 +1469,7 @@ These converter paths are callable with the recorded validation context.
 - `gemma4` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `gemma4` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `gemma4` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `gemma4` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `gemma4` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `gemma4` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `gemma4` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1360,6 +1483,7 @@ These converter paths are callable with the recorded validation context.
 - `glmocr` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `glmocr` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `glmocr` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `glmocr` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `glmocr` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `glmocr` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `glmocr` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1373,6 +1497,7 @@ These converter paths are callable with the recorded validation context.
 - `ground_florence2` / `point` / `mnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_florence2` / `point` / `rknn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_florence2` / `point` / `axelera`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
+- `ground_florence2` / `point` / `qnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_florence2` / `point` / `ncnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_florence2` / `point` / `tflite`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_florence2` / `point` / `coreml`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
@@ -1386,6 +1511,7 @@ These converter paths are callable with the recorded validation context.
 - `ground_qwen3vl` / `point` / `mnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_qwen3vl` / `point` / `rknn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_qwen3vl` / `point` / `axelera`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
+- `ground_qwen3vl` / `point` / `qnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_qwen3vl` / `point` / `ncnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_qwen3vl` / `point` / `tflite`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `ground_qwen3vl` / `point` / `coreml`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
@@ -1399,76 +1525,77 @@ These converter paths are callable with the recorded validation context.
 - `grounding_dino` / `detect` / `mnn`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `rknn`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `axelera`: Open-vocabulary runtime export is out of scope for v1.
+- `grounding_dino` / `detect` / `qnn`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `ncnn`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `tflite`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `coreml`: Open-vocabulary runtime export is out of scope for v1.
 - `grounding_dino` / `detect` / `coreai`: Open-vocabulary runtime export is out of scope for v1.
-- `gtr` / `detect` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `detect` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `detect` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `detect` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `detect` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `detect` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `detect` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `segment` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `segment` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `segment` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `segment` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `segment` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `pose` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `pose` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `pose` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `pose` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `pose` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `obb` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `obb` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `obb` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `obb` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `obb` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `depth` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `depth` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `depth` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `executorch`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `tensorrt`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `openvino`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `paddle`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `mnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `rknn`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `depth` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `depth` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `executorch`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `tensorrt`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `openvino`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `paddle`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `mnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `rknn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `gtr` / `semantic` / `axelera`: Out of scope for Metis: GTR's backbone is a ViT (host only), and its multi-scale neck (the only convolutional share, at most ~48% of GTR-s detect's MACs) puts a channel LayerNorm after every convolution (GTR-s: 30 convolutions, 30 LayerNorm2d). LayerNorm does not quantize with SDK 1.9, so a hybrid would need ~30 single-convolution parts with the host in between.
-- `gtr` / `semantic` / `ncnn`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `tflite`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `coreml`: GTR currently implements only portable ONNX and TorchScript export.
-- `gtr` / `semantic` / `coreai`: GTR currently implements only portable ONNX and TorchScript export.
+- `gtr` / `semantic` / `ncnn`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `tflite`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `coreml`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
+- `gtr` / `semantic` / `coreai`: GTR currently implements only portable ONNX, TorchScript, and QNN export.
 - `hrnet` / `pose` / `executorch`: The HRNet person-crop pose-head export contract supports ONNX, TorchScript, OpenVINO, and TensorRT only.
 - `hrnet` / `pose` / `paddle`: The HRNet person-crop pose-head export contract supports ONNX, TorchScript, OpenVINO, and TensorRT only.
 - `hrnet` / `pose` / `mnn`: The HRNet person-crop pose-head export contract supports ONNX, TorchScript, OpenVINO, and TensorRT only.
@@ -1486,6 +1613,7 @@ These converter paths are callable with the recorded validation context.
 - `hvi_cidnet` / `restore` / `mnn`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
 - `hvi_cidnet` / `restore` / `rknn`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
 - `hvi_cidnet` / `restore` / `axelera`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
+- `hvi_cidnet` / `restore` / `qnn`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
 - `hvi_cidnet` / `restore` / `ncnn`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
 - `hvi_cidnet` / `restore` / `tflite`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
 - `hvi_cidnet` / `restore` / `coreml`: HVI-CIDNet export has not defined metadata and runtime semantics for its gamma, saturation, and intensity controls, and no exported runtime parity gate has been recorded. Use native PyTorch inference.
@@ -1498,6 +1626,7 @@ These converter paths are callable with the recorded validation context.
 - `instanthmr` / `mesh` / `mnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `instanthmr` / `mesh` / `rknn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `instanthmr` / `mesh` / `axelera`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
+- `instanthmr` / `mesh` / `qnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `instanthmr` / `mesh` / `ncnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `instanthmr` / `mesh` / `tflite`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `instanthmr` / `mesh` / `coreml`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
@@ -1511,6 +1640,7 @@ These converter paths are callable with the recorded validation context.
 - `internvl3` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `internvl3` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `internvl3` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `internvl3` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `internvl3` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `internvl3` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `internvl3` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1524,6 +1654,7 @@ These converter paths are callable with the recorded validation context.
 - `kosmos2` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `kosmos2` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `kosmos2` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `kosmos2` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `kosmos2` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `kosmos2` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `kosmos2` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1545,6 +1676,7 @@ These converter paths are callable with the recorded validation context.
 - `lama` / `restore` / `mnn`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
 - `lama` / `restore` / `rknn`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
 - `lama` / `restore` / `axelera`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
+- `lama` / `restore` / `qnn`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
 - `lama` / `restore` / `ncnn`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
 - `lama` / `restore` / `tflite`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
 - `lama` / `restore` / `coreml`: LibreLaMa already embeds and executes the exact upstream QDQ ONNX artifact. Re-exporting that opaque graph through PyTorch is neither meaningful nor supported.
@@ -1553,8 +1685,9 @@ These converter paths are callable with the recorded validation context.
 - `levjepa` / `embed` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `levjepa` / `embed` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `levjepa` / `embed` / `axelera`: This family and task have not been compiled or measured on Axelera Metis; docs/axelera.md lists the supported ones.
-- `levjepa` / `embed` / `ncnn`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
-- `levjepa` / `embed` / `tflite`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `levjepa` / `embed` / `qnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `levjepa` / `embed` / `ncnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `levjepa` / `embed` / `tflite`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
 - `levjepa` / `embed` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
 - `levjepa` / `embed` / `coreai`: This family and task have not been validated for Core AI export.
 - `lfm2vl` / `detect` / `onnx`: Generative VLM export is out of scope for v1.
@@ -1566,6 +1699,7 @@ These converter paths are callable with the recorded validation context.
 - `lfm2vl` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `lfm2vl` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `lfm2vl` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `lfm2vl` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `lfm2vl` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `lfm2vl` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `lfm2vl` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1579,6 +1713,7 @@ These converter paths are callable with the recorded validation context.
 - `lgm` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `lgm` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `lgm` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `lgm` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `lgm` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `lgm` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `lgm` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -1592,6 +1727,7 @@ These converter paths are callable with the recorded validation context.
 - `libremodus` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `libremodus` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `libremodus` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1605,6 +1741,7 @@ These converter paths are callable with the recorded validation context.
 - `libremodus` / `depth` / `mnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `depth` / `rknn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `depth` / `axelera`: Generative VLM export is out of scope for v1.
+- `libremodus` / `depth` / `qnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `depth` / `ncnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `depth` / `tflite`: Generative VLM export is out of scope for v1.
 - `libremodus` / `depth` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1618,6 +1755,7 @@ These converter paths are callable with the recorded validation context.
 - `libremodus` / `normal` / `mnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `normal` / `rknn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `normal` / `axelera`: Generative VLM export is out of scope for v1.
+- `libremodus` / `normal` / `qnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `normal` / `ncnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `normal` / `tflite`: Generative VLM export is out of scope for v1.
 - `libremodus` / `normal` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1631,6 +1769,7 @@ These converter paths are callable with the recorded validation context.
 - `libremodus` / `edge` / `mnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `edge` / `rknn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `edge` / `axelera`: Generative VLM export is out of scope for v1.
+- `libremodus` / `edge` / `qnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `edge` / `ncnn`: Generative VLM export is out of scope for v1.
 - `libremodus` / `edge` / `tflite`: Generative VLM export is out of scope for v1.
 - `libremodus` / `edge` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1651,6 +1790,7 @@ These converter paths are callable with the recorded validation context.
 - `locateanything` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `locateanything` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `locateanything` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1664,43 +1804,44 @@ These converter paths are callable with the recorded validation context.
 - `locateanything` / `point` / `mnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `rknn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `axelera`: Generative VLM export is out of scope for v1.
+- `locateanything` / `point` / `qnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `ncnn`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `tflite`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `coreml`: Generative VLM export is out of scope for v1.
 - `locateanything` / `point` / `coreai`: Generative VLM export is out of scope for v1.
-- `loopdvr` / `detect` / `executorch`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `tensorrt`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `openvino`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `paddle`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `mnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `rknn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `axelera`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `ncnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `tflite`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `coreml`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `detect` / `coreai`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `executorch`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `tensorrt`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `openvino`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `paddle`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `mnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `rknn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `axelera`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `ncnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `tflite`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `coreml`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `pose` / `coreai`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `executorch`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `tensorrt`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `openvino`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `paddle`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `mnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `rknn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `axelera`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `ncnn`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `tflite`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `coreml`: LoopDVR currently implements only portable ONNX and TorchScript export.
-- `loopdvr` / `segment` / `coreai`: LoopDVR currently implements only portable ONNX and TorchScript export.
+- `loopdvr` / `detect` / `executorch`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `tensorrt`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `openvino`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `paddle`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `mnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `rknn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `axelera`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `ncnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `tflite`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `coreml`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `detect` / `coreai`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `executorch`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `tensorrt`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `openvino`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `paddle`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `mnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `rknn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `axelera`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `ncnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `tflite`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `coreml`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `pose` / `coreai`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `executorch`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `tensorrt`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `openvino`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `paddle`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `mnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `rknn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `axelera`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `ncnn`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `tflite`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `coreml`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
+- `loopdvr` / `segment` / `coreai`: LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.
 - `lwdetr` / `detect` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.
 - `lwdetr` / `detect` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `lwdetr` / `detect` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
@@ -1718,6 +1859,7 @@ These converter paths are callable with the recorded validation context.
 - `marigold_v2` / `depth` / `mnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `depth` / `rknn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `depth` / `axelera`: Marigold V2 quantized diffusion export has not been integrated or validated.
+- `marigold_v2` / `depth` / `qnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `depth` / `ncnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `depth` / `tflite`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `depth` / `coreml`: Marigold V2 quantized diffusion export has not been integrated or validated.
@@ -1731,6 +1873,7 @@ These converter paths are callable with the recorded validation context.
 - `marigold_v2` / `normal` / `mnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `normal` / `rknn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `normal` / `axelera`: Marigold V2 quantized diffusion export has not been integrated or validated.
+- `marigold_v2` / `normal` / `qnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `normal` / `ncnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `normal` / `tflite`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `normal` / `coreml`: Marigold V2 quantized diffusion export has not been integrated or validated.
@@ -1744,6 +1887,7 @@ These converter paths are callable with the recorded validation context.
 - `marigold_v2` / `albedo` / `mnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `albedo` / `rknn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `albedo` / `axelera`: Marigold V2 quantized diffusion export has not been integrated or validated.
+- `marigold_v2` / `albedo` / `qnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `albedo` / `ncnn`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `albedo` / `tflite`: Marigold V2 quantized diffusion export has not been integrated or validated.
 - `marigold_v2` / `albedo` / `coreml`: Marigold V2 quantized diffusion export has not been integrated or validated.
@@ -1756,6 +1900,7 @@ These converter paths are callable with the recorded validation context.
 - `mask_rcnn` / `detect` / `mnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `detect` / `rknn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `detect` / `axelera`: not supported on Metis: part of the network would run on the host CPU, and Axelera support means the whole network runs on the Metis.
+- `mask_rcnn` / `detect` / `qnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `detect` / `ncnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `detect` / `tflite`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `detect` / `coreml`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
@@ -1768,6 +1913,7 @@ These converter paths are callable with the recorded validation context.
 - `mask_rcnn` / `segment` / `mnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `segment` / `rknn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `segment` / `axelera`: not supported on Metis: part of the network would run on the host CPU, and Axelera support means the whole network runs on the Metis.
+- `mask_rcnn` / `segment` / `qnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `segment` / `ncnn`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `segment` / `tflite`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
 - `mask_rcnn` / `segment` / `coreml`: Only ONNX Runtime has parity evidence for Mask R-CNN's proposal, RoIAlign, variable-length detection, and full-image mask graph.
@@ -1781,6 +1927,7 @@ These converter paths are callable with the recorded validation context.
 - `memfof` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `memfof` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `memfof` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `memfof` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `memfof` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `memfof` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `memfof` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -1804,6 +1951,7 @@ These converter paths are callable with the recorded validation context.
 - `mobilesam` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `mobilesam` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `mobilesam` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `mobilesam` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `mobilesam` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `mobilesam` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `mobilesam` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -1824,6 +1972,7 @@ These converter paths are callable with the recorded validation context.
 - `moge3` / `depth` / `mnn`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
 - `moge3` / `depth` / `rknn`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
 - `moge3` / `depth` / `axelera`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
+- `moge3` / `depth` / `qnn`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
 - `moge3` / `depth` / `ncnn`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
 - `moge3` / `depth` / `tflite`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
 - `moge3` / `depth` / `coreml`: The sparse refiner builds data-dependent voxel sets and camera recovery runs a CPU least-squares solve, so the depth graph is not capturable. Use the native .pt model for depth.
@@ -1848,6 +1997,7 @@ These converter paths are callable with the recorded validation context.
 - `molmo2` / `point` / `mnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `molmo2` / `point` / `rknn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `molmo2` / `point` / `axelera`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
+- `molmo2` / `point` / `qnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `molmo2` / `point` / `ncnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `molmo2` / `point` / `tflite`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `molmo2` / `point` / `coreml`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
@@ -1861,6 +2011,7 @@ These converter paths are callable with the recorded validation context.
 - `moondream` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `moondream` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `moondream` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `moondream` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1874,6 +2025,7 @@ These converter paths are callable with the recorded validation context.
 - `moondream` / `point` / `mnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `point` / `rknn`: Generative VLM export is out of scope for v1.
 - `moondream` / `point` / `axelera`: Generative VLM export is out of scope for v1.
+- `moondream` / `point` / `qnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `point` / `ncnn`: Generative VLM export is out of scope for v1.
 - `moondream` / `point` / `tflite`: Generative VLM export is out of scope for v1.
 - `moondream` / `point` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1893,6 +2045,7 @@ These converter paths are callable with the recorded validation context.
 - `neuflowv2` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `neuflowv2` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `neuflowv2` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `neuflowv2` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `neuflowv2` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `neuflowv2` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `neuflowv2` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -1906,6 +2059,7 @@ These converter paths are callable with the recorded validation context.
 - `northmicrovision` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `northmicrovision` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `northmicrovision` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `northmicrovision` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `northmicrovision` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `northmicrovision` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `northmicrovision` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -1919,6 +2073,7 @@ These converter paths are callable with the recorded validation context.
 - `omdet_turbo` / `detect` / `mnn`: Open-vocabulary runtime export is out of scope for v1.
 - `omdet_turbo` / `detect` / `rknn`: Open-vocabulary runtime export is out of scope for v1.
 - `omdet_turbo` / `detect` / `axelera`: Open-vocabulary runtime export is out of scope for v1.
+- `omdet_turbo` / `detect` / `qnn`: Open-vocabulary runtime export is out of scope for v1.
 - `omdet_turbo` / `detect` / `ncnn`: Open-vocabulary runtime export is out of scope for v1.
 - `omdet_turbo` / `detect` / `tflite`: Open-vocabulary runtime export is out of scope for v1.
 - `omdet_turbo` / `detect` / `coreml`: Open-vocabulary runtime export is out of scope for v1.
@@ -1932,6 +2087,7 @@ These converter paths are callable with the recorded validation context.
 - `open_vision_banana` / `generate` / `mnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `open_vision_banana` / `generate` / `rknn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `open_vision_banana` / `generate` / `axelera`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
+- `open_vision_banana` / `generate` / `qnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `open_vision_banana` / `generate` / `ncnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `open_vision_banana` / `generate` / `tflite`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `open_vision_banana` / `generate` / `coreml`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
@@ -1945,6 +2101,7 @@ These converter paths are callable with the recorded validation context.
 - `ov_deim` / `detect` / `mnn`: Open-vocabulary runtime export is out of scope for v1.
 - `ov_deim` / `detect` / `rknn`: Open-vocabulary runtime export is out of scope for v1.
 - `ov_deim` / `detect` / `axelera`: Open-vocabulary runtime export is out of scope for v1.
+- `ov_deim` / `detect` / `qnn`: Open-vocabulary runtime export is out of scope for v1.
 - `ov_deim` / `detect` / `ncnn`: Open-vocabulary runtime export is out of scope for v1.
 - `ov_deim` / `detect` / `tflite`: Open-vocabulary runtime export is out of scope for v1.
 - `ov_deim` / `detect` / `coreml`: Open-vocabulary runtime export is out of scope for v1.
@@ -1958,6 +2115,7 @@ These converter paths are callable with the recorded validation context.
 - `owlv2` / `detect` / `mnn`: Open-vocabulary runtime export is out of scope for v1.
 - `owlv2` / `detect` / `rknn`: Open-vocabulary runtime export is out of scope for v1.
 - `owlv2` / `detect` / `axelera`: Open-vocabulary runtime export is out of scope for v1.
+- `owlv2` / `detect` / `qnn`: Open-vocabulary runtime export is out of scope for v1.
 - `owlv2` / `detect` / `ncnn`: Open-vocabulary runtime export is out of scope for v1.
 - `owlv2` / `detect` / `tflite`: Open-vocabulary runtime export is out of scope for v1.
 - `owlv2` / `detect` / `coreml`: Open-vocabulary runtime export is out of scope for v1.
@@ -1971,6 +2129,7 @@ These converter paths are callable with the recorded validation context.
 - `paddleocrvl` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `paddleocrvl` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `paddleocrvl` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `paddleocrvl` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `paddleocrvl` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `paddleocrvl` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `paddleocrvl` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2002,6 +2161,7 @@ These converter paths are callable with the recorded validation context.
 - `picosam3` / `segment` / `paddle`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
 - `picosam3` / `segment` / `mnn`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
 - `picosam3` / `segment` / `rknn`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
+- `picosam3` / `segment` / `qnn`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
 - `picosam3` / `segment` / `ncnn`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
 - `picosam3` / `segment` / `tflite`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
 - `picosam3` / `segment` / `coreml`: PicoSAM3 exports its raw ROI CNN through ONNX and Axelera only.
@@ -2035,6 +2195,7 @@ These converter paths are callable with the recorded validation context.
 - `ppocr` / `ocr` / `mnn`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
 - `ppocr` / `ocr` / `rknn`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
 - `ppocr` / `ocr` / `axelera`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
+- `ppocr` / `ocr` / `qnn`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
 - `ppocr` / `ocr` / `ncnn`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
 - `ppocr` / `ocr` / `tflite`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
 - `ppocr` / `ocr` / `coreml`: OCR uses two networks for detection and recognition with dynamic per-region cropping, so it does not fit the single-graph export contract.
@@ -2054,6 +2215,7 @@ These converter paths are callable with the recorded validation context.
 - `prx` / `generate` / `mnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prx` / `generate` / `rknn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prx` / `generate` / `axelera`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
+- `prx` / `generate` / `qnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prx` / `generate` / `ncnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prx` / `generate` / `tflite`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prx` / `generate` / `coreml`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
@@ -2067,6 +2229,7 @@ These converter paths are callable with the recorded validation context.
 - `prxpixel` / `generate` / `mnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prxpixel` / `generate` / `rknn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prxpixel` / `generate` / `axelera`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
+- `prxpixel` / `generate` / `qnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prxpixel` / `generate` / `ncnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prxpixel` / `generate` / `tflite`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `prxpixel` / `generate` / `coreml`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
@@ -2086,6 +2249,7 @@ These converter paths are callable with the recorded validation context.
 - `qwen3vl` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `qwen3vl` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `qwen3vl` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `qwen3vl` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `qwen3vl` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `qwen3vl` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `qwen3vl` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2099,6 +2263,7 @@ These converter paths are callable with the recorded validation context.
 - `qwen3vl_embedding` / `embed` / `mnn`: VLM embedding export is out of scope for v1.
 - `qwen3vl_embedding` / `embed` / `rknn`: VLM embedding export is out of scope for v1.
 - `qwen3vl_embedding` / `embed` / `axelera`: VLM embedding export is out of scope for v1.
+- `qwen3vl_embedding` / `embed` / `qnn`: VLM embedding export is out of scope for v1.
 - `qwen3vl_embedding` / `embed` / `ncnn`: VLM embedding export is out of scope for v1.
 - `qwen3vl_embedding` / `embed` / `tflite`: VLM embedding export is out of scope for v1.
 - `qwen3vl_embedding` / `embed` / `coreml`: VLM embedding export is out of scope for v1.
@@ -2112,6 +2277,7 @@ These converter paths are callable with the recorded validation context.
 - `raft` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `raft` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `raft` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `raft` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `raft` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `raft` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `raft` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -2124,17 +2290,17 @@ These converter paths are callable with the recorded validation context.
 - `resnet` / `classify` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `resnet` / `classify` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `resnet` / `classify` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
-- `retinanet` / `detect` / `torchscript`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `executorch`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `tensorrt`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `openvino`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
+- `retinanet` / `detect` / `torchscript`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `executorch`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `tensorrt`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `openvino`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
 - `retinanet` / `detect` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.
 - `retinanet` / `detect` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `retinanet` / `detect` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
-- `retinanet` / `detect` / `ncnn`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `tflite`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `coreml`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
-- `retinanet` / `detect` / `coreai`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime.
+- `retinanet` / `detect` / `ncnn`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `tflite`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `coreml`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
+- `retinanet` / `detect` / `coreai`: RetinaNet's dynamic P3-P7 anchor graph and external class-aware postprocessing have parity evidence only through ONNX Runtime, Axelera, and QNN.
 - `rfdetr` / `detect` / `paddle`: RF-DETR requires ONNX opset 17 and GridSample, while X2Paddle 1.6.0 accepts opset 15 or lower and has no GridSample mapper.
 - `rfdetr` / `detect` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `rfdetr` / `detect` / `axelera`: RF-DETR needs attention, data-dependent TopK/Gather and grid_sample, which Axelera's compiler does not place on the AIPU, and the host can only run operators before or after the accelerated graph.
@@ -2210,6 +2376,7 @@ These converter paths are callable with the recorded validation context.
 - `rtmdet` / `segment` / `paddle`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
 - `rtmdet` / `segment` / `mnn`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
 - `rtmdet` / `segment` / `rknn`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
+- `rtmdet` / `segment` / `qnn`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
 - `rtmdet` / `segment` / `ncnn`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
 - `rtmdet` / `segment` / `tflite`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
 - `rtmdet` / `segment` / `coreml`: RTMDet-Ins export is not supported yet; the dynamic-kernel mask decode has no exported-runtime contract. Use native PyTorch inference for task='segment'.
@@ -2223,6 +2390,7 @@ These converter paths are callable with the recorded validation context.
 - `sam` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `sam` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -2236,6 +2404,7 @@ These converter paths are callable with the recorded validation context.
 - `sam2` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam2` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam2` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `sam2` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam2` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam2` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam2` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -2249,6 +2418,7 @@ These converter paths are callable with the recorded validation context.
 - `sam3` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam3` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam3` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `sam3` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam3` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam3` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam3` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -2262,6 +2432,7 @@ These converter paths are callable with the recorded validation context.
 - `sam31` / `segment` / `mnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam31` / `segment` / `rknn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam31` / `segment` / `axelera`: Promptable model export is out of scope for the v1 runtime contract.
+- `sam31` / `segment` / `qnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam31` / `segment` / `ncnn`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam31` / `segment` / `tflite`: Promptable model export is out of scope for the v1 runtime contract.
 - `sam31` / `segment` / `coreml`: Promptable model export is out of scope for the v1 runtime contract.
@@ -2275,6 +2446,7 @@ These converter paths are callable with the recorded validation context.
 - `sam3dbody` / `mesh` / `mnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `sam3dbody` / `mesh` / `rknn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `sam3dbody` / `mesh` / `axelera`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
+- `sam3dbody` / `mesh` / `qnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `sam3dbody` / `mesh` / `ncnn`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `sam3dbody` / `mesh` / `tflite`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
 - `sam3dbody` / `mesh` / `coreml`: Body-mesh export is blocked until its graph outputs, metadata, and backend runtime contract are defined.
@@ -2288,6 +2460,7 @@ These converter paths are callable with the recorded validation context.
 - `sana_sprint` / `generate` / `mnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `sana_sprint` / `generate` / `rknn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `sana_sprint` / `generate` / `axelera`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
+- `sana_sprint` / `generate` / `qnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `sana_sprint` / `generate` / `ncnn`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `sana_sprint` / `generate` / `tflite`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
 - `sana_sprint` / `generate` / `coreml`: Image generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0030).
@@ -2301,6 +2474,7 @@ These converter paths are callable with the recorded validation context.
 - `searaft` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `searaft` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `searaft` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `searaft` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `searaft` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `searaft` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `searaft` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -2322,6 +2496,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2335,6 +2510,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `segment` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `segment` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `segment` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `segment` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `segment` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `segment` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `segment` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2348,6 +2524,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `panoptic` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `panoptic` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `panoptic` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `panoptic` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `panoptic` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `panoptic` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `panoptic` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2361,6 +2538,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `pose` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `pose` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `pose` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `pose` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `pose` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `pose` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `pose` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2374,6 +2552,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `point` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `point` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `point` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `point` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `point` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `point` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `point` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2387,6 +2566,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `depth` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `depth` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `depth` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `depth` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `depth` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `depth` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `depth` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2400,6 +2580,7 @@ These converter paths are callable with the recorded validation context.
 - `sensenovavision` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `sensenovavision` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `sensenovavision` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2413,6 +2594,7 @@ These converter paths are callable with the recorded validation context.
 - `showui` / `point` / `mnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `showui` / `point` / `rknn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `showui` / `point` / `axelera`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
+- `showui` / `point` / `qnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `showui` / `point` / `ncnn`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `showui` / `point` / `tflite`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
 - `showui` / `point` / `coreml`: This family is not wired to the shared point heatmap and backend peak-decoding export contract.
@@ -2439,6 +2621,7 @@ These converter paths are callable with the recorded validation context.
 - `smolvla` / `act` / `mnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `smolvla` / `act` / `rknn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `smolvla` / `act` / `axelera`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
+- `smolvla` / `act` / `qnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `smolvla` / `act` / `ncnn`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `smolvla` / `act` / `tflite`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
 - `smolvla` / `act` / `coreml`: Action-chunk export is blocked until the policy sampling loop has an exportable graph and backend runtime contract (ADR 0028).
@@ -2452,6 +2635,7 @@ These converter paths are callable with the recorded validation context.
 - `smolvlm2` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `smolvlm2` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `smolvlm2` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `smolvlm2` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `smolvlm2` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `smolvlm2` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `smolvlm2` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2465,6 +2649,7 @@ These converter paths are callable with the recorded validation context.
 - `speridlabs_idol` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `speridlabs_idol` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `speridlabs_idol` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `speridlabs_idol` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `speridlabs_idol` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `speridlabs_idol` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `speridlabs_idol` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -2478,6 +2663,7 @@ These converter paths are callable with the recorded validation context.
 - `speridlabs_irisz` / `generate` / `mnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `generate` / `rknn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `generate` / `axelera`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
+- `speridlabs_irisz` / `generate` / `qnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `generate` / `ncnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `generate` / `tflite`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `generate` / `coreml`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
@@ -2491,6 +2677,7 @@ These converter paths are callable with the recorded validation context.
 - `speridlabs_irisz` / `depth` / `mnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `depth` / `rknn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `depth` / `axelera`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
+- `speridlabs_irisz` / `depth` / `qnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `depth` / `ncnn`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `depth` / `tflite`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
 - `speridlabs_irisz` / `depth` / `coreml`: Speridlabs Iris-Z export is blocked for both tasks: image generation and depth run a multi-step sampling loop over a transformer and the FLUX.2 VAE, which has no exportable graph and backend runtime contract (ADR 0030).
@@ -2545,6 +2732,7 @@ These converter paths are callable with the recorded validation context.
 - `trellis` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `trellis` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -2558,6 +2746,7 @@ These converter paths are callable with the recorded validation context.
 - `trellis2` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis2` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis2` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `trellis2` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis2` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis2` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `trellis2` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -2571,6 +2760,7 @@ These converter paths are callable with the recorded validation context.
 - `triposplat` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposplat` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposplat` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `triposplat` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposplat` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposplat` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposplat` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -2584,6 +2774,7 @@ These converter paths are callable with the recorded validation context.
 - `triposr` / `generate3d` / `mnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposr` / `generate3d` / `rknn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposr` / `generate3d` / `axelera`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
+- `triposr` / `generate3d` / `qnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposr` / `generate3d` / `ncnn`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposr` / `generate3d` / `tflite`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
 - `triposr` / `generate3d` / `coreml`: 3D generation export is blocked until a sampling loop over several networks has an exportable graph and backend runtime contract (ADR 0031).
@@ -2608,6 +2799,7 @@ These converter paths are callable with the recorded validation context.
 - `unimatch` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `unimatch` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `unimatch` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `unimatch` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `unimatch` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `unimatch` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `unimatch` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -2627,6 +2819,7 @@ These converter paths are callable with the recorded validation context.
 - `video_depth_anything` / `depth` / `mnn`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
 - `video_depth_anything` / `depth` / `rknn`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
 - `video_depth_anything` / `depth` / `axelera`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
+- `video_depth_anything` / `depth` / `qnn`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
 - `video_depth_anything` / `depth` / `ncnn`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
 - `video_depth_anything` / `depth` / `tflite`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
 - `video_depth_anything` / `depth` / `coreml`: Video Depth Anything rejects export for every format: the network reads a 32-frame window and windows are stitched on the host, which the single-image depth export contract does not describe.
@@ -2647,6 +2840,7 @@ These converter paths are callable with the recorded validation context.
 - `vitmatte` / `matte` / `mnn`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
 - `vitmatte` / `matte` / `rknn`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
 - `vitmatte` / `matte` / `axelera`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
+- `vitmatte` / `matte` / `qnn`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
 - `vitmatte` / `matte` / `ncnn`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
 - `vitmatte` / `matte` / `tflite`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
 - `vitmatte` / `matte` / `coreml`: ViTMatte needs a documented four-channel RGB-plus-trimap runtime input contract and guided-backend parity before export can be advertised. Use native PyTorch inference.
@@ -2655,16 +2849,18 @@ These converter paths are callable with the recorded validation context.
 - `vjepa2` / `embed` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `vjepa2` / `embed` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `vjepa2` / `embed` / `axelera`: This family and task have not been compiled or measured on Axelera Metis; docs/axelera.md lists the supported ones.
-- `vjepa2` / `embed` / `ncnn`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
-- `vjepa2` / `embed` / `tflite`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `embed` / `qnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `embed` / `ncnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `embed` / `tflite`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
 - `vjepa2` / `embed` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
 - `vjepa2` / `embed` / `coreai`: This family and task have not been validated for Core AI export.
 - `vjepa2` / `classify` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.
 - `vjepa2` / `classify` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `vjepa2` / `classify` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `vjepa2` / `classify` / `axelera`: This family and task have not been compiled or measured on Axelera Metis; docs/axelera.md lists the supported ones.
-- `vjepa2` / `classify` / `ncnn`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
-- `vjepa2` / `classify` / `tflite`: Both toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `classify` / `qnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `classify` / `ncnn`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
+- `vjepa2` / `classify` / `tflite`: These toolchains are built around rank-4 image tensors; a rank-5 clip input has no supported conversion path.
 - `vjepa2` / `classify` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
 - `vjepa2` / `classify` / `coreai`: This family and task have not been validated for Core AI export.
 - `waft` / `flow` / `onnx`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -2676,6 +2872,7 @@ These converter paths are callable with the recorded validation context.
 - `waft` / `flow` / `mnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `waft` / `flow` / `rknn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `waft` / `flow` / `axelera`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
+- `waft` / `flow` / `qnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `waft` / `flow` / `ncnn`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `waft` / `flow` / `tflite`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
 - `waft` / `flow` / `coreml`: Optical flow export is blocked until the two-input graph (image1, image2) and the backend vector-rescale contract of ADR 0032 are implemented for a family.
@@ -2689,6 +2886,7 @@ These converter paths are callable with the recorded validation context.
 - `wevisonevl` / `detect` / `mnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `detect` / `rknn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `detect` / `axelera`: Generative VLM export is out of scope for v1.
+- `wevisonevl` / `detect` / `qnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `detect` / `ncnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `detect` / `tflite`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `detect` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2702,6 +2900,7 @@ These converter paths are callable with the recorded validation context.
 - `wevisonevl` / `point` / `mnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `point` / `rknn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `point` / `axelera`: Generative VLM export is out of scope for v1.
+- `wevisonevl` / `point` / `qnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `point` / `ncnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `point` / `tflite`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `point` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2715,6 +2914,7 @@ These converter paths are callable with the recorded validation context.
 - `wevisonevl` / `segment` / `mnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `segment` / `rknn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `segment` / `axelera`: Generative VLM export is out of scope for v1.
+- `wevisonevl` / `segment` / `qnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `segment` / `ncnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `segment` / `tflite`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `segment` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2728,6 +2928,7 @@ These converter paths are callable with the recorded validation context.
 - `wevisonevl` / `matte` / `mnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `matte` / `rknn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `matte` / `axelera`: Generative VLM export is out of scope for v1.
+- `wevisonevl` / `matte` / `qnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `matte` / `ncnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `matte` / `tflite`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `matte` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2741,6 +2942,7 @@ These converter paths are callable with the recorded validation context.
 - `wevisonevl` / `ocr` / `mnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `ocr` / `rknn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `ocr` / `axelera`: Generative VLM export is out of scope for v1.
+- `wevisonevl` / `ocr` / `qnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `ocr` / `ncnn`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `ocr` / `tflite`: Generative VLM export is out of scope for v1.
 - `wevisonevl` / `ocr` / `coreml`: Generative VLM export is out of scope for v1.
@@ -2754,6 +2956,7 @@ These converter paths are callable with the recorded validation context.
 - `wilddet3d` / `detect3d` / `mnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `wilddet3d` / `detect3d` / `rknn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `wilddet3d` / `detect3d` / `axelera`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
+- `wilddet3d` / `detect3d` / `qnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `wilddet3d` / `detect3d` / `ncnn`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `wilddet3d` / `detect3d` / `tflite`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.
 - `wilddet3d` / `detect3d` / `coreml`: 3D detection export is blocked until its graph outputs, camera metadata, and backend runtime contract are defined.

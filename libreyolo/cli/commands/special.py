@@ -290,6 +290,7 @@ def checks_cmd(
     for pkg in (
         "onnx",
         "onnxruntime",
+        "onnxruntime-qnn",
         "tensorrt",
         "openvino",
         "paddlepaddle",
@@ -480,10 +481,20 @@ def formats_cmd(
     if family is not None:
         inventory = collect_model_inventory()
         family = family.lower()
-        if family not in inventory:
+        entry = inventory.get(family)
+        if entry is None and family == "rfdetr":
+            # The lazy RF-DETR registration needs transformers. Its export
+            # matrix and device limits can be inspected before installation.
+            from libreyolo.export.support import SUPPORT
+
+            entry = {
+                "default_task": "detect",
+                "tasks": {t for f, t, _fmt in SUPPORT if f == family},
+            }
+        if entry is None:
             raise typer.BadParameter(f"Unknown model family: {family!r}")
-        selected_task = normalize_task(task, default=inventory[family]["default_task"])
-        if selected_task not in inventory[family]["tasks"]:
+        selected_task = normalize_task(task, default=entry["default_task"])
+        if selected_task not in entry["tasks"]:
             raise typer.BadParameter(
                 f"{family!r} does not support task {selected_task!r}."
             )
@@ -510,6 +521,26 @@ def formats_cmd(
             fp16, int8 = precision_support(family, selected_task, name)
             info["fp16"] = info["fp16"] and fp16
             info["int8"] = info["int8"] and int8
+        if name == "qnn":
+            from libreyolo.export.qnn import QNN_TARGETS
+            from libreyolo.export.support import (
+                QNN_W8A16_DEVICE_LIMITS,
+                qnn_validated_w8a16,
+            )
+
+            level = qnn_validated_w8a16(family, selected_task) if family else "v68"
+            info["targets"] = {
+                chip.name: {
+                    "description": chip.description,
+                    "fp16": info["fp16"] and chip.supports_fp16,
+                    "w8a16": info["int8"] and (level == "v68" or chip.supports_fp16),
+                }
+                for chip in QNN_TARGETS.values()
+            }
+            for chip, capabilities in info["targets"].items():
+                limits = QNN_W8A16_DEVICE_LIMITS.get((family, selected_task, chip))
+                if limits:
+                    capabilities["w8a16_limits_by_size"] = limits
         formats.append(info)
 
     out = _get_output(json_output, quiet)
@@ -523,6 +554,16 @@ def formats_cmd(
             lines.append(
                 f"    Extension: {f['extension']}, FP16: {f['fp16']}, INT8: {f['int8']}"
             )
+            if f["name"] == "qnn":
+                for precision in ("fp16", "w8a16"):
+                    targets = [k for k, v in f["targets"].items() if v[precision]]
+                    if targets:
+                        lines.append(
+                            f"    {precision.upper()} targets (name=): {', '.join(targets)}"
+                        )
+                for target in f["targets"].values():
+                    for reason in target.get("w8a16_limits_by_size", {}).values():
+                        lines.append(f"    Device limit: {reason}")
             if "tier" in f:
                 lines.append(f"    Tier: {f['tier']} ({f['reason']})")
                 if f.get("constraint"):
