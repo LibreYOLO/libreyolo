@@ -204,3 +204,45 @@ def test_ddp_batchnorm_running_stats_diverge_per_rank(tmp_path):
         "each rank should track only its own shard. If this ever passes, the "
         "per-rank BN divergence this test documents has changed."
     )
+
+
+# =============================================================================
+# 4. Heads rebuilt for the dataset's classes after setup()
+# =============================================================================
+
+
+@pytest.mark.parametrize(
+    ("sync_bn", "expected"), [(True, nn.SyncBatchNorm), (False, nn.BatchNorm2d)]
+)
+def test_dataset_class_rebuild_keeps_sync_batchnorm(sync_bn, expected):
+    """Classification and semantic trainers rebuild the head while building
+    their dataset, after setup() converted BatchNorm; the replacement network
+    must be converted again, or DDP runs silently use per-rank statistics."""
+    from types import MethodType, SimpleNamespace
+
+    from libreyolo.training.trainer import BaseTrainer
+
+    class Wrapper:
+        nb_classes = 19
+
+        def __init__(self):
+            self.model = _build_bn_model()
+
+        def _rebuild_for_new_classes(self, num_classes):
+            self.nb_classes = num_classes
+            self.model = _build_bn_model()
+
+    wrapper = Wrapper()
+    trainer = SimpleNamespace(
+        wrapper_model=wrapper,
+        model=nn.SyncBatchNorm.convert_sync_batchnorm(wrapper.model),
+        device=torch.device("cpu"),
+        is_distributed=True,
+        config=SimpleNamespace(sync_bn=sync_bn),
+    )
+    trainer._apply_sync_batchnorm = MethodType(BaseTrainer._apply_sync_batchnorm, trainer)
+
+    BaseTrainer._rebuild_for_dataset_classes(trainer, 3)
+
+    assert wrapper.nb_classes == 3 and trainer.model is wrapper.model
+    assert type(trainer.model[1]) is expected

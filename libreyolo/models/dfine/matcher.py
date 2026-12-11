@@ -3,13 +3,17 @@
 Ported from D-FINE (https://github.com/Peterande/D-FINE).
 Copyright (c) 2024 The D-FINE Authors. All Rights Reserved.
 Modified from facebookresearch/detr.
+Keypoint matching cost and the OKS helper adapted from D-FINE-seg
+(https://github.com/ArgoHA/D-FINE-seg, Apache-2.0, commit 87169a0,
+``dfine_seg/model/matcher.py`` and ``dfine_seg/model/kpts.py``).
+Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
 
 Differences from upstream:
 - ``@register()`` and ``__share__`` stripped; pass ``use_focal_loss`` as a
   plain ctor kwarg.
 """
 
-from typing import Dict
+from typing import Dict, Optional, Sequence
 
 import numpy as np
 import torch
@@ -18,6 +22,54 @@ import torch.nn.functional as F
 from scipy.optimize import linear_sum_assignment
 
 from .box_ops import box_cxcywh_to_xyxy, generalized_box_iou
+
+# OKS scale from the GT box when no COCO area exists: a person fills about
+# half of its box (D-FINE-seg ``kpts.BOX_AREA_FACTOR``).
+BOX_AREA_FACTOR = 0.53
+# Per-point OKS sigma for keypoint counts other than COCO's 17, close to the
+# COCO mean (D-FINE-seg ``kpts.DEFAULT_SIGMA``).
+DEFAULT_KPT_SIGMA = 0.07
+
+
+def resolve_kpt_sigmas(num_kpts: int, sigmas: Optional[Sequence[float]] = None) -> list:
+    """Loss and matching sigmas: ``sigmas`` if given, COCO's for 17 points,
+    else ``DEFAULT_KPT_SIGMA`` for every point (D-FINE-seg ``resolve_sigmas``)."""
+    from ...data.pose_metadata import COCO17_OKS_SIGMAS
+
+    if sigmas is not None:
+        if len(sigmas) != num_kpts:
+            raise ValueError(
+                f"oks_sigmas has {len(sigmas)} values, expected {num_kpts}"
+            )
+        return [float(s) for s in sigmas]
+    if num_kpts == len(COCO17_OKS_SIGMAS):
+        return list(COCO17_OKS_SIGMAS)
+    return [DEFAULT_KPT_SIGMA] * num_kpts
+
+
+def kpt_oks(
+    pred: torch.Tensor,
+    gt: torch.Tensor,
+    visible: torch.Tensor,
+    area: torch.Tensor,
+    sigmas: torch.Tensor,
+    aspect: float = 1.0,
+) -> torch.Tensor:
+    """COCO OKS of broadcastable points, shape ``[...]``.
+
+    ``pred`` / ``gt`` are ``[..., K, 2]``, ``visible`` ``[..., K]`` bool
+    (label flag > 0), ``area`` ``[...]`` in the squared units of the
+    coordinates and ``sigmas`` ``[K]``. Instances without labeled points get
+    0. ``aspect`` is W / H when the coordinates are normalized by the image
+    size: weighting dx^2 by it and dy^2 by its inverse gives the pixel-space
+    OKS (OKS is scale-invariant). Pairwise ``[P, G]``:
+    ``kpt_oks(pred[:, None], gt[None], visible[None], area[None], sigmas)``.
+    """
+    d = (pred - gt).pow(2)
+    d2 = d[..., 0] * aspect + d[..., 1] / aspect
+    e = d2 / ((2 * sigmas).pow(2) * (area[..., None] + 1e-9) * 2)
+    vis = visible.to(e.dtype)
+    return (torch.exp(-e) * vis).sum(-1) / vis.sum(-1).clamp(min=1)
 
 
 def dice_cost(
@@ -58,13 +110,30 @@ class HungarianMatcher(nn.Module):
     upstream D-FINE.
     """
 
-    def __init__(self, weight_dict, use_focal_loss=True, alpha=0.25, gamma=2.0):
+    def __init__(
+        self,
+        weight_dict,
+        use_focal_loss=True,
+        alpha=0.25,
+        gamma=2.0,
+        kpt_sigmas=None,
+        kpt_aspect: float = 1.0,
+    ):
+        """``kpt_sigmas`` turns on the keypoint costs (``cost_kpt_l1``,
+        ``cost_kpt_oks``) for outputs that carry ``pred_kpts``; the
+        pre-decoder and encoder outputs still match on boxes alone.
+        ``kpt_aspect`` is the input W / H, so the OKS cost is the pixel-space
+        one."""
         super().__init__()
         self.cost_class = weight_dict["cost_class"]
         self.cost_bbox = weight_dict["cost_bbox"]
         self.cost_giou = weight_dict["cost_giou"]
         self.cost_mask = weight_dict.get("cost_mask", 0.0)
         self.cost_mask_dice = weight_dict.get("cost_mask_dice", 0.0)
+        self.kpt_sigmas = kpt_sigmas
+        self.cost_kpt_l1 = weight_dict.get("cost_kpt_l1", 0)
+        self.cost_kpt_oks = weight_dict.get("cost_kpt_oks", 0)
+        self.kpt_aspect = kpt_aspect
 
         self.use_focal_loss = use_focal_loss
         self.alpha = alpha
@@ -125,6 +194,17 @@ class HungarianMatcher(nn.Module):
             + self.cost_giou * cost_giou
         )
         C = C.view(bs, num_queries, -1)
+
+        # Keypoint cost per image: the assignment only reads each image's own
+        # [Q, T_b] block of the batched cost matrix.
+        if self.kpt_sigmas is not None and "pred_kpts" in outputs and len(tgt_bbox):
+            offset = 0
+            for b, target in enumerate(targets):
+                n_tgt = len(target["boxes"])
+                C[b, :, offset : offset + n_tgt] += self._kpt_cost(
+                    outputs["pred_kpts"][b], target
+                )
+                offset += n_tgt
 
         if (self.cost_mask > 0 or self.cost_mask_dice > 0) and "pred_masks" in outputs:
             pred_masks = outputs["pred_masks"]
@@ -216,6 +296,23 @@ class HungarianMatcher(nn.Module):
     def forward(self, outputs: Dict[str, torch.Tensor], targets, return_topk=False):
         cost_matrix = self.compute_cost_matrix(outputs, targets)
         return self.solve(cost_matrix.cpu(), targets, return_topk=return_topk)
+
+    def _kpt_cost(self, pred_kpts, target) -> torch.Tensor:
+        """``[Q, T]`` keypoint cost of one image over labeled points; a GT
+        without labeled points costs nothing."""
+        pred = pred_kpts[..., :2].float()[:, None]  # [Q, 1, K, 2]
+        tgt = target["kpts"].float()  # [T, K, 3]
+        tgt_bbox = target["boxes"]
+        vis = tgt[..., 2] > 0
+        n_vis = vis.sum(-1).clamp(min=1)
+        # Mean |dx| + |dy| per labeled point, image-normalized like the box L1.
+        l1 = ((pred - tgt[None, ..., :2]).abs().sum(-1) * vis).sum(-1) / n_vis
+        area = tgt_bbox[:, 2].float() * tgt_bbox[:, 3].float() * BOX_AREA_FACTOR
+        sigmas = torch.as_tensor(self.kpt_sigmas, device=pred.device)
+        oks = kpt_oks(
+            pred, tgt[None, ..., :2], vis[None], area[None], sigmas, self.kpt_aspect
+        )
+        return self.cost_kpt_l1 * l1 + self.cost_kpt_oks * (1 - oks) * vis.any(-1)
 
     def get_top_k_matches(self, C, sizes, k=1, initial_indices=None):
         indices_list = []

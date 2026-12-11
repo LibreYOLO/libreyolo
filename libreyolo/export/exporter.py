@@ -271,8 +271,9 @@ _RECTANGULAR_EXPORT_FAMILIES = {
     "quicksrnet",
 }
 # (family, task) pairs that export a rectangular canvas although the family's
-# other tasks are fixed-square. GTR semantic slides square windows over it.
-_RECTANGULAR_EXPORT_TASKS = {("gtr", "semantic")}
+# other tasks are fixed-square. GTR semantic slides square windows over it;
+# D-FINE-seg semantic runs dense on the whole 1024x2048 Cityscapes frame.
+_RECTANGULAR_EXPORT_TASKS = {("gtr", "semantic"), ("dfine", "semantic")}
 _RECTANGULAR_EXPORT_FORMATS = {
     "coreai",
     "coreml",

@@ -465,11 +465,36 @@ def test_classify_pipeline_accepts_the_classification_pack():
 def test_get_unsupported_train_params_is_spec_driven():
     from libreyolo.cli.config import get_unsupported_train_params
 
+    detr_ignored = {"mosaic", "mixup", "hsv_prob", "degrees", "translate", "shear",
+                    "mosaic_scale", "mixup_scale", "flipud", "perspective"}
+    deim = get_unsupported_train_params("deim")
+    assert detr_ignored <= deim
+    assert "flip_prob" not in deim
+    assert "no_aug_epochs" not in deim
+    # D-FINE pose and semantic training honor knobs its detection ignores:
+    # only the task decides whether they are ignored.
+    pose_semantic = {"mosaic", "hsv_prob", "degrees", "translate",
+                     "mosaic_scale", "flipud"}
     dfine = get_unsupported_train_params("dfine")
-    assert {"mosaic", "mixup", "hsv_prob", "degrees", "translate", "shear",
-            "mosaic_scale", "mixup_scale", "flipud", "perspective"} <= dfine
-    assert "flip_prob" not in dfine
-    assert "no_aug_epochs" not in dfine
+    assert {"mixup", "shear", "mixup_scale", "perspective"} <= dfine
+    assert not (pose_semantic | {"flip_prob"}) & dfine
+    for task in ("detect", "segment"):
+        dfine_task = get_unsupported_train_params("dfine", task=task)
+        assert detr_ignored <= dfine_task
+        assert "flip_prob" not in dfine_task
+    dfine_pose = get_unsupported_train_params("dfine", task="pose")
+    assert {"hsv_prob", "flipud"} <= dfine_pose
+    assert not {"mosaic", "degrees", "translate", "mosaic_scale"} & dfine_pose
+    dfine_sem = get_unsupported_train_params("dfine", task="semantic")
+    assert {"mosaic", "translate", "mosaic_scale"} <= dfine_sem
+    assert not {"hsv_prob", "degrees", "flipud", "flip_prob"} & dfine_sem
+    # The same for EC's pose-only knobs.
+    assert {"hsv_prob", "degrees", "translate"} <= get_unsupported_train_params(
+        "ec", task="detect"
+    )
+    assert not {"hsv_prob", "degrees", "translate"} & get_unsupported_train_params(
+        "ec", task="pose"
+    )
 
     yolox = get_unsupported_train_params("yolox")
     assert "mosaic" not in yolox
@@ -591,8 +616,11 @@ def test_mixup_gating_warning_fires_only_when_it_should():
 
 
 def test_ignored_aug_params_returns_config_field_names():
-    assert "mosaic_prob" in ignored_aug_params("dfine")
-    assert "flip_prob" not in ignored_aug_params("dfine")
+    assert "mosaic_prob" in ignored_aug_params("deim")
+    assert "flip_prob" not in ignored_aug_params("deim")
+    assert "mosaic_prob" not in ignored_aug_params("dfine")
+    assert "mosaic_prob" in ignored_aug_params("dfine", "detect")
+    assert "mosaic_prob" not in ignored_aug_params("dfine", "pose")
     assert ignored_aug_params("yolox") == {
         "auto_augment", "erasing", "mixup", "cutmix", "scale", "crop_pct"
     }

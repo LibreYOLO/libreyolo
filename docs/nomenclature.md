@@ -599,7 +599,7 @@ Detector-factory family support follows:
 | `yolo9`     | `("detect",)`                       | detect | detect-only (non-detect flagship variants removed in #436) |
 | `yolo9_e2e` | `("detect",)` (default)             | detect | detect-only |
 | `yolo9_p2`  | `("detect",)`                       | detect | detect-only |
-| `dfine`     | `("detect", "segment")`             | detect | segment uses the D-FINE-seg mask head; same sizes as detect; COCO `-seg` weights on HF (detect-to-segment fine-tune needs an explicit transfer flag) |
+| `dfine`     | `("detect", "segment", "semantic", "pose")` | detect | segment uses the D-FINE-seg mask head; semantic the D-FINE-seg dense head on the 1024x2048 Cityscapes canvas (19 classes); pose the D-FINE-seg keypoint head (COCO 17-keypoint person); COCO `-seg`, Cityscapes `-sem` (all sizes) and COCO `-pose` (size `s` only) weights on HF; fine-tuning another task from detect weights needs an explicit transfer flag |
 | `deim`      | `("detect",)` (default)             | detect | detect-only |
 | `deimv2`    | `("detect",)` (default)             | detect | detect-only |
 | `gtr`       | `("detect", "segment", "pose", "obb", "depth", "semantic")` | detect | all tasks trainable; segment adds the GTRSeg mask head, pose is COCO 17-keypoint person, OBB uses the upstream DOTA v1.0 class order with `s`/`x` only, depth returns inverse depth, semantic is Cityscapes 19-class |
@@ -735,9 +735,11 @@ LibreYOLONASs-obb.pt       # obb (YOLO-NAS-R, DOTA2; s/m/l only)
 LibreYOLONASm-obb.pt
 LibreYOLONASl-obb.pt
 
-# dfine - detect + segment
+# dfine - detect + segment + semantic + pose
 LibreDFINEn.pt            # detect (default)
 LibreDFINEn-seg.pt        # segment
+LibreDFINEn-sem.pt        # semantic (Cityscapes, 1024x2048 canvas)
+LibreDFINEs-pose.pt       # pose (COCO person; only size s ships)
 
 # mask_rcnn - segment default + detect from one shared checkpoint
 LibreMaskRCNNr50.pt       # segment (default); pass task="detect" for boxes only

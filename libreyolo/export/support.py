@@ -2987,6 +2987,40 @@ _add(
 )
 _add(
     "validated",
+    ("dfine",),
+    ("semantic",),
+    ("onnx", "torchscript"),
+    since="1.8",
+    constraint=(
+        "FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched "
+        "to it; the backend resizes the logits bilinearly to the source and "
+        "takes the argmax, as predict())"
+    ),
+)
+_add(
+    "validated",
+    ("dfine",),
+    ("pose",),
+    ("onnx", "torchscript"),
+    since="1.8",
+    constraint=(
+        "fixed export canvas; the keypoint-quality rescoring runs inside the "
+        "graph, the backend decodes (logits, boxes, keypoints) as predict()"
+    ),
+)
+_add(
+    "blocked",
+    ("dfine",),
+    ("pose",),
+    ("executorch",),
+    reason=(
+        "Pose runs the same deformable-attention decoder as detection, whose "
+        "strict capture reaches an untraceable ContextVar read; not measured "
+        "separately for pose."
+    ),
+)
+_add(
+    "validated",
     ("ec",),
     ("pose", "segment"),
     ("onnx", "torchscript"),

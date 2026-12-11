@@ -223,6 +223,11 @@ because the dataset terms are separate. Any other DDRNet tensor layout gets no
 weight license. Fine-tunes and DDRNet DDP bootstrap checkpoints preserve these
 fields, as for U-Net.
 
+D-FINE semantic checkpoints use the same geometry fields: `imgsz` / `imgsz_h`
+/ `imgsz_w` hold the whole-frame canvas (2048 / 1024 / 2048 for the Cityscapes
+releases), and training checkpoints add `train_imgsz_h` / `train_imgsz_w`. A
+model fine-tuned on another canvas reloads at that canvas.
+
 The schema is intentionally flat. Existing LibreYOLO checkpoints and loaders
 already use top-level keys such as `model_family`, `size`, `nc`, `names`, and
 `task`; nesting the metadata would increase migration risk before release.

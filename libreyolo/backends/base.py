@@ -180,8 +180,9 @@ _RECTANGULAR_BACKEND_FAMILIES = {
 }
 
 # (family, task) pairs with a rectangular runtime canvas although the family's
-# other tasks are square. GTR semantic slides square windows over 1024x2048.
-_RECTANGULAR_BACKEND_TASKS = {("gtr", "semantic")}
+# other tasks are square. GTR semantic slides square windows over 1024x2048;
+# D-FINE-seg semantic runs dense on the whole 1024x2048 frame.
+_RECTANGULAR_BACKEND_TASKS = {("gtr", "semantic"), ("dfine", "semantic")}
 
 
 def _allows_rectangular_backend(model_family, task=None) -> bool:
@@ -912,7 +913,12 @@ class BaseBackend(ABC):
             return self._preprocess_centernet(image, effective_imgsz, color_format)
         elif self.model_family in ("dfine", "rtdetrv4"):
             tensor, img, size = self._preprocess_dfine(
-                image, effective_imgsz, color_format
+                image,
+                effective_imgsz,
+                color_format,
+                # The D-FINE-seg models resize as their training did.
+                cv2_resize=self.model_family == "dfine"
+                and self.task in ("segment", "pose"),
             )
             return tensor, img, size, 1.0
         elif self.model_family == "deim":
@@ -1397,15 +1403,24 @@ class BaseBackend(ABC):
         return img_tensor, original_img, original_size
 
     @staticmethod
-    def _preprocess_dfine(image, input_size, color_format):
-        """D-FINE preprocessing: plain resize + RGB + /255, no ImageNet norm."""
+    def _preprocess_dfine(image, input_size, color_format, cv2_resize=False):
+        """D-FINE preprocessing: plain resize + RGB + /255, no ImageNet norm.
+
+        ``cv2_resize`` selects OpenCV linear resampling (the D-FINE-seg
+        segment and keypoint models) instead of the PIL resize of the
+        original D-FINE.
+        """
+        from ..preprocess.dfine import preprocess_cv2_numpy
         from ..preprocess.dfine import preprocess_numpy as dfine_preprocess_numpy
 
         img = ImageLoader.load(image, color_format=color_format)
         original_size = img.size
         original_img = img.copy()
 
-        img_chw, _ = dfine_preprocess_numpy(np.array(img), input_size)
+        if cv2_resize:
+            img_chw, _ = preprocess_cv2_numpy(np.asarray(img.convert("RGB")), input_size)
+        else:
+            img_chw, _ = dfine_preprocess_numpy(np.array(img), input_size)
         img_tensor = as_batched_input(img_chw)
 
         return img_tensor, original_img, original_size
@@ -1713,6 +1728,10 @@ class BaseBackend(ABC):
         elif self.model_family in ("dfine", "rtdetrv4"):
             if self.model_family == "dfine" and self.task == "segment":
                 return self._parse_dfine_segment(
+                    all_outputs, orig_w, orig_h, conf, max_det=max_det
+                )
+            if self.model_family == "dfine" and self.task == "pose":
+                return self._parse_dfine_pose(
                     all_outputs, orig_w, orig_h, conf, max_det=max_det
                 )
             boxes, scores, cls = self._parse_dfine(
@@ -3234,6 +3253,52 @@ class BaseBackend(ABC):
             masks_out = (masks_t >= 0.5).numpy()
 
         return boxes, scores, class_ids.astype(np.int64), masks_out
+
+    def _parse_dfine_pose(self, all_outputs, orig_w, orig_h, conf, max_det=300):
+        """Parse D-FINE-seg keypoint exports the way ``postprocess_pose`` does.
+
+        Outputs are ``pred_logits`` ``[B, Q, C]`` (already rescored by the
+        keypoint quality in the graph), ``pred_boxes`` ``[B, Q, 4]`` as
+        normalized cxcywh and ``pred_keypoints`` ``[B, Q, K, 4]`` as normalized
+        x, y, then presence and visibility probabilities. Top-K over
+        (query x class), boxes clamped to the image, boxes left without area
+        dropped; keypoints are ``(N, K, 3)`` x, y in source pixels and the
+        presence probability.
+        """
+        pred_logits = all_outputs[0][0]
+        pred_boxes = all_outputs[1][0]
+        pred_keypoints = all_outputs[2][0]
+        num_keypoints = int(pred_keypoints.shape[-2])
+
+        query_idx, class_ids, scores = self._ec_topk(pred_logits, max_det=max_det)
+        boxes = self._scale_cxcywh_boxes(
+            pred_boxes[query_idx], orig_w, orig_h, clip=True
+        )
+        box_ok = np.all(boxes[:, 2:] > boxes[:, :2], axis=1)
+        keep = (scores > conf) & box_ok
+        query_idx = query_idx[keep]
+        if query_idx.size == 0:
+            return (
+                np.zeros((0, 4), dtype=np.float32),
+                np.zeros((0,), dtype=np.float32),
+                np.zeros((0,), dtype=np.int64),
+                None,
+                None,
+                np.zeros((0, num_keypoints, 3), dtype=np.float32),
+            )
+        kpts = pred_keypoints[query_idx].astype(np.float32, copy=False)
+        keypoints = np.stack(
+            (kpts[..., 0] * float(orig_w), kpts[..., 1] * float(orig_h), kpts[..., 2]),
+            axis=-1,
+        ).astype(np.float32, copy=False)
+        return (
+            boxes[keep],
+            scores[keep],
+            class_ids[keep].astype(np.int64),
+            None,
+            None,
+            keypoints,
+        )
 
     def _parse_ec_segment(
         self, all_outputs, orig_w, orig_h, conf, max_det=300
