@@ -99,6 +99,7 @@ _W8A16_DETECTORS = [
     pytest.param("yolonas", "s", "LibreYOLONASs.pt", "79", 0.8, marks=pytest.mark.yolonas),
     pytest.param("yolonas", "s", "LibreYOLONASs.pt", "qcs6490", 0.8, marks=pytest.mark.yolonas),
     pytest.param("picodet", "s", "LibrePICODETs.pt", "79", 0.8, marks=pytest.mark.picodet),
+    pytest.param("picodet", "s", "LibrePICODETs.pt", "qcs6490", 0.8, marks=pytest.mark.picodet),
     pytest.param("yolox", "n", "LibreYOLOXn.pt", "79", 0.8, marks=pytest.mark.yolox),
     # dog.jpg has 3 high-conf objects (all 3 match, IoU 0.96-0.99) plus 2 low-conf
     # duplicate detections (0.27/0.38) that drop below 0.25 under v68 W8A16.
@@ -127,6 +128,7 @@ _W8A16_DETECTORS = [
     pytest.param("deim", "n", "LibreDEIMn.pt", "79", 0.8, marks=pytest.mark.deim),
     pytest.param("deimv2", "pico", "LibreDEIMv2pico.pt", "79", 0.8, marks=pytest.mark.deimv2),
     pytest.param("ec", "s", "LibreECs.pt", "79", 0.8, marks=pytest.mark.ec),
+    pytest.param("ec", "s", "LibreECs.pt", "qcs6490", 0.8, marks=pytest.mark.ec),
     pytest.param("tinyformer", "s", "LibreTinyFormers.pt", "79", 0.8, marks=pytest.mark.tinyformer),
     pytest.param("loopdvr", "s", "LibreLoopDVRs.pt", "79", 0.8, marks=pytest.mark.loopdvr),
     pytest.param("detr", "r50", "LibreDETRr50.pt", "79", 0.8, marks=pytest.mark.detr),
@@ -158,6 +160,7 @@ _W8A16_DETECTORS = [
 
 _W8A16_SEG_MODELS = [
     pytest.param("ec", "s", "LibreECs-seg.pt", "79", marks=pytest.mark.ec),
+    pytest.param("ec", "s", "LibreECs-seg.pt", "qcs6490", marks=pytest.mark.ec),
     pytest.param("dfine", "n", "LibreDFINEn-seg.pt", "79", marks=pytest.mark.dfine),
     pytest.param("rfdetr", "n", "LibreRFDETRn-seg.pt", "79", marks=pytest.mark.rfdetr),
     pytest.param("loopdvr", "s", "LibreLoopDVRs-seg.pt", "79", marks=pytest.mark.loopdvr),
@@ -191,7 +194,9 @@ _W8A16_POSE_MODELS = [
     pytest.param("dekr", "w32", "LibreDEKRw32-pose.pt", "79", 3.0, marks=pytest.mark.dekr),
     pytest.param("dekr", "w32", "LibreDEKRw32-pose.pt", "qcs6490", 3.0, marks=pytest.mark.dekr),
     pytest.param("yolonas", "s", "LibreYOLONASs-pose.pt", "79", 3.0, marks=pytest.mark.yolonas),
+    pytest.param("yolonas", "s", "LibreYOLONASs-pose.pt", "qcs6490", 3.0, marks=pytest.mark.yolonas),
     pytest.param("loopdvr", "s", "LibreLoopDVRs-pose.pt", "79", 3.0, marks=pytest.mark.loopdvr),
+    pytest.param("loopdvr", "s", "LibreLoopDVRs-pose.pt", "qcs6490", 3.0, marks=pytest.mark.loopdvr),
 ]
 
 _W8A16_SEMANTIC_MODELS = [
@@ -206,10 +211,6 @@ _W8A16_SEMANTIC_MODELS = [
     # deeplabv3 and segformer require HTP v69+ VTCM capacity for W8A16.
     pytest.param("deeplabv3", "mv3", "LibreDeepLabv3mv3-sem.pt", "79", 0.90, marks=pytest.mark.deeplabv3),
     pytest.param("segformer", "b0", "LibreSegformerb0-sem.pt", "79", 0.90),
-    # UNet needs one shared range per skip Concat (HTP fuses the Conv+ReLU
-    # producers into the Concat buffer and drops their requantization).
-    pytest.param("unet", "s", "LibreUNets-sem.pt", "79", 0.90, marks=pytest.mark.unet),
-    pytest.param("unet", "s", "LibreUNets-sem.pt", "qcs6490", 0.90, marks=pytest.mark.unet),
 ]
 
 # Export canvas overrides for semantic models whose default canvas is large.
@@ -291,15 +292,17 @@ _W8A16_ZERO_SHOT_MODELS = [
     pytest.param("clip", "b32", "LibreCLIPb32-cls.pt", "qcs6490", marks=pytest.mark.clip),
 ]
 
-# Families whose decoded output needs domain images (scenes for normals);
-# parity is checked on the raw graph outputs instead.
+# Families whose decoded output needs domain images (scenes for normals,
+# portraits for mattes); parity is checked on the raw graph outputs instead.
 _W8A16_RAW_OUTPUT_MODELS = [
     pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "79"),
     pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "qcs6490"),
+    pytest.param("ben2", "matte", "b", "LibreBEN2b-matte.pt", 1024, "79"),
 ]
 
 _FP16_RAW_OUTPUT_MODELS = [
     pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420),
+    pytest.param("ben2", "matte", "b", "LibreBEN2b-matte.pt", 1024),
 ]
 
 _FP16_SEMANTIC_MODELS = [

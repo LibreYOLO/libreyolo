@@ -955,6 +955,66 @@ def _rewrite_stack_reduce_sum_to_add(onnx_path: str) -> int:
     return replaced
 
 
+def _split_reducesum_keepdims0(onnx_path: str) -> int:
+    """Rewrite ``ReduceSum(keepdims=0)`` as ``ReduceSum(keepdims=1) -> Squeeze``.
+
+    At W8A16 Hexagon HTP v68 (QCS6490 class) computes a rank-dropping
+    16-bit ``ReduceSum`` over the last axis wrongly: a ``Softmax -> Mul ->
+    ReduceSum`` distribution integral (PicoDet / EC DFL heads) reaches cosine
+    0.78 against CPU on v68 while v79 and every other reduce op (ReduceMean,
+    ReduceMax, keepdims=1) stay exact. Keeping the reduced axis and squeezing
+    it afterwards is the same computation (bit-exact in FP32) and compiles
+    correctly on both targets. Only ReduceSum nodes with an explicit ``axes``
+    input are rewritten (opset 13+); full reductions are left as is.
+    """
+    import onnx
+    from onnx import helper
+
+    model = onnx.load(onnx_path)
+    graph = model.graph
+    new_nodes = []
+    rewritten = 0
+    for node in graph.node:
+        attrs = {a.name: helper.get_attribute_value(a) for a in node.attribute}
+        if (
+            node.op_type != "ReduceSum"
+            or node.domain not in ("", "ai.onnx")
+            or int(attrs.get("keepdims", 1)) != 0
+            or len(node.input) < 2
+            or not node.input[1]
+        ):
+            new_nodes.append(node)
+            continue
+        kept_name = f"{node.output[0]}__keepdims"
+        reduce = helper.make_node(
+            "ReduceSum",
+            list(node.input),
+            [kept_name],
+            name=f"{node.name or node.output[0]}__keepdims",
+            keepdims=1,
+            noop_with_empty_axes=int(attrs.get("noop_with_empty_axes", 0)),
+        )
+        squeeze = helper.make_node(
+            "Squeeze",
+            [kept_name, node.input[1]],
+            [node.output[0]],
+            name=f"{node.name or node.output[0]}__squeeze",
+        )
+        new_nodes.extend([reduce, squeeze])
+        rewritten += 1
+    if not rewritten:
+        return 0
+    del graph.node[:]
+    graph.node.extend(new_nodes)
+    onnx.checker.check_model(model)
+    onnx.save(model, onnx_path)
+    logger.info(
+        "Split %d ReduceSum(keepdims=0) node(s) into ReduceSum + Squeeze for HTP v68",
+        rewritten,
+    )
+    return rewritten
+
+
 def _strip_identity_nodes(onnx_path: str) -> int:
     """Remove redundant ``Identity`` nodes that do not define a graph output.
 
@@ -2214,40 +2274,26 @@ def _collect_layernorm_w8a16_overrides(
     return overrides
 
 
-# Families whose W8A16 graphs need one shared range across a ``Concat``. QNN
-# HTP writes fused producers straight into the ``Concat`` output buffer and
-# drops the requantization between mismatched input ranges, so the inputs are
-# read with the wrong scale. Two modes:
-#   "layout": only Concats fed through pure layout chains (RF-DETR's DINOv2
-#             multi-layer feature Concat).
-#   "all":    every Concat; inputs and output share the union range (the
-#             TFLite/AIMET concat convention). UNet skip connections concat a
-#             Conv+ReLU skip with a Conv+ReLU upsample of a different range:
-#             with the concats exposed as graph outputs (no fusion) HTP matches
-#             CPU QDQ at cosine 1.0, fused it loses pixel parity.
-# Opt-in per family so already-validated W8A16 graphs keep their calibrated
-# scales.
-_QNN_SHARED_CONCAT_QPARAM_FAMILIES: dict[str, str] = {
-    "rfdetr": "layout",
-    "unet": "all",
-}
+# Families whose W8A16 graphs concatenate pure layout chains with different
+# activation ranges (RF-DETR's DINOv2 multi-layer feature Concat). QNN HTP fuses
+# those layout chains into the Concat and drops the requantization, so the
+# inputs must share one range. Opt-in per family so already-validated W8A16
+# graphs keep their calibrated scales.
+_QNN_SHARED_CONCAT_QPARAM_FAMILIES = frozenset({"rfdetr"})
 _QNN_LAYOUT_OPS = frozenset(
     {"Reshape", "Transpose", "Slice", "Flatten", "Squeeze", "Unsqueeze"}
 )
 
 
-def _concat_layout_chain_groups(
-    onnx_path: str, *, include_direct: bool = False
-) -> list[list[str]]:
+def _concat_layout_chain_groups(onnx_path: str) -> list[list[str]]:
     """Return tensor groups that must share W8A16 qparams.
 
     Each group is a ``Concat`` output plus, for every ``Concat`` input reached
     through one or more pure layout ops, every tensor along that chain down to
     the first non-layout producer's output. ``Concat`` nodes without any layout
-    chain input are skipped unless ``include_direct`` is set, as are chains
-    rooted at graph inputs, initializers or ``Split`` outputs (sharing a range
-    across ``Split`` siblings changes the producer's scale and its downstream
-    ``Conv`` bias scales).
+    chain input are skipped, as are chains rooted at graph inputs, initializers
+    or ``Split`` outputs (sharing a range across ``Split`` siblings changes the
+    producer's scale and its downstream ``Conv`` bias scales).
     """
     import onnx
 
@@ -2290,7 +2336,7 @@ def _concat_layout_chain_groups(
                 valid = False
                 break
             group.extend(chain)
-        if valid and (has_layout_chain or include_direct):
+        if valid and has_layout_chain:
             groups.append(group)
     return groups
 
@@ -2611,7 +2657,7 @@ def _quantize_qnn_w8a16(
     calibrate_method: str = "MinMax",
     per_channel: bool = True,
     nodes_to_exclude: Sequence[str] | None = None,
-    share_concat_qparams: str | None = None,
+    share_concat_layout_qparams: bool = False,
 ) -> str:
     """Quantize an FP32 ONNX graph to QNN-compatible QDQ W8A16."""
     from onnxruntime.quantization import QuantType, quantize
@@ -2726,10 +2772,8 @@ def _quantize_qnn_w8a16(
         )
         quantize(source_path, quantized_onnx_path, qnn_config)
 
-        if share_concat_qparams:
-            groups = _concat_layout_chain_groups(
-                source_path, include_direct=share_concat_qparams == "all"
-            )
+        if share_concat_layout_qparams:
+            groups = _concat_layout_chain_groups(source_path)
             concat_overrides = (
                 _shared_concat_range_overrides(
                     groups, _qdq_activation_qparams(quantized_onnx_path)
@@ -2739,7 +2783,7 @@ def _quantize_qnn_w8a16(
             )
             if concat_overrides:
                 logger.info(
-                    "Re-quantizing with one shared range for %d "
+                    "Re-quantizing with one shared range for %d layout-chain "
                     "Concat tensor(s) (QNN HTP drops their requantization)",
                     len(concat_overrides),
                 )
@@ -3049,6 +3093,7 @@ def export_qnn(
 
         compile_input = fp32_onnx
         if precision == "w8a16":
+            _split_reducesum_keepdims0(fp32_onnx)
             assert calibration_data is not None
             qdq_onnx = str(tmp / "model_w8a16_qdq.onnx")
             logger.info("Step 2/3: Quantizing ONNX graph to QNN W8A16 (QDQ)")
@@ -3060,8 +3105,8 @@ def export_qnn(
                 calibrate_method=calibrate_method,
                 per_channel=per_channel,
                 nodes_to_exclude=nodes_to_exclude,
-                share_concat_qparams=_QNN_SHARED_CONCAT_QPARAM_FAMILIES.get(
-                    str(metadata.get("model_family"))
+                share_concat_layout_qparams=(
+                    metadata.get("model_family") in _QNN_SHARED_CONCAT_QPARAM_FAMILIES
                 ),
             )
         else:

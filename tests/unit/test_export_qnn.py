@@ -2933,9 +2933,6 @@ def test_rtdetr_and_rfdetr_export_allow_qnn_default_opset(monkeypatch):
         assert calls[3:] == [("qnn", {}), ("onnx", {"opset": 17}), ("qnn", {"opset": 18})]
 
 
-
-
-
 def _layout_concat_model(path: Path, *, split_root: bool = False) -> None:
     """x -> Relu -> (Reshape, Transpose) chains -> Concat, optionally Split-rooted."""
     nodes = [helper.make_node("Relu", ["x"], ["a"], name="relu")]
@@ -3085,38 +3082,6 @@ def test_fold_neg_inf_pad_into_maxpool_exact_and_guarded(tmp_path):
         assert _fold_neg_inf_pad_into_maxpool(str(path)) == expected
 
 
-def test_concat_groups_include_direct_producers_for_all_mode(tmp_path):
-    """Mode "all" also shares one range across Concats fed straight by producers."""
-    from libreyolo.export.qnn import (
-        _QNN_SHARED_CONCAT_QPARAM_FAMILIES,
-        _concat_layout_chain_groups,
-    )
-
-    nodes = [
-        helper.make_node("Relu", ["x"], ["a"], name="skip_relu"),
-        helper.make_node("Sigmoid", ["x"], ["b"], name="up_sig"),
-        helper.make_node("Concat", ["a", "b"], ["y"], name="concat", axis=1),
-    ]
-    graph = helper.make_graph(
-        nodes,
-        "g",
-        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2, 2, 2])],
-        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4, 2, 2])],
-    )
-    path = tmp_path / "direct.onnx"
-    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 18)], ir_version=10), str(path))
-
-    assert _concat_layout_chain_groups(str(path)) == []
-    assert _concat_layout_chain_groups(str(path), include_direct=True) == [["y", "a", "b"]]
-
-    split = tmp_path / "split.onnx"
-    _layout_concat_model(split, split_root=True)
-    assert _concat_layout_chain_groups(str(split), include_direct=True) == []
-
-    assert _QNN_SHARED_CONCAT_QPARAM_FAMILIES["rfdetr"] == "layout"
-    assert _QNN_SHARED_CONCAT_QPARAM_FAMILIES["unet"] == "all"
-
-
 def test_efficientdet_candidate_parser_rounds_quantized_class_ids():
     """A W8A16 runtime returns class 2.0 as 1.9999; truncation would give class 1."""
     from libreyolo.backends.base import BaseBackend
@@ -3182,3 +3147,50 @@ def test_strip_identity_resize_exact_and_keeps_real_resizes(tmp_path):
     got = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, {"x": arr})[0]
     np.testing.assert_array_equal(got, ref)
     assert _strip_identity_resize(str(path)) == 0
+
+
+def test_split_reducesum_keepdims0_is_exact_and_leaves_others(tmp_path):
+    """DFL integrals (Softmax -> Mul -> ReduceSum keepdims=0) become ReduceSum + Squeeze."""
+    import onnxruntime as ort
+
+    from libreyolo.export.qnn import _split_reducesum_keepdims0
+
+    x = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 40, 4, 8])
+    y = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 40, 4])
+    z = helper.make_tensor_value_info("z", TensorProto.FLOAT, [1, 40, 4, 1])
+    inits = [
+        helper.make_tensor("proj", TensorProto.FLOAT, [8], list(range(8))),
+        helper.make_tensor("axes", TensorProto.INT64, [1], [-1]),
+    ]
+    nodes = [
+        helper.make_node("Softmax", ["x"], ["s"], axis=-1),
+        helper.make_node("Mul", ["s", "proj"], ["m"]),
+        helper.make_node("ReduceSum", ["m", "axes"], ["y"], name="dfl", keepdims=0),
+        helper.make_node("ReduceSum", ["m", "axes"], ["z"], name="kept", keepdims=1),
+    ]
+    model = helper.make_model(
+        helper.make_graph(nodes, "dfl", [x], [y, z], initializer=inits),
+        opset_imports=[helper.make_opsetid("", 17)],
+    )
+    model.ir_version = 8
+    path = tmp_path / "dfl.onnx"
+    onnx.save(model, path)
+    feed = {"x": np.random.default_rng(0).standard_normal((1, 40, 4, 8)).astype(np.float32)}
+    before = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, feed)
+
+    assert _split_reducesum_keepdims0(str(path)) == 1
+    after_model = onnx.load(path)
+    ops = [n.op_type for n in after_model.graph.node]
+    assert ops.count("Squeeze") == 1
+    reduces = [n for n in after_model.graph.node if n.op_type == "ReduceSum"]
+    assert all(
+        helper.get_attribute_value(a) == 1
+        for n in reduces
+        for a in n.attribute
+        if a.name == "keepdims"
+    )
+    after = ort.InferenceSession(str(path), providers=["CPUExecutionProvider"]).run(None, feed)
+    assert before[0].shape == after[0].shape == (1, 40, 4)
+    np.testing.assert_array_equal(before[0], after[0])
+    np.testing.assert_array_equal(before[1], after[1])
+    assert _split_reducesum_keepdims0(str(path)) == 0
