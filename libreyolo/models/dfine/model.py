@@ -354,6 +354,9 @@ class LibreDFINE(BaseModel):
             self.num_keypoints = self.POSE_NUM_KEYPOINTS
         if not hasattr(self, "keypoint_dim"):
             self.keypoint_dim = self.KEYPOINT_DIM
+        # OKS sigmas a pose checkpoint records; model.save() writes them back.
+        if not hasattr(self, "oks_sigmas"):
+            self.oks_sigmas = None
         checkpoint = model_path if isinstance(model_path, dict) else None
         if isinstance(model_path, dict):
             model_path = unwrap_dfine_checkpoint(model_path)
@@ -422,6 +425,27 @@ class LibreDFINE(BaseModel):
                 new_state[key] = value
         self.model.load_state_dict(new_state)
         self.model.to(self.device)
+
+    def _restore_keypoint_layout(self, loaded: dict) -> None:
+        """Take the label layout and OKS sigmas a pose checkpoint records."""
+        keypoint_dim = loaded.get("keypoint_dim")
+        if keypoint_dim is not None:
+            self.keypoint_dim = int(keypoint_dim)
+        sigmas = loaded.get("oks_sigmas")
+        if sigmas:
+            self.oks_sigmas = [float(s) for s in sigmas]
+
+    def _save_extra_metadata(self) -> Dict[str, Any]:
+        """``model.save()`` keeps the keypoint fields the pose trainer saves."""
+        if self.task != "pose":
+            return {}
+        metadata: Dict[str, Any] = {
+            "num_keypoints": int(self.num_keypoints),
+            "keypoint_dim": int(self.keypoint_dim),
+        }
+        if self.oks_sigmas:
+            metadata["oks_sigmas"] = [float(s) for s in self.oks_sigmas]
+        return metadata
 
     def _get_available_layers(self) -> Dict[str, nn.Module]:
         if self.task == "semantic":
@@ -871,6 +895,8 @@ class LibreDFINE(BaseModel):
                     self.names = self._sanitize_names(ckpt_names, effective_nc)
                 # A semantic model fine-tuned on another canvas reloads at it.
                 self._restore_checkpoint_input_size(loaded)
+                if self.task == "pose":
+                    self._restore_keypoint_layout(loaded)
 
             self._prepare_model_for_state_dict(state_dict)
 

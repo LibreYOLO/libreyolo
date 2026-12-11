@@ -638,6 +638,30 @@ def test_keypoint_rebuild_keeps_a_grayscale_input():
     assert torch.equal(rebuilt.weight, before)
 
 
+def test_model_save_keeps_the_keypoint_layout(tmp_path):
+    from libreyolo import LibreYOLO
+
+    sigmas = [0.1, 0.2, 0.3, 0.4, 0.5]
+    wrapper = LibreDFINE(None, size="n", device="cpu", task="pose")
+    prepare_pose_training(wrapper, {"kpt_shape": [5, 2]}, {})
+    wrapper.keypoint_dim = 2
+    wrapper.oks_sigmas = sigmas
+    path = wrapper.save(str(tmp_path / "pose.pt"))
+    ckpt = torch.load(path, map_location="cpu", weights_only=False)
+    assert (ckpt["num_keypoints"], ckpt["keypoint_dim"]) == (5, 2)
+    assert ckpt["oks_sigmas"] == pytest.approx(sigmas)
+
+    reloaded = LibreYOLO(path, device="cpu")
+    assert (reloaded.num_keypoints, reloaded.keypoint_dim) == (5, 2)
+    assert reloaded.oks_sigmas == pytest.approx(sigmas)
+
+    detect = LibreDFINE(None, size="n", device="cpu")
+    detect_ckpt = torch.load(
+        detect.save(str(tmp_path / "detect.pt")), map_location="cpu", weights_only=False
+    )
+    assert not {"num_keypoints", "keypoint_dim", "oks_sigmas"} & set(detect_ckpt)
+
+
 def _write_pose_dataset(root, k, dim, n=2):
     rng = np.random.default_rng(0)
     for split in ("train", "val"):
@@ -694,8 +718,12 @@ def test_tiny_pose_training_run_reloads_and_predicts(tmp_path):
     assert (ckpt["num_keypoints"], ckpt["keypoint_dim"]) == (3, 2)
     assert ckpt["oks_sigmas"] == pytest.approx(default_oks_sigmas(3))
     assert any("keypoints_mAP50-95" in key for key in results["val_metrics"][-1])
+    # The wrapper reloads best.pt, layout included, so model.save() keeps it.
+    assert model.keypoint_dim == 2
+    assert model.oks_sigmas == pytest.approx(default_oks_sigmas(3))
     reloaded = LibreYOLO(best, device="cpu")
     assert reloaded.task == "pose" and reloaded.num_keypoints == 3
+    assert reloaded.keypoint_dim == 2
     result = reloaded(
         str(tmp_path / "data" / "images" / "val" / "0.jpg"), conf=0.0, imgsz=256
     )
