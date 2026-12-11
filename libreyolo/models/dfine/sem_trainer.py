@@ -658,11 +658,7 @@ class DFINESemTrainer(SemanticValidationLossMixin, BaseTrainer):
         self.num_classes = num_classes
         self.config.num_classes = num_classes
         if wrapper is not None:
-            if getattr(wrapper, "nb_classes", None) != num_classes and hasattr(
-                wrapper, "_rebuild_for_new_classes"
-            ):
-                wrapper._rebuild_for_new_classes(num_classes)
-                self.model = wrapper.model.to(self.device)
+            self._rebuild_for_dataset_classes(num_classes)
             wrapper.nb_classes = num_classes
             wrapper.names = dict(train_dataset.names)
         # After any class rebuild (it re-freezes the stem) and before the

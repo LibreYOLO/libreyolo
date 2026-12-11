@@ -1263,12 +1263,7 @@ class BaseTrainer(ABC):
 
         wrapper = self.wrapper_model
         if wrapper is not None:
-            if (
-                getattr(wrapper, "nb_classes", None) != num_classes
-                and hasattr(wrapper, "_rebuild_for_new_classes")
-            ):
-                wrapper._rebuild_for_new_classes(num_classes)
-                self.model = wrapper.model.to(self.device)
+            self._rebuild_for_dataset_classes(num_classes)
             wrapper.nb_classes = num_classes
             wrapper.names = {i: name for i, name in enumerate(classes)}
 
@@ -1435,12 +1430,7 @@ class BaseTrainer(ABC):
 
         wrapper = self.wrapper_model
         if wrapper is not None:
-            if (
-                getattr(wrapper, "nb_classes", None) != num_classes
-                and hasattr(wrapper, "_rebuild_for_new_classes")
-            ):
-                wrapper._rebuild_for_new_classes(num_classes)
-                self.model = wrapper.model.to(self.device)
+            self._rebuild_for_dataset_classes(num_classes)
             wrapper.nb_classes = num_classes
             wrapper.names = dict(train_dataset.names)
 
@@ -1697,6 +1687,36 @@ class BaseTrainer(ABC):
             return {i: str(name) for i, name in enumerate(names)}
         return None
 
+    def _apply_sync_batchnorm(self) -> None:
+        """Use SyncBatchNorm under DDP when ``sync_bn=True``.
+
+        Single-GPU runs skip this regardless of the flag, so they are unchanged.
+        """
+        if getattr(self, "is_distributed", False) and getattr(
+            self.config, "sync_bn", False
+        ):
+            self.model = nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
+            if is_main_process():
+                logger.info("Converted BatchNorm to SyncBatchNorm")
+
+    def _rebuild_for_dataset_classes(self, num_classes: int) -> None:
+        """Rebuild the wrapper's head for the class count its dataset declares.
+
+        Classification and semantic trainers learn that count while building
+        their dataset, after ``setup()`` converted BatchNorm for ``sync_bn``,
+        so the replacement network is converted again here.
+        """
+        wrapper = getattr(self, "wrapper_model", None)
+        if (
+            wrapper is None
+            or getattr(wrapper, "nb_classes", None) == num_classes
+            or not hasattr(wrapper, "_rebuild_for_new_classes")
+        ):
+            return
+        wrapper._rebuild_for_new_classes(num_classes)
+        self.model = wrapper.model.to(self.device)
+        self._apply_sync_batchnorm()
+
     def _sync_wrapped_model_num_classes(self, num_classes: int) -> None:
         """Rebuild wrapper-owned heads or fail before criterion/head desync."""
         num_classes = int(num_classes)
@@ -1850,13 +1870,7 @@ class BaseTrainer(ABC):
             self.wrapper_model.device = self.device
 
         self.on_num_classes_resolved()
-
-        # SyncBatchNorm conversion: only meaningful under DDP. Single-GPU
-        # runs skip this regardless of the flag so single-GPU is unchanged.
-        if self.is_distributed and getattr(self.config, "sync_bn", False):
-            self.model = nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
-            if is_main_process():
-                logger.info("Converted BatchNorm to SyncBatchNorm")
+        self._apply_sync_batchnorm()
 
         self.validate_validation_loss_config()
         self.on_setup()

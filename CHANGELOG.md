@@ -248,6 +248,9 @@ before 1.4.0 are documented in the
 - **`libreyolo train` names the metric that picked the best epoch.**
   Classify, semantic, depth and restore runs printed their selection metric (top-1 accuracy, mIoU, delta1, PSNR) as `mAP50` and `mAP50-95`. The summary now prints it under its own name, and the JSON output adds `best_metric_name`.
 
+- **Multi-GPU classify and semantic fine-tuning keep SyncBatchNorm.**
+  With `sync_bn=True`, a dataset with another class count rebuilt the head after BatchNorm had been converted, so the run silently fell back to per-GPU statistics. The rebuilt network is now converted again.
+
 - **D-FINE instance segmentation predicts as D-FINE-seg does.**
   Frames are now resized with OpenCV linear interpolation, as the `-seg` models were trained and as LibreYOLO's D-FINE validation already resized, instead of PIL's antialiased bilinear: on downscaled frames PIL lost detections (10 instead of 13 on a 1536x1194 photo with `LibreDFINEn-seg`) and moved scores by up to 0.086. The decoder anchors are rebuilt instead of loaded from the checkpoints, whose copies drifted under EMA (up to 4e-4) and are ignored by D-FINE-seg's own inference. Predictions now match upstream: the same detections and scores, and 99.996% of mask pixels (`weights/parity_dfine_seg.py`). Detection keeps the original D-FINE resize and its stored anchors.
 

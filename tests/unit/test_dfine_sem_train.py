@@ -530,6 +530,32 @@ def test_class_rebuild_keeps_the_stem_trainable(tmp_path):
     assert all(id(params[n]) in grouped for n in stem)
 
 
+def test_class_rebuild_keeps_sync_batchnorm(tmp_path):
+    data = _write_semantic_dataset(tmp_path)
+    model = LibreDFINE(None, size="n", task="semantic", device="cpu")  # 19 classes
+    model.input_size = (64, 128)
+    trainer = DFINESemTrainer(
+        model=model.model,
+        wrapper_model=model,
+        data=str(data),
+        size="n",
+        num_classes=model.nb_classes,
+        **_train_kwargs(tmp_path, sync_bn=True),
+    )
+    # A DDP run: setup() converted the 19-class network, then the dataset's
+    # 2 classes replace it.
+    trainer.is_distributed = True
+    trainer.model = torch.nn.SyncBatchNorm.convert_sync_batchnorm(trainer.model)
+    trainer._setup_semantic_data()
+    assert model.nb_classes == 2 and trainer.model is model.model
+    norms = [
+        m
+        for m in trainer.model.modules()
+        if isinstance(m, torch.nn.modules.batchnorm._BatchNorm)
+    ]
+    assert norms and all(isinstance(m, torch.nn.SyncBatchNorm) for m in norms)
+
+
 def test_default_training_runs_on_the_whole_frame(tmp_path):
     data = _write_semantic_dataset(tmp_path)
     model = _small_semantic_model()
