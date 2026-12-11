@@ -2925,7 +2925,7 @@ def test_rtdetr_and_rfdetr_export_allow_qnn_default_opset(monkeypatch):
         from libreyolo.models.rfdetr.model import LibreRFDETR
 
         rf = LibreRFDETR.__new__(LibreRFDETR)
-        rf._is_obb = False
+        rf.task = "detect"  # _is_obb is a read-only property derived from task
         rf._get_input_size = lambda: 560
         rf.export("qnn")
         rf.export("onnx")

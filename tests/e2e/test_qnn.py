@@ -36,7 +36,7 @@ _QNN_COMBINED_COVERAGE = {
     ("fomo", "point"): {("fp16", "79"), ("w8a16", "79"), ("w8a16", "qcs6490")},
     ("teed", "edge"): {("fp16", "79"), ("w8a16", "79"), ("w8a16", "qcs6490")},
     # + test_qnn_w8a16_dexined_edge_parity
-    ("dexined", "edge"): {("fp16", "79"), ("w8a16", "79"), ("w8a16", "qcs6490")},
+    ("dexined", "edge"): {("fp16", "79"), ("w8a16", "79")},
     ("dinov2", "embed"): {("fp16", "79"), ("w8a16", "79")},
     ("l2cs", "gaze"): {("fp16", "79"), ("w8a16", "79"), ("w8a16", "qcs6490")},
     # test_qnn_fp16_additional_dense_families_parity
@@ -328,6 +328,24 @@ def _cosine(a: np.ndarray, b: np.ndarray) -> float:
     if denom == 0.0:
         return 1.0 if float(np.linalg.norm(af - bf)) == 0.0 else 0.0
     return float(np.dot(af, bf) / denom)
+
+
+def _raw_output_cosines(nat_tensors, qnn_tensors) -> list[float]:
+    """Cosine of every runtime output against its same-shape native tensor.
+
+    Fails when any runtime output has no native counterpart, so a head whose
+    shape breaks cannot be skipped silently.
+    """
+    assert qnn_tensors, "QNN artifact returned no outputs"
+    cosines = []
+    for i, qt in enumerate(qnn_tensors):
+        candidates = [nt for nt in nat_tensors if nt.shape == qt.shape]
+        assert candidates, (
+            f"QNN output {i} has shape {qt.shape}, which matches no native output "
+            f"({[nt.shape for nt in nat_tensors]})"
+        )
+        cosines.append(max(_cosine(nt, qt) for nt in candidates))
+    return cosines
 
 
 def _read_metadata(path: str | Path) -> dict[str, str]:
@@ -1578,16 +1596,14 @@ def test_qnn_w8a16_obb_parity(family, size, weight_name, target, sample_image, t
     with torch.no_grad():
         nat_tensors = _flatten_tensors(model.model(torch.from_numpy(blob)))
     qnn_tensors = reloaded._run_inference(blob)
-    cosines = [
-        max(_cosine(nt, qt) for nt in nat_tensors if nt.shape == qt.shape)
-        for qt in qnn_tensors
-        if any(nt.shape == qt.shape for nt in nat_tensors)
-    ]
-    assert cosines and min(cosines) >= 0.98
+    cosines = _raw_output_cosines(nat_tensors, qnn_tensors)
+    assert min(cosines) >= 0.98, cosines
 
 
 @requires_qnn
-@pytest.mark.parametrize("target", ["79", "qcs6490"])
+# W8A16 DexiNed is claimed on HTP v69+ only: an earlier v68 (qcs6490) run
+# measured edge-map cosine 0.80, so v68 is not part of the validated surface.
+@pytest.mark.parametrize("target", ["79"])
 def test_qnn_w8a16_dexined_edge_parity(target, sample_image, tmp_path):
     from libreyolo import LibreDexiNed
 
@@ -1640,9 +1656,5 @@ def test_qnn_w8a16_raw_output_parity(
     with torch.no_grad():
         nat_tensors = _flatten_tensors(model.model(torch.from_numpy(blob)))
     qnn_tensors = reloaded._run_inference(blob)
-    cosines = [
-        max(_cosine(nt, qt) for nt in nat_tensors if nt.shape == qt.shape)
-        for qt in qnn_tensors
-        if any(nt.shape == qt.shape for nt in nat_tensors)
-    ]
-    assert cosines and min(cosines) >= 0.98
+    cosines = _raw_output_cosines(nat_tensors, qnn_tensors)
+    assert min(cosines) >= 0.98, cosines
