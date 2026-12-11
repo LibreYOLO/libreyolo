@@ -42,7 +42,7 @@ not publish macOS wheels and requires `manylinux_2_35` on Linux x86_64. Install
 
 ## Export and predict
 
-### Default W8A16 (INT8 weights, INT16 activations — works on every Hexagon HTP v68+)
+### Default W8A16 (INT8 weights, INT16 activations, runs on Hexagon HTP v68+)
 
 Python:
 
@@ -186,42 +186,44 @@ with an actionable error before tracing.
 ## Precision guidance: W8A16 vs FP16
 
 - **W8A16 (`quantize="w8a16"`, default):** ~40–50% smaller artifacts than FP16,
-  mandatory on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and empirically
-  validated with high parity across **51 `(family, task)` pairs spanning 11 vision tasks**:
-  - **HTP v68+ (41 pairs):** `yolo9`, `yolo9_e2e`, `yolo9_p2`, `ppyoloe`,
-    `picodet`, `yolox`, `yolonas`, `yolo4`, `yolo7`, `ssd`, `centernet`,
-    `lwdetr`, `retinanet`, `fcos` (`detect`); `vit`, `convnextv2`, `deit`,
-    `resnet`, `efficientnetv2`, `convnext`, `alexnet`, `vgg`, `swin`
-    (`classify`); `hrnet`, `dekr`, `yolonas` (`pose`); `yolonas` (`obb`);
-    `ppliteseg`, `pidnet`, `ddrnet`, `fcn`, `unet` (`semantic`); `zipdepth`,
-    `depth_anything`, `midas` (`depth`); `quicksrnet`, `realesrgan`
-    (`restore`); `fomo` (`point`); `teed`, `dexined` (`edge`); `l2cs` (`gaze`).
-  - **HTP v69+ (10 pairs):** `deeplabv3` and `segformer` (`semantic`), plus
-    `dinov2`, `clip`, `siglip2`, and `pe` (`classify` and `embed`), which
-    exceed HTP v68's smaller VTCM budget during compilation.
+  mandatory on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and validated with
+  parity tests across **74 `(family, task)` pairs spanning 13 vision tasks**:
+  - **HTP v68+ (58 pairs):** `centernet`, `deformable_detr`, `deim`, `deimv2`,
+    `detr`, `dfine`, `fcos`, `loopdvr`, `lwdetr`, `ppyoloe`, `retinanet`, `rfdetr`,
+    `rtdetr`, `rtdetrv2`, `rtdetrv4`, `ssd`, `tinyformer`, `yolo1`, `yolo4`,
+    `yolo7`, `yolo9`, `yolo9_e2e`, `yolo9_p2`, `yolonas`, `yolox` (`detect`);
+    `dfine`, `loopdvr`, `rfdetr` (`segment`); `dekr`, `hrnet` (`pose`); `yolonas`
+    (`obb`); `alexnet`, `clip`, `convnext`, `convnextv2`, `deit`, `efficientnetv2`,
+    `resnet`, `swin`, `vgg`, `vit` (`classify`); `clip` (`embed`); `ddrnet`, `eomt`,
+    `fcn`, `pidnet`, `ppliteseg` (`semantic`); `depth_anything`, `depth_anything3`,
+    `midas`, `zipdepth` (`depth`); `nafnet`, `quicksrnet`, `realesrgan`, `swinir`
+    (`restore`); `fomo` (`point`); `teed` (`edge`); `l2cs` (`gaze`).
+  - **HTP v69+ only (16 pairs):** `ec`, `picodet` (`detect`); `ec` (`segment`);
+    `loopdvr`, `yolonas` (`pose`); `dinov2`, `pe`, `siglip2` (`classify`); `dinov2`,
+    `pe`, `siglip2` (`embed`); `deeplabv3`, `segformer` (`semantic`); `moge2`,
+    `moge3` (`normal`); `dexined` (`edge`). On HTP v68 these either exceed the
+    smaller VTCM budget or miss the parity gate.
 - **FP16 (`quantize="fp16"`):** Zero calibration needed, near-lossless accuracy
   (mean box IoU `0.94–0.998`, classification cosine `0.9990–1.0000`, restoration
-  PSNR `57–61 dB`) across all **94 validated `(family, task)` pairs** spanning
-  all **13 vision tasks** (including **100% of Group 0 and Group 1 models, 31/31**)
-  on HTP v69 / v73+. Strongly recommended for deformable-attention / transformer
-  detectors (`rfdetr`, `dfine`, `deim`, `deimv2`, `rtdetr`, `rtdetrv2`,
-  `rtdetrv4`, `detr`, `deformable_detr`, `ec`, `loopdvr`, `gtr`), instance
-  segmentation, transformer pose/OBB, and surface normals whenever your target
-  SoC supports FP16.
+  PSNR `57–61 dB`) across all **90 validated `(family, task)` pairs** spanning
+  all **13 vision tasks** on HTP v69 / v73+. Required for the 16 FP16-only pairs
+  (for example `gtr`, `efficientdet`, `rtmdet`, `unet`, `mobilenetv4`), and the
+  safer choice for the HTP v69+-only W8A16 pairs whenever your target SoC
+  supports FP16.
 
 ## Validation record
 
-All **93 validated `(family, task)` pairs** across **13 vision tasks**
+All **90 validated `(family, task)` pairs** across **13 vision tasks**
 (`detect`, `segment`, `pose`, `obb`, `classify`, `embed`, `semantic`, `depth`,
 `normal`, `restore`, `point`, `edge`, `gaze`) have been empirically validated
 end-to-end with `onnxruntime==1.32.0` + `onnxruntime-qnn==2.8.0` (including
-**65 W8A16-validated pairs across 11 tasks** and **31/31 Group 0 + Group 1 pairs**),
+**74 W8A16-validated pairs across 13 tasks**),
 comparing native PyTorch `LibreYOLO(weight).predict(...)` against
 `LibreYOLO(exported_qnn_onnx).predict(...)`.
 
 ### 1. Local `onnxruntime-qnn` 2.8.0 AOT compilation + simulator parity
 
-#### Object Detection (32 validated families: 24 W8A16+FP16, 8 FP16)
+#### Object Detection (32 validated families: 27 W8A16+FP16, 5 FP16)
 
 | Family | Model | Precision | Target | Size | Parity vs native PyTorch |
 | --- | --- | --- | --- | --- | --- |
@@ -229,7 +231,7 @@ comparing native PyTorch `LibreYOLO(weight).predict(...)` against
 | `yolo9_e2e` | `LibreYOLO9E2Et.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 3.70–3.82 MB / 6.42 MB | 4/5 matched, mean IoU `0.9954` (W8A16) / `0.9986` (FP16) |
 | `yolo9_p2` | `LibreYOLO9P2s-visdrone.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 10.69 MB / 21.81 MB | 1/1 IoU `0.9904` (W8A16 v68) / 1/1 IoU `0.9953` (FP16) |
 | `ppyoloe` | `LibrePPYOLOEs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 9.49 MB / 18.65 MB | 5/5 matched, mean IoU `0.9899` (W8A16) / `0.9953` (FP16) |
-| `picodet` | `LibrePICODETs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 2.38 MB / 3.63 MB | 14/14 matched, mean IoU `0.9960`, score MAE `0.0016` (FP16) |
+| `picodet` | `LibrePICODETs.pt` | `w8a16` (v69+) / `fp16` | `79` | 2.38 MB / 3.63 MB | 14/14 matched, mean IoU `0.9960`, score MAE `0.0016` (FP16); W8A16 v69+ only (no v68 match) |
 | `yolox` | `LibreYOLOXn.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 1.83 MB / 2.58 MB | 4/5 IoU `0.9575` (W8A16 v68) / 5/5 IoU `0.9836` (FP16) |
 | `yolonas` | `LibreYOLONASs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 13.70 MB / 26.52 MB | 5/5 matched, mean IoU `0.9923` (W8A16) / `0.9953` (FP16) |
 | `yolo4` | `LibreYOLO4t.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 6.84 MB / 12.77 MB | 4/5 IoU `0.9095` (W8A16) / 4/5 IoU `0.9982` (FP16) |
@@ -237,47 +239,51 @@ comparing native PyTorch `LibreYOLO(weight).predict(...)` against
 | `ssd` | `LibreSSD300.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 35.61 MB / 70.68 MB | 5/5 IoU `0.9884` (W8A16 v68) / 5/5 (100%, FP16) |
 | `centernet` | `LibreCenterNetresdcn18.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 14.94 MB / 29.63 MB | 4/4 IoU `0.9882` (W8A16 v68) / 4/4 IoU `0.9211` (FP16) |
 | `lwdetr` | `LibreLWDETRt.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 16.97–18.41 MB / 21.01 MB | 7/7 IoU `0.9862` (v79) / `0.9849` (v68) / `0.9971` (FP16) |
-| `retinanet` | `LibreRetinaNetr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 36.1 MB / 70.2 MB | 5/5 (100%) matched in both W8A16 (v68+) and FP16 (pure-4D head) |
-| `fcos` | `LibreFCOSr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 34.4 MB / 66.8 MB | 8/8 (100%) matched in both W8A16 (v68+) and FP16 (pure-4D head) |
-| `rfdetr` | `LibreRFDETRn.pt` | `w8a16` (v69+) / `fp16` | `79` | 64.83 MB | 5/5 matched, mean IoU `0.9963`, score MAE `0.0044` (FP16); 4/4 matched, mean IoU `0.994` (W8A16 v79, shared Concat qparams) |
-| `ec` | `LibreECs.pt` | `w8a16` (v69+) / `fp16` | `79` | 27.51 MB | 4/4 matched, mean IoU `0.9894`, score MAE `0.0027` (FP16); 7/7 matched (W8A16 v79) |
-| `deimv2` | `LibreDEIMv2pico.pt` | `w8a16` (v69+) / `fp16` | `79` | 6.07 MB | 10/10 matched, mean IoU `0.9934`, score MAE `0.0067` (FP16); 8/9 matched (W8A16 v79) |
-| `dfine` | `LibreDFINEn.pt` | `w8a16` (v69+) / `fp16` | `79` | 10.53 MB | 10/10 matched, mean IoU `0.9943`, score MAE `0.0030` (FP16); all PT detections matched (W8A16 v79) |
+| `retinanet` | `LibreRetinaNetr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 36.1 MB / 70.2 MB | Passes the 80% match gate in both W8A16 (v79, v68) and FP16 against the FP32 graph on the same fixed canvas (see note below) |
+| `fcos` | `LibreFCOSr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 34.4 MB / 66.8 MB | 22/24 matched (FP16) against the FP32 graph on the same fixed canvas; raw HTP outputs cosine `1.0`, boxes within `0.85 px`; W8A16 passes on v79 and v68 |
+| `rfdetr` | `LibreRFDETRn.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 64.83 MB | 5/5 matched, mean IoU `0.9963`, score MAE `0.0044` (FP16); 4/4 matched, mean IoU `0.994` (W8A16 v79, shared Concat qparams); W8A16 parity also passes on v68 (`qcs6490`) |
+| `ec` | `LibreECs.pt` | `w8a16` (v69+) / `fp16` | `79` | 27.51 MB | 4/4 matched, mean IoU `0.9894`, score MAE `0.0027` (FP16); 7/7 matched (W8A16 v79); W8A16 v69+ only (no v68 match) |
+| `deimv2` | `LibreDEIMv2pico.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 6.07 MB | 10/10 matched, mean IoU `0.9934`, score MAE `0.0067` (FP16); 8/9 matched (W8A16 v79); W8A16 parity test also passes on `79` and `qcs6490` (v68). |
+| `dfine` | `LibreDFINEn.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 10.53 MB | 10/10 matched, mean IoU `0.9943`, score MAE `0.0030` (FP16); all PT detections matched (W8A16 v79); W8A16 parity test also passes on `79` and `qcs6490` (v68). |
 | `rtmdet` | `LibreRTMDett.pt` | `fp16` | `79` | 12.50 MB | 8/8 matched, mean IoU `0.9404`, score MAE `0.0343` |
-| `deim` | `LibreDEIMn.pt` | `w8a16` (v69+) / `fp16` | `79` | 11.15 MB | 9/9 matched, mean IoU `0.9954`, score MAE `0.0041` (FP16); 9/9 matched (W8A16 v79) |
-| `rtdetr` | `LibreRTDETRr18.pt` | `w8a16` (v69+) / `fp16` | `79` | 44.18 MB | 8/9 matched, mean IoU `0.9822`, score MAE `0.0027` (FP16); 12/12 matched (W8A16 v79) |
-| `rtdetrv2` | `LibreRTDETRv2r18.pt` | `w8a16` (v69+) / `fp16` | `79` | 43.20 MB | 12/12 matched, mean IoU `0.9843`, score MAE `0.0064` (FP16); 8/8 matched (W8A16 v79) |
-| `rtdetrv4` | `LibreRTDETRv4s.pt` | `w8a16` (v69+) / `fp16` | `79` | 26.20 MB | 9/9 matched, mean IoU `0.9943`, score MAE `0.0084` (FP16); 8/8 matched (W8A16 v79) |
+| `deim` | `LibreDEIMn.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 11.15 MB | 9/9 matched, mean IoU `0.9954`, score MAE `0.0041` (FP16); 9/9 matched (W8A16 v79); W8A16 parity test also passes on `79` and `qcs6490` (v68). |
+| `rtdetr` | `LibreRTDETRr18.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 44.18 MB | 8/9 matched, mean IoU `0.9822`, score MAE `0.0027` (FP16); 12/12 matched (W8A16 v79); W8A16 parity also passes on v68 (`qcs6490`) |
+| `rtdetrv2` | `LibreRTDETRv2r18.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 43.20 MB | 12/12 matched, mean IoU `0.9843`, score MAE `0.0064` (FP16); 8/8 matched (W8A16 v79); W8A16 parity also passes on v68 (`qcs6490`) |
+| `rtdetrv4` | `LibreRTDETRv4s.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 26.20 MB | 9/9 matched, mean IoU `0.9943`, score MAE `0.0084` (FP16); 8/8 matched (W8A16 v79); W8A16 parity also passes on v68 (`qcs6490`) |
 | `efficientdet` | `LibreEfficientDetd0.pt` | `fp16` | `79` | 13.24 MB | 5/5 matched, mean IoU `0.9952`, score MAE `0.0066` |
-| `tinyformer` | `LibreTinyFormers.pt` | `w8a16` (v69+) / `fp16` | `79` | 31.06 MB | 5/5 matched, mean IoU `0.9967`, score MAE `0.0041` (FP16); 5/5 matched (W8A16 v79) |
-| `detr` | `LibreDETRr50.pt` | `fp16` | `79` | 95.30 MB | 7/7 matched, mean IoU `0.9485`, score MAE `0.0047` |
-| `deformable_detr` | `LibreDeformableDETRr50ss.pt` | `fp16` | `79` | 76.84 MB | 3/3 matched, mean IoU `0.9959`, score MAE `0.0004` |
-| `loopdvr` | `LibreLoopDVRn.pt` | `w8a16` (v69+) / `fp16` | `79` | 16.5 MB | 6/6 (100%) matched, single-subgraph `EP=1` (FP16); 6/6 matched, mean IoU `0.995` (`LibreLoopDVRs.pt`, W8A16 v79) |
+| `tinyformer` | `LibreTinyFormers.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 31.06 MB | 5/5 matched, mean IoU `0.9967`, score MAE `0.0041` (FP16); 5/5 matched (W8A16 v79); W8A16 parity test also passes on `79` and `qcs6490` (v68). |
+| `detr` | `LibreDETRr50.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 95.30 MB | 7/7 matched, mean IoU `0.9485`, score MAE `0.0047`; W8A16 parity test also passes on `79` and `qcs6490` (v68). |
+| `deformable_detr` | `LibreDeformableDETRr50ss.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 76.84 MB | 3/3 matched, mean IoU `0.9959`, score MAE `0.0004`; W8A16 parity test also passes on `79` and `qcs6490` (v68). |
+| `loopdvr` | `LibreLoopDVRs.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 16.5 MB | FP16 parity passes, single-subgraph `EP=1`; 6/6 matched, mean IoU `0.995` (W8A16 v79); W8A16 parity also passes on v68 |
 | `gtr` | `LibreGTRs.pt` | `fp16` | `79` | 46.2 MB | 9/10 matched (all 9 PT detections matched), `EP=1` |
-| `yolo1` | `LibreYOLO1b.pt` | `fp16` | `79` | 621.26 MB | 2/2 matched, mean IoU `0.9974`, score MAE `0.0003` |
+| `yolo1` | `LibreYOLO1b.pt` | `w8a16` / `fp16` | `79`, `qcs6490` | 621.26 MB | 2/2 matched, mean IoU `0.9974`, score MAE `0.0003`; W8A16 parity test also passes on `79` and `qcs6490` (v68). |
 | `yolo2` | `LibreYOLO2t.pt` | `fp16` | `79` | 22.96 MB | 3/3 matched, mean IoU `0.9973`, score MAE `0.0016` |
 | `yolo3` | `LibreYOLO3t.pt` | `fp16` | `79` | 18.34 MB | 3/3 matched, mean IoU `0.9964`, score MAE `0.0017` |
 
-#### Instance Segmentation, Pose, and Oriented Boxes (17 validated pairs: 8 W8A16+FP16, 9 FP16)
+Note on `retinanet` and `fcos`: natively these models scale the shorter image side to
+`imgsz` and keep the aspect ratio, but a static QNN graph fits the whole image into one
+`imgsz` square (the same fixed-canvas contract as Axelera). The QNN artifact therefore
+runs at a lower resolution than native PyTorch on non-square images, and its parity is
+measured against the FP32 graph fed the same fixed-canvas input. That isolates what QNN
+changes (compilation and HTP numerics) from the canvas difference.
+
+#### Instance Segmentation, Pose, and Oriented Boxes (14 validated pairs: 9 W8A16+FP16, 5 FP16)
 
 | Task | Family | Model | Precision | Size | Parity vs native PyTorch |
 | --- | --- | --- | --- | --- | --- |
-| `segment` | `ec` | `LibreECs-seg.pt` | `w8a16` (v69+) / `fp16` | 30.06 MB | 7/7 matched, box IoU `0.9957`, mask IoU `0.9966` (FP16); 6/6 matched (W8A16 v79) |
-| `segment` | `dfine` | `LibreDFINEn-seg.pt` | `w8a16` (v69+) / `fp16` | 12.44 MB | 13/13 matched, box IoU `0.9944`, mask IoU `0.9973` (FP16); 14/16 matched, union mask IoU `0.986` (W8A16 v79) |
-| `segment` | `rfdetr` | `LibreRFDETRn-seg.pt` | `w8a16` (v69+) / `fp16` | 68.96 MB | 6/6 matched, box IoU `0.9921`, mask IoU `0.9979` (FP16); 5/6 matched, union mask IoU `0.992` (W8A16 v79) |
-| `segment` | `loopdvr` | `LibreLoopDVRn-seg.pt` | `w8a16` (v69+) / `fp16` | 17.8 MB | 6/6 (100%) matched, `EP=1` (FP16); 6/6 matched, union mask IoU `0.995` (`LibreLoopDVRs-seg.pt`, W8A16 v79) |
-| `segment` | `gtr` | `LibreGTRs-seg.pt` | `fp16` | 47.75 MB | 7/7 (100%) matched, box IoU `0.9860`, mask IoU `0.9825`, `EP=1` |
+| `segment` | `ec` | `LibreECs-seg.pt` | `w8a16` (v69+) / `fp16` | 30.06 MB | 7/7 matched, box IoU `0.9957`, mask IoU `0.9966` (FP16); 6/6 matched (W8A16 v79); W8A16 v69+ only (no v68 match) |
+| `segment` | `dfine` | `LibreDFINEn-seg.pt` | `w8a16` / `fp16` | 12.44 MB | 13/13 matched, box IoU `0.9944`, mask IoU `0.9973` (FP16); 14/16 matched, union mask IoU `0.986` (W8A16 v79); W8A16 parity also passes on v68 |
+| `segment` | `rfdetr` | `LibreRFDETRn-seg.pt` | `w8a16` / `fp16` | 68.96 MB | 6/6 matched, box IoU `0.9921`, mask IoU `0.9979` (FP16); 5/6 matched, union mask IoU `0.992` (W8A16 v79); W8A16 parity also passes on v68 |
+| `segment` | `loopdvr` | `LibreLoopDVRs-seg.pt` | `w8a16` / `fp16` | 17.8 MB | FP16 parity passes, `EP=1`; 6/6 matched, union mask IoU `0.995` (W8A16 v79); W8A16 parity also passes on v68 |
 | `pose` | `hrnet` | `LibreHRNetw32-pose.pt` | `w8a16` / `fp16` | 27.82 MB / 57.72 MB | Heatmap cosine `0.9884` (v68) / `0.9971` (v79 W8A16) / `0.99998` (FP16) |
 | `pose` | `dekr` | `LibreDEKRw32-pose.pt` | `w8a16` / `fp16` | 32.86–33.80 MB / 62.88 MB | 3/3 IoU `0.9840`, kp L2 `0.99 px` (v79) / `0.98 px` (v68) / `0.077 px` (FP16) |
-| `pose` | `yolonas` | `LibreYOLONASs-pose.pt` | `w8a16` / `fp16` | 17.4 MB / 34.63 MB | 3/3 matched, box IoU `0.9977`, keypoint L2 `0.18 px` (FP16) |
+| `pose` | `yolonas` | `LibreYOLONASs-pose.pt` | `w8a16` (v69+) / `fp16` | 17.4 MB / 34.63 MB | 3/3 matched, box IoU `0.9977`, keypoint L2 `0.18 px` (FP16); W8A16 v69+ only (v68 keypoint L2 `3.03 px` exceeds the `3.0 px` gate) |
 | `pose` | `ec` | `LibreECs-pose.pt` | `fp16` | 34.17 MB | 34/38 matched, mean IoU `0.9488`, score MAE `0.0272` |
-| `pose` | `rfdetr` | `LibreRFDETRn-pose.pt` | `fp16` | 66.2 MB | Pure-4D `MSDeformAttn`, `EP=1` |
-| `pose` | `loopdvr` | `LibreLoopDVRn-pose.pt` | `fp16` | 27.12 MB | 13/13 (100%) matched, box IoU `0.9770`, kp L2 `1.47 px`, `EP=1` |
+| `pose` | `loopdvr` | `LibreLoopDVRs-pose.pt` | `w8a16` (v69+) / `fp16` | 27.12 MB | FP16 and W8A16 v79 keypoint parity pass; W8A16 v69+ only (v68 matches 12/17 people) |
 | `pose` | `gtr` | `LibreGTRs-pose.pt` | `fp16` | 47.48 MB | 13/13 (100%) matched, box IoU `0.9934`, kp L2 `0.41 px`, `EP=1` |
 | `obb` | `yolonas` | `LibreYOLONASs-obb.pt` | `w8a16` / `fp16` | 14.3 MB / 28.55 MB | 11/11 detections, raw cosine `0.999999` (FP16) |
 | `obb` | `rtdetrv2` | `LibreRTDETRv2n-obb.pt` | `fp16` | 14.42 MB | 74 vs 76 detections, raw cosine `0.999885` (pure-4D) |
 | `obb` | `riodetrv2` | `LibreRiODETRv2n-obb.pt` | `fp16` | 15.70 MB | 3/3 detections, raw cosine `0.994993` (pure-4D, zero `Mod`) |
-| `obb` | `rfdetr` | `LibreRFDETRn-obb.pt` | `fp16` | 65.00 MB | 5/5 (100%) matched, center L2 `0.13 px`, score MAE `0.0040`, `EP=1` |
 | `obb` | `gtr` | `LibreGTRs-obb.pt` (`640x640`) | `fp16` | 48.55 MB | Top-5 identical, center L2 `2.03 px`, score MAE `0.0197`, angle MAE `0.014 rad`, `EP=1` |
 
 #### Classification and Embeddings (18 validated pairs: 17 W8A16+FP16, 1 FP16)
@@ -295,11 +301,11 @@ comparing native PyTorch `LibreYOLO(weight).predict(...)` against
 | `classify` | `vgg` | `LibreVGG16-cls.pt` | `w8a16` / `fp16` | 132.35 MB / 277.18 MB | Top-1 exact, probs cosine `0.999927` (W8A16 v68) / `0.999999` (FP16) |
 | `classify` | `mobilenetv4` | `LibreMobileNetV4s-cls.pt` | `fp16` | 8.52 MB | Top-1 & Top-5 exact, probs cosine `0.999974` |
 | `classify` / `embed` | `dinov2` | `LibreDINOv2` | `w8a16` (v69+) / `fp16` | 49.10 MB / 46.14 MB | Top-1 exact (`0.999997`) / embed cosine `0.999935` |
-| `classify` / `embed` | `clip` | `LibreCLIPb32` | `w8a16` (v69+) / `fp16` | 178.54 MB / 178.51 MB | Top-1 exact (`0.999890`) / embed cosine `0.999695` |
+| `classify` / `embed` | `clip` | `LibreCLIPb32` | `w8a16` / `fp16` | 178.54 MB / 178.51 MB | Top-1 exact (`0.999890`) / embed cosine `0.999695` |
 | `classify` / `embed` | `siglip2` | `LibreSigLIP2b16` | `w8a16` (v69+) / `fp16` | 187.32 MB / 187.27 MB | Top-1 exact (`0.999999`) / embed cosine `0.999762` |
 | `classify` / `embed` | `pe` | `LibrePE` (`t16`, `384x384`) | `w8a16` (v69+) / `fp16` | 38.4 MB / 38.4 MB | Top-1 exact / embed cosine `0.9999+` |
 
-#### Dense Prediction, Surface Normals, Restoration, Point, Edge, and Gaze (26 validated pairs: 16 W8A16+FP16, 10 FP16)
+#### Dense Prediction, Surface Normals, Restoration, Point, Edge, and Gaze (26 validated pairs: 21 W8A16+FP16, 5 FP16)
 
 | Task | Family | Model | Precision | Size | Parity vs native PyTorch |
 | --- | --- | --- | --- | --- | --- |
@@ -307,27 +313,27 @@ comparing native PyTorch `LibreYOLO(weight).predict(...)` against
 | `semantic` | `pidnet` | `LibrePIDNets-sem.pt` | `w8a16` / `fp16` | 8.61 MB / 16.92 MB | Pixel agree `98.48%` (W8A16 v68) / `93.46%` (FP16) |
 | `semantic` | `ddrnet` | `LibreDDRNets-sem.pt` | `w8a16` / `fp16` | 7.18 MB / 13.17 MB | Pixel agree `96.21%` (W8A16 v68) / `89.59%` (FP16) |
 | `semantic` | `fcn` | `LibreFCNr50.pt` | `w8a16` / `fp16` | 33.04–36.82 MB / 66.60 MB | Pixel agree `99.82%` (v79) / `99.81%` (v68) / `99.96%` (FP16) |
-| `semantic` | `unet` | `LibreUNets-sem.pt` (`512x512`) | `w8a16` / `fp16` | 28.4 MB / 56.50 MB | Raw logit cosine `0.999999` (FP16) |
+| `semantic` | `unet` | `LibreUNets-sem.pt` (`512x512`) | `fp16` | 56.50 MB | Raw logit cosine `0.999999` (W8A16 not validated: pixel agreement `0.49`) |
 | `semantic` | `deeplabv3` | `LibreDeepLabv3mv3-sem.pt` | `w8a16` (v69+) / `fp16` | 10.42 MB / 35.17 MB | Pixel agree `98.68%` (W8A16 v79) / `99.94%` (FP16) |
 | `semantic` | `segformer` | `LibreSegformerb0-sem.pt` | `w8a16` (v69+) / `fp16` | 6.26 MB / 8.63 MB | Pixel agree `98.43%` (W8A16 v79) / `99.90%` (FP16) |
 | `semantic` | `dinov2` | `LibreDINOv2` (`n`, `semantic`) | `fp16` | 51.11 MB | Raw logit cosine `0.999984` |
-| `semantic` | `eomt` | `LibreEoMT` (`s`, `semantic`) | `fp16` | 71.10 MB | Raw logit cosine `0.999998` |
+| `semantic` | `eomt` | `LibreEoMT` (`s`, `semantic`) | `w8a16` / `fp16` | 71.10 MB | Raw logit cosine `0.999998` (FP16); W8A16 parity passes on v79 and v68 |
 | `semantic` | `lingbotvision` | `LibreLingBotVision` (`s`, `semantic`) | `fp16` | 44.76 MB | Raw logit cosine `1.000000` |
 | `semantic` | `gtr` | `LibreGTRs-sem.pt` (`512x512`) | `fp16` | 26.39 MB | Pixel agree `99.74%`, identical predicted classes, `EP=1` |
 | `depth` | `zipdepth` | `LibreZipDepthb-depth.pt` | `w8a16` / `fp16` | 6.67 MB / 13.27 MB | Cosine `0.9961` (W8A16 v68) / `0.9991` (FP16, pure-4D fix) |
 | `depth` | `depth_anything` | `LibreDepthAnythingV2s-depth.pt` | `w8a16` / `fp16` | 33.61–35.81 MB / 52.35 MB | Cosine `0.999970` (v79) / `0.999952` (v68) / `0.998985` (FP16) |
 | `depth` | `midas` | `LibreMiDaSs-depth.pt` | `w8a16` / `fp16` | 19.05–27.10 MB / 37.46 MB | Cosine `0.999401` (v79) / `0.999387` (v68) / `0.994025` (FP16) |
-| `depth` | `depth_anything3` | `LibreDepthAnything3` (`l`, `280x280`) | `fp16` | 645.11 MB | Raw depth cosine `0.999905` |
+| `depth` | `depth_anything3` | `LibreDepthAnything3` (`l`, `280x280`) | `w8a16` / `fp16` | 645.11 MB | Raw depth cosine `0.999905` (FP16); W8A16 parity passes on v79 and v68 |
 | `depth` | `gtr` | `LibreGTRs-depth.pt` | `fp16` | 41.07 MB | Depth cosine `0.999961`, MAE `0.0054`, `EP=1` |
-| `normal` | `moge2` | `LibreMoGe2` (`s`, `224x224`) | `fp16` | 62.14 MB | Raw unit-normal cosine `1.000000` |
-| `normal` | `moge3` | `LibreMoGe3` (`s`, `224x224`) | `fp16` | 63.4 MB | Unit-normal cosine `0.999906`, mean angular error `0.585 deg` |
+| `normal` | `moge2` | `LibreMoGe2` (`s`, `224x224`) | `w8a16` (v69+) / `fp16` | 62.14 MB | Raw unit-normal cosine `1.000000` (FP16); W8A16 passes on v79, v68 rejects the encoder `Resize` |
+| `normal` | `moge3` | `LibreMoGe3` (`s`, `224x224`) | `w8a16` (v69+) / `fp16` | 63.4 MB | Unit-normal cosine `0.999906`, mean angular error `0.585 deg` (FP16); W8A16 passes on v79, v68 rejects the encoder `Resize` |
 | `restore` | `quicksrnet` | `LibreQuickSRNetm2-restore.pt` | `w8a16` / `fp16` | 0.12 MB / 0.19 MB | PSNR `32.68 dB` (W8A16 v68) / `57.46 dB` (FP16) |
 | `restore` | `realesrgan` | `LibreRealESRGANx4t-restore.pt` | `w8a16` / `fp16` | 1.47 MB / 2.63 MB | PSNR `37.41 dB` (W8A16 v68) / `61.13 dB` (FP16) |
-| `restore` | `nafnet` | `LibreNAFNetl-restore-sidd.pt` | `fp16` | 212.65 MB | PSNR `29.44 dB` |
-| `restore` | `swinir` | `LibreSwinIRx4-restore.pt` | `fp16` | 25.4 MB | Pure-4D `WindowAttention` + patch split/merge, `EP=1` |
+| `restore` | `nafnet` | `LibreNAFNetl-restore-sidd.pt` | `w8a16` / `fp16` | 212.65 MB | PSNR `29.44 dB` (FP16); W8A16 passes the `25 dB` gate on v79 and v68 |
+| `restore` | `swinir` | `LibreSwinIRs-restore.pt` | `w8a16` / `fp16` | 25.4 MB | Pure-4D `WindowAttention` + patch split/merge, `EP=1`; W8A16 passes the `30 dB` gate on v79 and v68 |
 | `point` | `fomo` | `LibreFOMO` (`s`, 160x160) | `w8a16` / `fp16` | 0.17 MB / 0.23 MB | Heatmap cosine `0.999999` (W8A16 v68) / `1.000000` (FP16) |
 | `edge` | `teed` | `LibreTEED` | `w8a16` / `fp16` | 0.83 MB / 0.89 MB | Edge map cosine `0.999989` (W8A16 v68) / `0.999979` (FP16) |
-| `edge` | `dexined` | `LibreDexiNed` | `w8a16` / `fp16` | 35.8 MB / 71.48 MB | Edge map cosine `0.925359` (FP16) |
+| `edge` | `dexined` | `LibreDexiNed` | `w8a16` (v69+) / `fp16` | 35.8 MB / 71.48 MB | Edge map cosine `0.925359` (FP16); W8A16 v69+ only (v68 cosine `0.80`) |
 | `gaze` | `l2cs` | `LibreL2CS` (`r18`, 448x448) | `w8a16` / `fp16` | 10.94 MB / 22.71 MB | Yaw/pitch cos `0.9854`/`0.9845` (v68), `0.9965`/`0.9977` (v79), `1.0000` (FP16) |
 
 ### 2. Real-silicon Qualcomm AI Hub (`precompiled_qnn_onnx`) benchmarks
@@ -503,6 +509,14 @@ same input image:
 - **Blocked families:** Variable-shape / rank-5 video / proposal-loop / DeformConv2d
   models (`faster_rcnn`, `birefnet`, `feynobg`, `vjepa2`, `levjepa`, etc.) remain
   blocked for QNN.
+- **Exported but not validated:** `gtr` (`segment`, FP16 matches 7/9 instances),
+  `rfdetr` (`obb`, one FP16 output head at cosine `0.74`), `rfdetr` (`pose`, FP16
+  person matches are not stable across runs), and `ppdoclayoutv3` (`detect`) compile
+  and run but are marked `available`, not `validated`.
+- **W8A16 tried and not validated:** `gtr`, `efficientdet`, `rtmdet`, `yolo2`, `yolo3`
+  (`detect`); `gtr` (`segment`, `pose`, `obb`, `semantic`, `depth`); `ec`, `rfdetr`
+  (`pose`); `rtdetrv2`, `riodetrv2` (`obb`); `unet`, `dinov2`, `lingbotvision`
+  (`semantic`); `mobilenetv4` (`classify`). Use FP16 for these.
 - **Per-SoC and QAIRT version portability:** An AOT-compiled QNN EPContext
   binary targets a specific Hexagon HTP SoC/architecture (`qnn_target`) and
   matches the installed `onnxruntime-qnn` / QAIRT runtime version. Re-export

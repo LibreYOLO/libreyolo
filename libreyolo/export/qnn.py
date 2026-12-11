@@ -2504,10 +2504,30 @@ def compile_qnn_context(
             )
 
         embed_onnx_metadata(str(staged_output), metadata)
+        _cap_onnx_ir_version(str(staged_output))
         staged_output.replace(output)
         return str(output)
     finally:
         staged_output.unlink(missing_ok=True)
+
+
+# On-device ONNX Runtime builds (Qualcomm AI Hub, Android/Windows-on-Snapdragon
+# app runtimes) lag the host release and reject newer IR versions ("Unsupported
+# model IR version: 14, max supported IR version: 13"). IR 10 covers opset 21,
+# the highest opset an EPContext wrapper graph carries.
+_QNN_MAX_IR_VERSION = 10
+
+
+def _cap_onnx_ir_version(onnx_path: str, max_ir_version: int = _QNN_MAX_IR_VERSION) -> bool:
+    """Lower ``ir_version`` of an EPContext model so older ORT builds can load it."""
+    import onnx
+
+    model = onnx.load(onnx_path, load_external_data=False)
+    if model.ir_version <= max_ir_version:
+        return False
+    model.ir_version = max_ir_version
+    onnx.save(model, onnx_path)
+    return True
 
 
 @contextmanager

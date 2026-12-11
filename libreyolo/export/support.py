@@ -5784,7 +5784,6 @@ _add(
         "yolo9_e2e",
         "yolo9_p2",
         "ppyoloe",
-        "picodet",
         "yolox",
         "yolonas",
         "yolo4",
@@ -5794,6 +5793,18 @@ _add(
         "lwdetr",
         "retinanet",
         "fcos",
+        "detr",
+        "deformable_detr",
+        "yolo1",
+        "deim",
+        "deimv2",
+        "dfine",
+        "tinyformer",
+        "loopdvr",
+        "rfdetr",
+        "rtdetr",
+        "rtdetrv2",
+        "rtdetrv4",
     ),
     ("detect",),
     ("qnn",),
@@ -5810,9 +5821,6 @@ _add(
     (
         "rtmdet",
         "efficientdet",
-        "deformable_detr",
-        "detr",
-        "yolo1",
         "yolo2",
         "yolo3",
         "gtr",
@@ -5829,55 +5837,75 @@ _add(
 _add(
     "validated",
     (
-        "rfdetr",
         "ec",
-        "deimv2",
-        "dfine",
-        "deim",
-        "rtdetr",
-        "rtdetrv2",
-        "rtdetrv4",
-        "tinyformer",
-        "loopdvr",
+        "picodet",
     ),
     ("detect",),
     ("qnn",),
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and detection parity "
         "verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP in "
-        "tests/e2e/test_qnn.py."
+        "tests/e2e/test_qnn.py. On HTP v68 W8A16 no detection matches."
     ),
     since="1.8",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
     "validated",
-    ("ec", "dfine", "rfdetr", "loopdvr"),
+    ("dfine", "rfdetr", "loopdvr"),
+    ("segment",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and box + instance-mask "
+        "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP "
+        "in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("ec",),
     ("segment",),
     ("qnn",),
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and box + instance-mask "
         "parity verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP "
-        "in tests/e2e/test_qnn.py."
+        "in tests/e2e/test_qnn.py. On HTP v68 W8A16 no detection matches."
     ),
     since="1.8",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
-    "validated",
+    "available",
     ("gtr",),
     ("segment",),
     ("qnn",),
     reason=(
-        "AOT EPContext compilation, QnnBackend reload, and box + instance-mask "
-        "parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py."
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but only 7/9 instances match native PyTorch on the parity "
+        "image (gate 80%), so instance parity is not validated."
     ),
     since="1.8",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
     "validated",
-    ("hrnet", "dekr", "yolonas"),
+    ("yolonas", "loopdvr"),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and keypoint parity "
+        "verified for both W8A16 (HTP v69+) and FP16 on Hexagon HTP in "
+        "tests/e2e/test_qnn.py. On HTP v68 W8A16 YOLO-NAS reaches a 3.03 px "
+        "mean keypoint error (gate 3.0 px) and LoopDVR matches 12/17 people."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("hrnet", "dekr"),
     ("pose",),
     ("qnn",),
     reason=(
@@ -5889,8 +5917,21 @@ _add(
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
+    "available",
+    ("rfdetr",),
+    ("pose",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but only 5/8 person detections match native PyTorch on the "
+        "parity image, so keypoint parity is not validated."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
     "validated",
-    ("ec", "rfdetr", "loopdvr", "gtr"),
+    ("ec", "gtr"),
     ("pose",),
     ("qnn",),
     reason=(
@@ -5928,12 +5969,25 @@ _add(
 )
 _add(
     "validated",
-    ("rtdetrv2", "riodetrv2", "rfdetr", "gtr"),
+    ("rtdetrv2", "riodetrv2", "gtr"),
     ("obb",),
     ("qnn",),
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and oriented-box "
         "output parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_FP16_CONSTRAINT,
+)
+_add(
+    "available",
+    ("rfdetr",),
+    ("obb",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation and QnnBackend reload work on Hexagon HTP "
+        "FP16, but one raw output head drifts (cosine 0.74) on the parity "
+        "image, so oriented-box parity is not validated."
     ),
     since="1.8",
     constraint=_QNN_FP16_CONSTRAINT,
@@ -5963,7 +6017,21 @@ _add(
 )
 _add(
     "validated",
-    ("dinov2", "clip", "siglip2", "pe"),
+    ("clip",),
+    ("classify", "embed"),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, frozen-class top-1 + "
+        "probability cosine parity, and L2-normalized image-embedding cosine "
+        "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP in "
+        "tests/e2e/test_qnn.py."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("dinov2", "siglip2", "pe"),
     ("classify",),
     ("qnn",),
     reason=(
@@ -5989,7 +6057,7 @@ _add(
 )
 _add(
     "validated",
-    ("dinov2", "clip", "siglip2", "pe"),
+    ("dinov2", "siglip2", "pe"),
     ("embed",),
     ("qnn",),
     reason=(
@@ -6002,7 +6070,7 @@ _add(
 )
 _add(
     "validated",
-    ("ppliteseg", "pidnet", "ddrnet", "fcn", "unet"),
+    ("ppliteseg", "pidnet", "ddrnet", "fcn", "eomt"),
     ("semantic",),
     ("qnn",),
     reason=(
@@ -6030,9 +6098,9 @@ _add(
     "validated",
     (
         "dinov2",
-        "eomt",
         "lingbotvision",
         "gtr",
+        "unet",
     ),
     ("semantic",),
     ("qnn",),
@@ -6046,7 +6114,7 @@ _add(
 )
 _add(
     "validated",
-    ("zipdepth", "depth_anything", "midas"),
+    ("zipdepth", "depth_anything", "midas", "depth_anything3"),
     ("depth",),
     ("qnn",),
     reason=(
@@ -6059,7 +6127,7 @@ _add(
 )
 _add(
     "validated",
-    ("depth_anything3", "gtr"),
+    ("gtr",),
     ("depth",),
     ("qnn",),
     reason=(
@@ -6071,7 +6139,7 @@ _add(
 )
 _add(
     "validated",
-    ("quicksrnet", "realesrgan"),
+    ("quicksrnet", "realesrgan", "nafnet", "swinir"),
     ("restore",),
     ("qnn",),
     reason=(
@@ -6081,18 +6149,6 @@ _add(
     ),
     since="1.8",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
-)
-_add(
-    "validated",
-    ("nafnet", "swinir"),
-    ("restore",),
-    ("qnn",),
-    reason=(
-        "AOT EPContext compilation, QnnBackend reload, and image-restoration "
-        "PSNR parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py."
-    ),
-    since="1.8",
-    constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
     "validated",
@@ -6109,7 +6165,21 @@ _add(
 )
 _add(
     "validated",
-    ("teed", "dexined"),
+    ("dexined",),
+    ("edge",),
+    ("qnn",),
+    reason=(
+        "AOT EPContext compilation, QnnBackend reload, and dense edge-map "
+        "cosine parity verified for both W8A16 (HTP v69+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py. On HTP v68 W8A16 the edge-map "
+        "cosine drops to 0.80."
+    ),
+    since="1.8",
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
+)
+_add(
+    "validated",
+    ("teed",),
     ("edge",),
     ("qnn",),
     reason=(
@@ -6140,10 +6210,12 @@ _add(
     ("qnn",),
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and dense unit-normal "
-        "cosine parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py."
+        "cosine parity verified for both W8A16 (HTP v69+) and FP16 on "
+        "Hexagon HTP in tests/e2e/test_qnn.py. HTP v68 rejects the encoder "
+        "Resize at W8A16."
     ),
     since="1.8",
-    constraint=_QNN_FP16_CONSTRAINT,
+    constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
     "blocked",

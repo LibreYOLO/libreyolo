@@ -2991,3 +2991,29 @@ def test_shared_concat_range_overrides_unions_mismatched_ranges():
     # Already-shared qparams need no override.
     same = {"y": (0.001, 0), "r0": (0.001, 0)}
     assert _shared_concat_range_overrides([["y", "r0"]], same) == {}
+
+
+def test_cap_onnx_ir_version_lowers_only_newer_models(tmp_path):
+    """EPContext models must load on on-device ORT builds that cap IR at 13."""
+    import onnx
+    from onnx import TensorProto, helper
+
+    from libreyolo.export.qnn import _QNN_MAX_IR_VERSION, _cap_onnx_ir_version
+
+    def _model(ir_version):
+        inp = helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 2])
+        out = helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 2])
+        graph = helper.make_graph([helper.make_node("Identity", ["x"], ["y"])], "g", [inp], [out])
+        return helper.make_model(
+            graph, opset_imports=[helper.make_opsetid("", 21)], ir_version=ir_version
+        )
+
+    newer = tmp_path / "newer.onnx"
+    onnx.save(_model(14), str(newer))
+    assert _cap_onnx_ir_version(str(newer)) is True
+    assert onnx.load(str(newer)).ir_version == _QNN_MAX_IR_VERSION
+
+    older = tmp_path / "older.onnx"
+    onnx.save(_model(9), str(older))
+    assert _cap_onnx_ir_version(str(older)) is False
+    assert onnx.load(str(older)).ir_version == 9
