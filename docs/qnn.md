@@ -335,7 +335,7 @@ CPU on a DFL integral), which is what kept `ec` and `picodet` off v68.
 | `depth` | `depth_anything3` | `LibreDepthAnything3` (`l`, `280x280`) | `w8a16` / `fp16` | 645.11 MB | Raw depth cosine `0.999905` (FP16); W8A16 parity passes on v79 and v68 |
 | `depth` | `gtr` | `LibreGTRs-depth.pt` | `fp16` | 41.07 MB | Depth cosine `0.999961`, MAE `0.0054`, `EP=1`; W8A16 not offered (HTP v79 depth cosine `0.85`) |
 | `normal` | `moge2` | `LibreMoGe2` (`s`, `224x224`) | `w8a16` / `fp16` | 62.14 MB | Raw unit-normal cosine `1.000000` (FP16); W8A16 passes on v79 and v68 (the same-size encoder `Resize` is removed) |
-| `normal` | `moge3` | `LibreMoGe3` (`s`, `224x224`) | `w8a16` (v69+) / `fp16` | 63.4 MB | Unit-normal cosine `0.999906`, mean angular error `0.585 deg` (FP16); W8A16 passes on v79 |
+| `normal` | `moge3` | `LibreMoGe3` (`s`, `224x224`) | `w8a16` (v69+) / `fp16` | 63.4 MB | Unit-normal cosine `0.999906`, mean angular error `0.585 deg` (FP16); W8A16 passes on v79 (the v68 compile did not finish within 5 h on the emulator) |
 | `restore` | `quicksrnet` | `LibreQuickSRNetm2-restore.pt` | `w8a16` / `fp16` | 0.12 MB / 0.19 MB | PSNR `32.68 dB` (W8A16 v68) / `57.46 dB` (FP16) |
 | `restore` | `realesrgan` | `LibreRealESRGANx4t-restore.pt` | `w8a16` / `fp16` | 1.47 MB / 2.63 MB | PSNR `37.41 dB` (W8A16 v68) / `61.13 dB` (FP16) |
 | `restore` | `nafnet` | `LibreNAFNetl-restore-sidd.pt` | `w8a16` / `fp16` | 212.65 MB | PSNR `29.44 dB` (FP16); W8A16 passes the `25 dB` gate on v79 and v68 |

@@ -296,7 +296,6 @@ _W8A16_ZERO_SHOT_MODELS = [
 # portraits for mattes); parity is checked on the raw graph outputs instead.
 _W8A16_RAW_OUTPUT_MODELS = [
     pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "79"),
-    pytest.param("moge3", "normal", "l", "LibreMoGe3l-normal.pt", 420, "qcs6490"),
     pytest.param("ben2", "matte", "b", "LibreBEN2b-matte.pt", 1024, "79"),
 ]
 

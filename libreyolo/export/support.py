@@ -6223,7 +6223,9 @@ _add(
     reason=(
         "AOT EPContext compilation, QnnBackend reload, and dense unit-normal "
         "cosine parity verified for both W8A16 (HTP v69+) and FP16 on "
-        "Hexagon HTP in tests/e2e/test_qnn.py."
+        "Hexagon HTP in tests/e2e/test_qnn.py. The W8A16 HTP v68 compile of "
+        "the large model at 420x420 did not finish within 5 hours on the "
+        "emulator, so v68 is not validated."
     ),
     since="1.8",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
