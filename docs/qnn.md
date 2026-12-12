@@ -397,10 +397,11 @@ earlier runs on the same weights and split. These are small-sample results.
 | YOLO-NASs | 56.94 | 55.89 | 54.82 |
 | RF-DETRn | 57.74 | 57.51 | 39.46 |
 
-**RF-DETRn W8A8 is experimental.** Its single-image verification passed
-despite a large loss across the evaluation set. Prefer W8A16 or FP16 for
-this model. YOLO9t reached 41.75 in a second W8A8 run with 64 COCO val2017
-calibration images. Measure the effect of calibration on your own data.
+**Prefer W8A16 or FP16 for RF-DETRn.** W8A8 passed single-image
+verification but scored 18.05 mAP points below W8A16 on this sample.
+
+YOLO9t reached 41.75 in a second W8A8 run with 64 COCO val2017 calibration
+images. Measure the effect of calibration on your own data.
 
 ### W8A16 rounding
 

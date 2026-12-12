@@ -573,7 +573,11 @@ def formats_cmd(
                     if v.get("w8a8_size")
                 }
                 if w8a8:
-                    note = "experimental" if family == "rfdetr" else "opt-in"
+                    note = (
+                        "prefer W8A16 or FP16 for accuracy"
+                        if family == "rfdetr"
+                        else "opt-in"
+                    )
                     lines.append(
                         f"    W8A8 (size {next(iter(w8a8.values()))}, {note}): {', '.join(w8a8)}"
                     )

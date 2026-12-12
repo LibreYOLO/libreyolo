@@ -361,7 +361,7 @@ def resolve_qnn_precision_for_model(
         _check_w8a8_support(family, task, size, target)
         if warn and family == "rfdetr":
             logger.warning(
-                "RF-DETRn W8A8 is experimental and can substantially reduce detection accuracy. "
+                "RF-DETRn W8A8 can substantially reduce detection accuracy. "
                 "Validate on held-out images or use W8A16 or FP16."
             )
     if calibration and precision == "fp16":
