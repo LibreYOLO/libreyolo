@@ -5659,6 +5659,18 @@ def precision_support(family: str, task: str, fmt: str) -> tuple[bool, bool]:
     return True, int8_pairs is None or (family, task) in int8_pairs
 
 
+# W8A8 detector sizes with a compiled parity case. W8A16 evidence does
+# not transfer to eight-bit activations.
+QNN_W8A8_SIZES = {"yolo9": "t", "yolonas": "s", "rfdetr": "n"}
+
+
+def qnn_w8a8_size(family: str, task: str, target) -> str | None:
+    """Size offered for this chip, shared by export and the formats list."""
+    if task != "detect" or (family == "rfdetr" and target.htp_arch == "68"):
+        return None
+    return QNN_W8A8_SIZES.get(family)
+
+
 # Physical failures can be narrower than an emulator generation. Keep these
 # separate from the simulator tier, indexed by family, task, SoC, then size.
 QNN_W8A16_DEVICE_LIMITS = {

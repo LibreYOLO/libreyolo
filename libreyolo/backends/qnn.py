@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import mmap
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 
 import numpy as np
@@ -243,6 +245,15 @@ class QnnBackend(BaseBackend):
         except (AttributeError, RuntimeError, TypeError, ValueError):
             runtime_metadata = {}
 
+        if not runtime_metadata:
+            try:
+                import onnx
+
+                proto = onnx.load(model_path, load_external_data=False)
+                runtime_metadata = {p.key: p.value for p in proto.metadata_props}
+            except (ImportError, OSError, ValueError, RuntimeError):
+                pass
+
         default_nc = nb_classes if nb_classes is not None else 80
         (
             model_family,
@@ -256,9 +267,7 @@ class QnnBackend(BaseBackend):
         ) = self._read_qnn_metadata(
             model_path, default_nc, runtime_metadata=runtime_metadata
         )
-        pose_metadata = self._read_qnn_pose_metadata(
-            model_path, runtime_metadata=runtime_metadata
-        )
+        pose_metadata = _read_pose_metadata(runtime_metadata)
 
         self.embedded_nms = embedded_nms
         self.embedded_nms_raw_output_index = (
@@ -267,10 +276,13 @@ class QnnBackend(BaseBackend):
             else None
         )
         self.qnn_target = runtime_metadata.get("qnn_target")
-        self.qnn_precision = runtime_metadata.get("qnn_precision") or runtime_metadata.get(
-            "precision"
-        )
+        self.qnn_precision = runtime_metadata.get(
+            "qnn_precision"
+        ) or runtime_metadata.get("precision")
 
+        self._raw_decoder = self._raw_head_decoder(
+            runtime_metadata, model_family, metadata_task
+        )
         input_shape = input_meta.shape
         self.input_layout = self._detect_input_layout(input_shape, runtime_metadata)
         self._static_batch = (
@@ -331,6 +343,72 @@ class QnnBackend(BaseBackend):
             **pose_metadata,
         )
 
+    def _raw_head_decoder(self, meta, family, task):
+        """Resolve the integer NPU head contract once, including output reordering."""
+        layout = meta.get("output_layout")
+        expected = {
+            "yolo9": "yolo9_raw_heads_v1",
+            "yolonas": "yolonas_raw_heads_v1",
+        }.get(family)
+        if not layout:
+            if self.qnn_precision == "w8a8" and expected:
+                raise ValueError(f"Missing W8A8 output_layout for {family}.")
+            return None
+        if layout != expected or task != "detect":
+            raise ValueError(
+                f"Unsupported QNN output_layout {layout!r} for {family} {task}."
+            )
+
+        from ..postprocess.yolonas_raw import (
+            check_output_windows,
+            decode_raw_heads,
+            raw_head_output_names,
+        )
+
+        try:
+            strides = json.loads(meta["strides"])
+            names = json.loads(meta["output_names"])
+            windows = json.loads(meta["output_windows"])
+            reg_max = int(meta["reg_max"])
+            offset = float(meta["grid_cell_offset"])
+            if (
+                not isinstance(strides, list)
+                or not strides
+                or not all(
+                    type(v) is int and v > 0 and v & (v - 1) == 0 for v in strides
+                )
+                or strides != sorted(set(strides))
+                or not isinstance(windows, dict)
+                or reg_max < 1
+                or not np.isfinite(offset)
+            ):
+                raise ValueError("invalid strides, windows or decode constants")
+            canonical = raw_head_output_names(layout, strides)
+            if (
+                not isinstance(names, list)
+                or sorted(names) != sorted(canonical)
+                or sorted(self.output_names) != sorted(canonical)
+            ):
+                raise ValueError("output names disagree with the raw head layout")
+            windows = check_output_windows(layout, windows)
+        except (KeyError, ValueError, TypeError) as exc:
+            raise ValueError(
+                f"Invalid QNN raw head metadata for {layout}: {exc}"
+            ) from exc
+        order = [self.output_names.index(name) for name in canonical]
+
+        def decode(outputs):
+            return decode_raw_heads(
+                layout,
+                [outputs[i] for i in order],
+                strides=strides,
+                reg_max=reg_max,
+                grid_cell_offset=offset,
+                output_windows=windows,
+            )
+
+        return decode
+
     @staticmethod
     def _detect_input_layout(input_shape, metadata: dict) -> str:
         declared = str(metadata.get("input_layout", "")).strip().lower()
@@ -368,11 +446,6 @@ class QnnBackend(BaseBackend):
     ):
         try:
             meta = dict(runtime_metadata or {})
-            if not meta:
-                import onnx
-
-                model_proto = onnx.load(model_path, load_external_data=False)
-                meta = {prop.key: prop.value for prop in model_proto.metadata_props}
             warn_on_metadata_schema_version(
                 meta,
                 artifact=f"QNN metadata for {model_path}",
@@ -413,26 +486,6 @@ class QnnBackend(BaseBackend):
             parsed.embedded_nms,
             parsed.imgsz,
         )
-
-    @staticmethod
-    def _read_qnn_pose_metadata(
-        model_path: str,
-        runtime_metadata: dict | None = None,
-    ) -> dict:
-        try:
-            meta = dict(runtime_metadata or {})
-            if not meta:
-                import onnx
-
-                model_proto = onnx.load(model_path, load_external_data=False)
-                meta = {prop.key: prop.value for prop in model_proto.metadata_props}
-        except (ImportError, OSError, ValueError, TypeError, RuntimeError) as exc:
-            logger.warning(
-                "Failed to read QNN pose metadata from %s: %s", model_path, exc
-            )
-            return {}
-
-        return _read_pose_metadata(meta)
 
     def _supports_batched_inference(self) -> bool:
         return self._dynamic_batch_axis or (
@@ -486,7 +539,7 @@ class QnnBackend(BaseBackend):
         ):
             raise ValueError("AI Hub requires a matching static float32 image input.")
         if context.input[0] != input_info.name:
-            # Workbench supplies the context's uint16 input even when the
+            # Workbench supplies the context's integer input even when the
             # surrounding ONNX graph starts with a float QuantizeLinear.
             # Move only this boundary operation to the host.
             consumers = [n for n in graph.node if input_info.name in n.input]
@@ -510,14 +563,18 @@ class QnnBackend(BaseBackend):
             if (
                 scale.size != 1
                 or zero.size != 1
-                or zero.dtype != np.uint16
+                or zero.dtype not in (np.uint8, np.uint16)
                 or not np.isfinite(scale.item())
                 or scale.item() <= 0
             ):
-                raise ValueError("AI Hub requires scalar uint16 input quantization.")
-            value = np.clip(np.rint(value / scale) + zero, 0, 65535).astype(np.uint16)
+                raise ValueError(
+                    "AI Hub requires scalar uint8 or uint16 input quantization."
+                )
+            value = np.clip(
+                np.rint(value / scale) + zero, 0, np.iinfo(zero.dtype).max
+            ).astype(zero.dtype)
             input_info.name = context.input[0]
-            input_info.type.tensor_type.elem_type = onnx.TensorProto.UINT16
+            input_info.type.tensor_type.elem_type = params[zero_name].data_type
             graph.node.remove(quantizer)
 
         binary = attrs["ep_cache_context"].s
@@ -537,6 +594,56 @@ class QnnBackend(BaseBackend):
             raise
         return str(bundle), {input_info.name: [value]}
 
+    def decode_aihub(
+        self,
+        source,
+        outputs: Mapping[str, list[np.ndarray]],
+        *,
+        conf: float = 0.25,
+        iou: float = 0.45,
+        classes: list[int] | None = None,
+        max_det: int = 300,
+        color_format: str = "auto",
+    ):
+        """Decode one AI Hub inference job without executing the model again.
+
+        Pass the original image used by prepare_aihub and the dictionary from
+        job.download_output_data(). The source restores the image geometry.
+        """
+        if self._static_batch != 1:
+            raise ValueError("AI Hub decoding requires a batch=1 QNN export.")
+        if not isinstance(outputs, Mapping) or set(outputs) != set(self.output_names):
+            raise ValueError(f"Expected AI Hub output names {self.output_names}.")
+        arrays = []
+        for spec in self.session.get_outputs():
+            samples = outputs[spec.name]
+            if not isinstance(samples, (list, tuple)) or len(samples) != 1:
+                raise ValueError(f"Expected one AI Hub sample for {spec.name!r}.")
+            value = np.asarray(samples[0])
+            if value.ndim != len(spec.shape) or any(
+                isinstance(dim, int) and dim > 0 and dim != actual
+                for dim, actual in zip(spec.shape, value.shape)
+            ):
+                raise ValueError(
+                    f"AI Hub output {spec.name!r} has shape {value.shape}, expected {spec.shape}."
+                )
+            if spec.type in {"tensor(float)", "tensor(float16)"} and not np.issubdtype(
+                value.dtype, np.floating
+            ):
+                raise ValueError(
+                    f"Expected floating-point AI Hub output for {spec.name!r}."
+                )
+            arrays.append(value.copy())
+        return self._predict_single(
+            source,
+            inference_outputs=self._decode_outputs(arrays),
+            conf=conf,
+            iou=iou,
+            classes=classes,
+            max_det=max_det,
+            color_format=color_format,
+        )
+
     def _format_input(self, chunk: np.ndarray) -> np.ndarray:
         value = chunk
         if self.input_layout == "nhwc" and value.ndim == 4:
@@ -553,6 +660,11 @@ class QnnBackend(BaseBackend):
     def _run_chunk(self, chunk: np.ndarray) -> list:
         value = self._format_input(chunk)
         outputs = self.session.run(None, {self.input_name: value})
+        return self._decode_outputs(outputs)
+
+    def _decode_outputs(self, outputs):
+        if self._raw_decoder is not None:
+            return self._raw_decoder(outputs)
         return [
             output.astype(np.float32)
             if isinstance(output, np.ndarray) and output.dtype == np.float16

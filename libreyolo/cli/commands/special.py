@@ -526,6 +526,7 @@ def formats_cmd(
             from libreyolo.export.support import (
                 QNN_W8A16_DEVICE_LIMITS,
                 qnn_validated_w8a16,
+                qnn_w8a8_size,
             )
 
             level = qnn_validated_w8a16(family, selected_task) if family else "v68"
@@ -537,6 +538,11 @@ def formats_cmd(
                 }
                 for chip in QNN_TARGETS.values()
             }
+            if family is not None:
+                for chip in QNN_TARGETS.values():
+                    info["targets"][chip.name]["w8a8_size"] = qnn_w8a8_size(
+                        family, selected_task, chip
+                    )
             for chip, capabilities in info["targets"].items():
                 limits = QNN_W8A16_DEVICE_LIMITS.get((family, selected_task, chip))
                 if limits:
@@ -561,6 +567,16 @@ def formats_cmd(
                         lines.append(
                             f"    {precision.upper()} targets (name=): {', '.join(targets)}"
                         )
+                w8a8 = {
+                    k: v["w8a8_size"]
+                    for k, v in f["targets"].items()
+                    if v.get("w8a8_size")
+                }
+                if w8a8:
+                    note = "experimental" if family == "rfdetr" else "opt-in"
+                    lines.append(
+                        f"    W8A8 (size {next(iter(w8a8.values()))}, {note}): {', '.join(w8a8)}"
+                    )
                 for target in f["targets"].values():
                     for reason in target.get("w8a16_limits_by_size", {}).values():
                         lines.append(f"    Device limit: {reason}")
