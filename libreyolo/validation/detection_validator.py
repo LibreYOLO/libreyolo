@@ -185,6 +185,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             load_data_config,
         )
         from libreyolo.data.dataset import YOLODataset, COCODataset
+        from libreyolo.data.utils import resolve_dataset_nc
         from torch.utils.data import DataLoader
 
         actual_imgsz = self._resolve_imgsz()
@@ -211,7 +212,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             class_remap = data_cfg.get("_class_remap")
             data_dir = data_cfg["root"]
             model_nc = int(self.nc)
-            self.nc = int(data_cfg.get("nc", self.nc))
+            self.nc = resolve_dataset_nc(data_cfg, model_nc)
 
             original_nc = data_cfg.get("_original_nc")
             original_names = data_cfg.get("_original_names")
