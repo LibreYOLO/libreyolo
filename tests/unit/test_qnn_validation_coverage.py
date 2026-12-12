@@ -140,14 +140,26 @@ def test_every_validated_qnn_claim_has_a_parity_test():
         "(add the e2e case or lower the claim in support.py):\n  " + "\n  ".join(missing)
     )
 
-def test_w8a8_has_independent_parity_cases():
-    from libreyolo.export.qnn import QNN_TARGETS
-    from libreyolo.export.support import QNN_W8A8_SIZES, qnn_w8a8_size
 
-    coverage = _coverage()
-    for family in QNN_W8A8_SIZES:
-        have = _have(coverage[(family, "detect")])
-        assert "w8a8_v69" in have
-        if qnn_w8a8_size(family, "detect", QNN_TARGETS["qcs6490"]):
-            assert "w8a8_v68" in have
+def test_w8a8_has_independent_parity_cases_for_every_size():
+    from libreyolo.export.qnn import QNN_TARGETS
+    from libreyolo.export.support import QNN_W8A8_SIZES, qnn_w8a8_sizes
+
+    cases = next(
+        stmt.value.elts
+        for stmt in ast.parse(_E2E.read_text(encoding="utf-8")).body
+        if isinstance(stmt, ast.Assign)
+        and getattr(stmt.targets[0], "id", None) == "_W8A8_DETECTORS"
+    )
+    covered = {
+        (family, size, target)
+        for family, size, _, target in map(_param_args, cases)
+    }
+    advertised = {
+        (family, size, target)
+        for family in QNN_W8A8_SIZES
+        for target in ("79", "qcs6490")
+        for size in qnn_w8a8_sizes(family, "detect", QNN_TARGETS[target])
+    }
+    assert covered == advertised
     assert "w8a16_v68" not in _have({("w8a8", "68")})

@@ -349,6 +349,9 @@ class QnnBackend(BaseBackend):
         layout = meta.get("output_layout")
         expected = {
             "yolo9": "yolo9_raw_heads_v1",
+            "yolo9_e2e": "yolo9_raw_heads_v1",
+            "picodet": "picodet_raw_heads_v1",
+            "ppyoloe": "ppyoloe_raw_heads_v1",
             "yolonas": "yolonas_raw_heads_v1",
         }.get(family)
         if not layout:
@@ -378,7 +381,7 @@ class QnnBackend(BaseBackend):
                 or not all(
                     type(v) is int and v > 0 and v & (v - 1) == 0 for v in strides
                 )
-                or strides != sorted(set(strides))
+                or strides != sorted(set(strides), reverse=family == "ppyoloe")
                 or not isinstance(windows, dict)
                 or reg_max < 1
                 or not np.isfinite(offset)

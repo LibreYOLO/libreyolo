@@ -69,3 +69,28 @@ def test_w8a8_sizes_are_distinct_from_w8a16_support():
         ]
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "family,sizes",
+    [
+        ("yolo9", ["t", "s", "m", "c"]),
+        ("yolo9_e2e", ["t", "s", "m", "c"]),
+        ("picodet", ["l"]),
+        ("ppyoloe", ["s"]),
+        ("yolo9_p2", []),
+    ],
+)
+def test_qnn_formats_lists_all_w8a8_sizes(family, sizes):
+    targets = _formats("--family", family)["qnn"]["targets"]
+    for chip in ("79", "qcs6490"):
+        assert targets[chip]["w8a8_sizes"] == sizes
+        assert targets[chip]["w8a8_size"] == (sizes[0] if sizes else None)
+
+
+def test_qnn_formats_prints_every_w8a8_size():
+    application = typer.Typer()
+    application.command("formats", cls=KeyValueCommand)(formats_cmd)
+    result = CliRunner().invoke(application, ["--family", "yolo9"])
+    assert result.exit_code == 0, result.output
+    assert "W8A8 (sizes t, s, m, c, opt-in)" in result.stdout

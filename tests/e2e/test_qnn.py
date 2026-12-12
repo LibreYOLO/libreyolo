@@ -1806,6 +1806,24 @@ def test_qnn_verified_detector_export(weight_name, precision, tmp_path):
 _W8A8_DETECTORS = [
     pytest.param("yolo9", "t", "LibreYOLO9t.pt", "79", marks=pytest.mark.yolo9),
     pytest.param("yolo9", "t", "LibreYOLO9t.pt", "qcs6490", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "s", "LibreYOLO9s.pt", "79", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "s", "LibreYOLO9s.pt", "qcs6490", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "m", "LibreYOLO9m.pt", "79", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "m", "LibreYOLO9m.pt", "qcs6490", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "c", "LibreYOLO9c.pt", "79", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "c", "LibreYOLO9c.pt", "qcs6490", marks=pytest.mark.yolo9),
+    pytest.param("yolo9_e2e", "t", "LibreYOLO9E2Et.pt", "79", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "t", "LibreYOLO9E2Et.pt", "qcs6490", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "s", "LibreYOLO9E2Es.pt", "79", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "s", "LibreYOLO9E2Es.pt", "qcs6490", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "m", "LibreYOLO9E2Em.pt", "79", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "m", "LibreYOLO9E2Em.pt", "qcs6490", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "c", "LibreYOLO9E2Ec.pt", "79", marks=pytest.mark.yolo9_e2e),
+    pytest.param("yolo9_e2e", "c", "LibreYOLO9E2Ec.pt", "qcs6490", marks=pytest.mark.yolo9_e2e),
+    pytest.param("ppyoloe", "s", "LibrePPYOLOEs.pt", "79", marks=pytest.mark.ppyoloe),
+    pytest.param("ppyoloe", "s", "LibrePPYOLOEs.pt", "qcs6490", marks=pytest.mark.ppyoloe),
+    pytest.param("picodet", "l", "LibrePICODETl.pt", "79", marks=pytest.mark.picodet),
+    pytest.param("picodet", "l", "LibrePICODETl.pt", "qcs6490", marks=pytest.mark.picodet),
     pytest.param("yolonas", "s", "LibreYOLONASs.pt", "79", marks=pytest.mark.yolonas),
     pytest.param(
         "yolonas", "s", "LibreYOLONASs.pt", "qcs6490", marks=pytest.mark.yolonas
@@ -1835,10 +1853,11 @@ def test_qnn_w8a8_detector_export(family, size, weight_name, target, tmp_path):
     assert runtime.qnn_precision == "w8a8" and runtime.qnn_target == target
     assert runtime.model_family == family and runtime.model_size == size
     meta = _read_metadata(artifact)
-    if family in {"yolo9", "yolonas"}:
-        assert meta["output_layout"] == f"{family}_raw_heads_v1"
-    else:
+    if family == "rfdetr":
         assert "output_layout" not in meta
+    else:
+        layout_family = "yolo9" if family == "yolo9_e2e" else family
+        assert meta["output_layout"] == f"{layout_family}_raw_heads_v1"
     bundle, feed = runtime.prepare_aihub(image, output_dir=tmp_path)
     assert (Path(bundle) / "model.bin").stat().st_size > 0
     assert next(iter(feed.values()))[0].dtype == np.uint8

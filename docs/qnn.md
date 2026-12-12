@@ -108,8 +108,14 @@ results = runtime("image.jpg")
 libreyolo export model=LibreYOLO9t.pt format=qnn name=sm8750 quantize=w8a8 data=train.yaml verify=true verify_input=held-out.jpg
 ```
 
-YOLO9t and YOLO-NASs return six raw head tensors from the accelerator.
-The backend reconstructs boxes and class scores on the host using the
+W8A8 detection is available for YOLO9 and YOLO9-E2E (t, s, m, c),
+YOLO-NASs, PP-YOLOEs and PicoDet-l on HTP v68 and newer. RF-DETRn
+requires HTP v69 or newer. For example, use `LibreYOLO9E2Es.pt` in the
+same export call to select the one-to-one detection head.
+
+The CNNs return two tensors per feature level, six tensors in total
+or eight for PicoDet. The backend reconstructs boxes and class scores
+on the host using the
 [raw-head contract](adr/0034-npu-raw-head-export-contract.md). A single
 8-bit scale for both pixel coordinates and probabilities would erase
 confidence differences. RF-DETRn keeps its separate boxes and logits.
@@ -197,8 +203,10 @@ so a successful run alone does not establish full NPU offload.
 ## Supported Qualcomm SoC targets
 
 Run `libreyolo formats --family yolo9 --task detect` to see target names by
-precision. Add `--json` for chip descriptions, the supported `w8a8_size`
-(null if unavailable) and physical device limits under `w8a16_limits_by_size`.
+precision. Add `--json` for chip descriptions, the list of supported
+`w8a8_sizes` (empty if unavailable) and physical device limits under
+`w8a16_limits_by_size`. The original `w8a8_size` field still gives the
+first supported size or null.
 
 Use `name=` in the CLI or Python. Python also accepts `target=`. An optional
 leading `v` (such as `v73` or `v79`) is also accepted. Default target is `73`
@@ -288,7 +296,7 @@ with an actionable error before tracing.
 | `data=` or `fraction=` only | W8A16 if validated | W8A16 if validated for v68 |
 | `quantize="fp16"`, `quantize=16` or `half=True` | FP16 without calibration | Unsupported |
 | `quantize="w8a16"` or `int8=True` | W8A16 | W8A16 |
-| `quantize="w8a8"` or `quantize=8` | YOLO9t, YOLO-NASs and RF-DETRn detection | YOLO9t and YOLO-NASs detection |
+| `quantize="w8a8"` or `quantize=8` | [W8A8 detectors](#try-8-bit-activations) | Same list except RF-DETRn |
 
 An implicit W8A16 request without simulator evidence for the target fails
 before calibration. Explicit W8A16 requests for unvalidated combinations

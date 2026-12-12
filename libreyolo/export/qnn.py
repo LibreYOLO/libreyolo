@@ -296,12 +296,14 @@ def resolve_qnn_precision(
 def _check_w8a8_support(
     family: str, task: str, size: str | None, target: QnnTarget
 ) -> None:
-    from .support import qnn_w8a8_size
+    from .support import qnn_w8a8_sizes
 
-    if not size or qnn_w8a8_size(family, task, target) != size:
+    sizes = qnn_w8a8_sizes(family, task, target)
+    if size not in sizes:
+        hint = f" Supported sizes: {', '.join(sizes)}." if sizes else ""
         raise ValueError(
-            "QNN W8A8 supports YOLO9t and YOLO-NASs detection, plus RF-DETRn "
-            "detection on HTP v69 or newer. Omit quantize for the model default."
+            f"QNN W8A8 is unavailable for {family} {task} size {size!r} "
+            f"on {target.name}.{hint} Omit quantize for the model default."
         )
 
 
@@ -3254,27 +3256,47 @@ def export_qnn(
     output = Path(output_path)
     output.parent.mkdir(parents=True, exist_ok=True)
 
-    trace_model = _fuse_reparam_copy(nn_model)
+    family = metadata.get("model_family")
     raw = None
-    if precision == "w8a8" and metadata["model_family"] in {"yolo9", "yolonas"}:
-        # Keep pixel coordinates and class scores off the same 8-bit scale.
-        # These are the shared NPU contracts from ADR 0034.
+    if precision == "w8a8" and family != "rfdetr":
+        # ADR 0034: keep pixel coordinates and class scores off the same scale.
         from .exporter import (
+            _PicoDetRawHeadsWrapper,
+            _PPYOLOERawHeadsWrapper,
             _YOLO9RawHeadsWrapper,
             _YOLONASExportWrapper,
             _YOLONASRawHeadsWrapper,
         )
 
-        if metadata["model_family"] == "yolo9":
-            raw = _YOLO9RawHeadsWrapper(trace_model)
-            offset = raw.grid_cell_offset
-        else:
-            # BaseExporter wrapped the (decoded, auxiliary) return for ONNX.
-            if isinstance(trace_model, _YOLONASExportWrapper):
-                trace_model = trace_model.model
+        trace_model = (
+            nn_model.model if isinstance(nn_model, _YOLONASExportWrapper) else nn_model
+        )
+        # The PP-YOLOE wrapper already fuses RepVGG blocks on its own copy.
+        if family != "ppyoloe":
+            trace_model = _fuse_reparam_copy(trace_model)
+        if family == "yolonas":
             raw = _YOLONASRawHeadsWrapper(trace_model, "detect")
-            offset = raw.model.heads.grid_cell_offset
+        elif family == "ppyoloe":
+            raw = _PPYOLOERawHeadsWrapper(trace_model)
+        elif family == "picodet":
+            raw = _PicoDetRawHeadsWrapper(trace_model)
+        elif family == "yolo9_e2e":
+            raw = _YOLO9RawHeadsWrapper(
+                trace_model,
+                towers=("one_to_one_anchor_convs", "one_to_one_class_convs"),
+            )
+        elif family == "yolo9":
+            raw = _YOLO9RawHeadsWrapper(trace_model)
+        else:
+            raise ValueError(f"No QNN W8A8 raw head layout for {family}.")
+        offset = (
+            raw.model.heads.grid_cell_offset
+            if family == "yolonas"
+            else raw.grid_cell_offset
+        )
         trace_model = raw.eval()
+    else:
+        trace_model = _fuse_reparam_copy(nn_model)
     trace_dummy = dummy
     if nhwc and getattr(dummy, "ndim", 0) == 4:
         trace_model = build_nhwc_wrapper(trace_model)

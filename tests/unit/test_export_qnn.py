@@ -3608,7 +3608,16 @@ def test_restore_calibration_preserves_native_pixels(shape):
 
 
 @pytest.mark.parametrize(
-    "family,size", [("yolo9", "t"), ("yolonas", "s"), ("rfdetr", "n")]
+    "family,size",
+    [
+        ("yolo9", "t"),
+        ("yolo9", "c"),
+        ("yolo9_e2e", "m"),
+        ("picodet", "l"),
+        ("ppyoloe", "s"),
+        ("yolonas", "s"),
+        ("rfdetr", "n"),
+    ],
 )
 def test_qnn_w8a8_opt_in(family, size):
     target = qnn_module.resolve_qnn_target(name="79")
@@ -3630,6 +3639,18 @@ def test_qnn_w8a8_opt_in(family, size):
         )
         with pytest.raises((ValueError, NotImplementedError), match="W8A8|blocked"):
             exporter(name="79", quantize="w8a8")
+
+
+@pytest.mark.parametrize("size", ["s", "m"])
+def test_w8a8_suggests_only_supported_picodet_sizes(size):
+    with pytest.raises(ValueError, match=r"Supported sizes: l\."):
+        qnn_module.resolve_qnn_precision_for_model(
+            "picodet",
+            "detect",
+            target=qnn_module.resolve_qnn_target(name="79"),
+            size=size,
+            quantize=8,
+        )
 
 
 def test_qnn_w8a8_auto_path_and_calibration(monkeypatch):
@@ -3685,37 +3706,44 @@ def test_w8a8_quantization_sets_unsigned_activations_on_both_passes(
 
 
 @pytest.mark.parametrize(
-    "family,layout,bins",
-    [("yolo9", "yolo9_raw_heads_v1", 16), ("yolonas", "yolonas_raw_heads_v1", 17)],
+    "family,layout,bins,strides",
+    [
+        ("yolo9", "yolo9_raw_heads_v1", 16, (8, 16, 32)),
+        ("yolo9_e2e", "yolo9_raw_heads_v1", 16, (8, 16, 32)),
+        ("yolonas", "yolonas_raw_heads_v1", 17, (8, 16, 32)),
+        ("ppyoloe", "ppyoloe_raw_heads_v1", 17, (32, 16, 8)),
+        ("picodet", "picodet_raw_heads_v1", 8, (8, 16, 32, 64)),
+    ],
 )
-def test_qnn_w8a8_recovers_raw_heads_by_name(family, layout, bins):
+def test_qnn_w8a8_recovers_raw_heads_by_name(family, layout, bins, strides):
     from libreyolo.postprocess.yolonas_raw import (
         decode_raw_heads,
         raw_head_output_names,
     )
 
-    names = raw_head_output_names(layout, (8, 16, 32))
+    names = raw_head_output_names(layout, strides)
+    reg_max = bins if family.startswith("yolo9") else bins - 1
     meta = {
         "output_layout": layout,
         "output_names": json.dumps(names),
-        "strides": "[8,16,32]",
+        "strides": json.dumps(strides),
         "grid_cell_offset": "0.5",
-        "reg_max": "16",
+        "reg_max": str(reg_max),
         "output_windows": '{"cls":[-8,8]}',
     }
     model = object.__new__(QnnBackend)
     model.qnn_precision = "w8a8"
     model.output_names = list(reversed(names))
     arrays = [
-        np.full((1, channels, side, side), 3.0, np.float32)
-        for side in [4, 2, 1]
+        np.full((1, channels, side, side), 2 + 1 / side, np.float32)
+        for side in [(96 + stride - 1) // stride for stride in strides]
         for channels in [4 * bins, 2]
     ]
     expected = decode_raw_heads(
         layout,
         arrays,
-        reg_max=16,
-        strides=(8, 16, 32),
+        reg_max=reg_max,
+        strides=strides,
         grid_cell_offset=0.5,
         output_windows={"cls": (-8, 8)},
     )
@@ -3728,6 +3756,7 @@ def test_qnn_w8a8_recovers_raw_heads_by_name(family, layout, bins):
         {"output_layout": ""},
         {"output_layout": "unknown"},
         {"strides": "[0]"},
+        {"strides": json.dumps(strides[::-1])},
         {"strides": "[9,16,32]"},
         {"output_names": "[]"},
         {"reg_max": "0"},

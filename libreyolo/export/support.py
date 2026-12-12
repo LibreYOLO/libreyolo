@@ -5661,14 +5661,26 @@ def precision_support(family: str, task: str, fmt: str) -> tuple[bool, bool]:
 
 # W8A8 detector sizes with a compiled parity case. W8A16 evidence does
 # not transfer to eight-bit activations.
-QNN_W8A8_SIZES = {"yolo9": "t", "yolonas": "s", "rfdetr": "n"}
+QNN_W8A8_SIZES = {
+    "yolo9": ("t", "s", "m", "c"),
+    "yolo9_e2e": ("t", "s", "m", "c"),
+    "picodet": ("l",),
+    "ppyoloe": ("s",),
+    "yolonas": ("s",),
+    "rfdetr": ("n",),
+}
+
+
+def qnn_w8a8_sizes(family: str, task: str, target) -> tuple[str, ...]:
+    """Sizes offered for this chip, shared by export and the formats list."""
+    if task != "detect" or (family == "rfdetr" and target.htp_arch == "68"):
+        return ()
+    return QNN_W8A8_SIZES.get(family, ())
 
 
 def qnn_w8a8_size(family: str, task: str, target) -> str | None:
-    """Size offered for this chip, shared by export and the formats list."""
-    if task != "detect" or (family == "rfdetr" and target.htp_arch == "68"):
-        return None
-    return QNN_W8A8_SIZES.get(family)
+    """First supported size for callers using the original singular field."""
+    return next(iter(qnn_w8a8_sizes(family, task, target)), None)
 
 
 # Physical failures can be narrower than an emulator generation. Keep these

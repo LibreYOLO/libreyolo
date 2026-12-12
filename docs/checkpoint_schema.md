@@ -326,13 +326,14 @@ selection), and matching `precision` and `qnn_precision` values (`fp16`,
 files from portable ONNX exports. Renaming a file does not change its
 backend. See [QNN export](qnn.md) for target names and precision rules.
 
-W8A8 detection exports for YOLO9t and YOLO-NASs use the
+W8A8 detection exports for YOLO9, YOLO9-E2E, YOLO-NAS, PP-YOLOE and PicoDet use the
 [raw-head contract](adr/0034-npu-raw-head-export-contract.md). The flat ONNX
 keys `output_layout`, `reg_max` and `grid_cell_offset` contain scalar strings.
 `strides`, `output_names` and `output_windows` are JSON strings. The runtime
 checks the layout against the family and task, orders tensors by name and
-decodes before applying the normal detection parser. RF-DETRn W8A8 retains
-its separate box and logit outputs.
+decodes before applying the normal detection parser. PP-YOLOE lists strides
+in descending order. YOLO9-E2E exports the one-to-one head using the YOLO9
+layout. RF-DETRn W8A8 retains its separate box and logit outputs.
 
 ExecuTorch exports write the flat metadata to a required
 `<program>.pte.json` sidecar. The v1 contract is CPU, FP32, batch 1, and a
