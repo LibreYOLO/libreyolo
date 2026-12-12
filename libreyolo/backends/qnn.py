@@ -493,13 +493,21 @@ class QnnBackend(BaseBackend):
             self._static_batch is not None and self._static_batch > 1
         )
 
+    @staticmethod
+    def _aihub_sources(source):
+        images = source if isinstance(source, (list, tuple)) else (source,)
+        if not images:
+            raise ValueError("AI Hub requires at least one source image.")
+        return images
+
     def prepare_aihub(
         self, source, *, output_dir: str | Path = ".", color_format: str = "auto"
     ) -> tuple[str, dict[str, list[np.ndarray]]]:
-        """Prepare one image and a local Qualcomm AI Hub inference bundle.
+        """Prepare one local Qualcomm AI Hub bundle for an image or list of images.
 
         Return a new .onnx directory under output_dir and the inputs for
-        qai_hub.submit_inference_job. The compiled context stays byte-identical.
+        qai_hub.submit_inference_job. Each image is a separate batch-one sample,
+        in source order. The compiled context stays byte-identical.
         Nothing is uploaded. Requires a batch-one export with one embedded context binary.
         """
         import shutil
@@ -509,6 +517,7 @@ class QnnBackend(BaseBackend):
 
         if self._static_batch != 1:
             raise ValueError("AI Hub preparation requires a batch=1 QNN export.")
+        images = self._aihub_sources(source)
         model = onnx.load(self.model_path, load_external_data=False)
         graph = model.graph
         # Multiple EPContext nodes can share a single binary. Only the main
@@ -529,16 +538,15 @@ class QnnBackend(BaseBackend):
         ):
             raise ValueError("AI Hub preparation requires a self-contained QNN export.")
 
-        tensor, *_ = self._preprocess(source, self.imgsz, color_format)
-        value = self._format_input(self._fold_channels(_to_blob(tensor)))
         input_info = graph.input[0]
         tensor_type = input_info.type.tensor_type
+        shape = tuple(d.dim_value for d in tensor_type.shape.dim)
         if (
             input_info.name != self.input_name
             or tensor_type.elem_type != onnx.TensorProto.FLOAT
-            or tuple(d.dim_value for d in tensor_type.shape.dim) != value.shape
         ):
             raise ValueError("AI Hub requires a matching static float32 image input.")
+        scale = zero = None
         if context.input[0] != input_info.name:
             # Workbench supplies the context's integer input even when the
             # surrounding ONNX graph starts with a float QuantizeLinear.
@@ -571,12 +579,23 @@ class QnnBackend(BaseBackend):
                 raise ValueError(
                     "AI Hub requires scalar uint8 or uint16 input quantization."
                 )
-            value = np.clip(
-                np.rint(value / scale) + zero, 0, np.iinfo(zero.dtype).max
-            ).astype(zero.dtype)
             input_info.name = context.input[0]
             input_info.type.tensor_type.elem_type = params[zero_name].data_type
             graph.node.remove(quantizer)
+
+        values = []
+        for image in images:
+            tensor, *_ = self._preprocess(image, self.imgsz, color_format)
+            value = self._format_input(self._fold_channels(_to_blob(tensor)))
+            if value.shape != shape:
+                raise ValueError(
+                    f"AI Hub input has shape {value.shape}, expected {shape}."
+                )
+            if scale is not None:
+                value = np.clip(
+                    np.rint(value / scale) + zero, 0, np.iinfo(zero.dtype).max
+                ).astype(zero.dtype)
+            values.append(value)
 
         binary = attrs["ep_cache_context"].s
         attrs["ep_cache_context"].s = b"model.bin"
@@ -593,7 +612,7 @@ class QnnBackend(BaseBackend):
         except BaseException:
             shutil.rmtree(bundle, ignore_errors=True)
             raise
-        return str(bundle), {input_info.name: [value]}
+        return str(bundle), {input_info.name: values}
 
     def decode_aihub(
         self,
@@ -608,42 +627,60 @@ class QnnBackend(BaseBackend):
     ):
         """Decode one AI Hub inference job without executing the model again.
 
-        Pass the original image used by prepare_aihub and the dictionary from
-        job.download_output_data(). The source restores the image geometry.
+        Pass the same image or ordered list used by prepare_aihub and the
+        dictionary from job.download_output_data(). A list or tuple of images
+        returns a list of Results, each with its own image geometry.
         """
         if self._static_batch != 1:
             raise ValueError("AI Hub decoding requires a batch=1 QNN export.")
         if not isinstance(outputs, Mapping) or set(outputs) != set(self.output_names):
             raise ValueError(f"Expected AI Hub output names {self.output_names}.")
-        arrays = []
-        for spec in self.session.get_outputs():
+        images = self._aihub_sources(source)
+        specs = self.session.get_outputs()
+        for spec in specs:
             samples = outputs[spec.name]
-            if not isinstance(samples, (list, tuple)) or len(samples) != 1:
-                raise ValueError(f"Expected one AI Hub sample for {spec.name!r}.")
-            value = np.asarray(samples[0])
-            if value.ndim != len(spec.shape) or any(
-                isinstance(dim, int) and dim > 0 and dim != actual
-                for dim, actual in zip(spec.shape, value.shape)
-            ):
+            if not isinstance(samples, (list, tuple)) or len(samples) != len(images):
                 raise ValueError(
-                    f"AI Hub output {spec.name!r} has shape {value.shape}, expected {spec.shape}."
+                    f"Expected {len(images)} AI Hub samples for {spec.name!r}."
                 )
-            if spec.type in {"tensor(float)", "tensor(float16)"} and not np.issubdtype(
-                value.dtype, np.floating
-            ):
-                raise ValueError(
-                    f"Expected floating-point AI Hub output for {spec.name!r}."
+
+        classes = normalize_classes(classes)
+        results = []
+        for index, image in enumerate(images):
+            arrays = [
+                self._aihub_output(spec, outputs[spec.name][index], index)
+                for spec in specs
+            ]
+            results.append(
+                self._predict_single(
+                    image,
+                    inference_outputs=self._decode_outputs(arrays),
+                    conf=conf,
+                    iou=iou,
+                    classes=classes,
+                    max_det=max_det,
+                    color_format=color_format,
                 )
-            arrays.append(value.copy())
-        return self._predict_single(
-            source,
-            inference_outputs=self._decode_outputs(arrays),
-            conf=conf,
-            iou=iou,
-            classes=normalize_classes(classes),
-            max_det=max_det,
-            color_format=color_format,
-        )
+            )
+        return results if isinstance(source, (list, tuple)) else results[0]
+
+    @staticmethod
+    def _aihub_output(spec, sample, index):
+        value = np.asarray(sample)
+        if value.ndim != len(spec.shape) or any(
+            isinstance(dim, int) and dim > 0 and dim != actual
+            for dim, actual in zip(spec.shape, value.shape)
+        ):
+            raise ValueError(
+                f"AI Hub output {spec.name!r} sample {index} has shape {value.shape}, expected {spec.shape}."
+            )
+        if spec.type in {"tensor(float)", "tensor(float16)"} and not np.issubdtype(
+            value.dtype, np.floating
+        ):
+            raise ValueError(
+                f"Expected floating-point AI Hub output for {spec.name!r} sample {index}."
+            )
+        return value.copy()
 
     def _format_input(self, chunk: np.ndarray) -> np.ndarray:
         value = chunk

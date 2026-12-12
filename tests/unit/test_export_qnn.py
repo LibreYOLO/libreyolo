@@ -3515,6 +3515,18 @@ def test_prepare_aihub_preserves_context_and_matches_runtime_input(
     else:
         np.testing.assert_allclose(value[0, 0, 0], [0, 100 / 255, 1])
 
+    other = Image.new("RGB", (32, 32), (255, 0, 0))
+    batch_dir = tmp_path / "multiple"
+    _, multiple = backend.prepare_aihub([image, other], output_dir=batch_dir)
+    assert len(list(batch_dir.iterdir())) == 1
+    assert len(multiple[key]) == 2
+    np.testing.assert_array_equal(multiple[key][0], value)
+    red = [np.iinfo(dtype).max, 12, 12] if quantized else [1, 0, 0]
+    np.testing.assert_array_equal(multiple[key][1][0, 0, 0], red)
+    with pytest.raises(ValueError, match="at least one"):
+        backend.prepare_aihub([], output_dir=batch_dir)
+    assert len(list(batch_dir.iterdir())) == 1
+
     # The helper only accepts an embedded, batch-one context.
     backend._static_batch = 2
     with pytest.raises(ValueError, match="batch=1"):
@@ -3814,6 +3826,26 @@ def test_decode_aihub_uses_device_outputs_without_rerunning(monkeypatch, tmp_pat
     assert not len(backend.decode_aihub(image, outputs, classes=[0]))
     assert not len(backend.decode_aihub(image, outputs, classes=0))
     assert backend.decode_aihub(image, outputs, classes=1).boxes.cls.tolist() == [1]
+    # Different source geometry and different logits for the second sample.
+    images = [image, Image.new("RGB", (128, 128))]
+    multiple = {
+        "p3_reg": outputs["p3_reg"] * 2,
+        "p3_cls": [logits, logits[:, ::-1].copy()],
+    }
+    first, second = backend.decode_aihub(images, multiple)
+    np.testing.assert_allclose(first.boxes.xyxy, result.boxes.xyxy)
+    assert first.boxes.cls.tolist() == [1]
+    assert second.boxes.cls.tolist() == [0]
+    np.testing.assert_allclose(second.boxes.xyxy, [[32, 32, 64, 64]], atol=1e-4)
+    assert [len(r) for r in backend.decode_aihub(tuple(images), multiple, classes=0)] == [0, 1]
+    assert len(backend.decode_aihub([image], outputs)) == 1
+    with pytest.raises(ValueError, match="at least one"):
+        backend.decode_aihub([], outputs)
+    with pytest.raises(ValueError, match="2 AI Hub samples"):
+        backend.decode_aihub(images, {**multiple, "p3_cls": [logits]})
+    for invalid in [logits[0], logits.astype(np.uint8)]:
+        with pytest.raises(ValueError, match="p3_cls.*sample 1"):
+            backend.decode_aihub(images, {**multiple, "p3_cls": [logits, invalid]})
     assert logits[0, 1, 1, 1] == 4
     assert "inputs" not in recorded
     for invalid in [

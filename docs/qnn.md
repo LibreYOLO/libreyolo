@@ -185,6 +185,29 @@ outputs = job.download_output_data()
 result = runtime.decode_aihub("image.jpg", outputs, conf=0.25)
 ```
 
+To test several images in one job, pass a list to both calls. Keep the
+same order so each prediction maps back to the right image dimensions.
+The export still uses `batch=1`. Each image becomes a separate sample in
+the input dictionary, and all samples share the compiled binary.
+
+```python
+images = ["landscape.jpg", "portrait.jpg"]
+bundle, inputs = runtime.prepare_aihub(images, output_dir="workbench")
+job = hub.submit_inference_job(
+    model=bundle,
+    device=hub.Device("Samsung Galaxy S25 (Family)"),
+    inputs=inputs,
+    profile=False,
+)
+results = runtime.decode_aihub(images, job.download_output_data())
+for path, result in zip(images, results):
+    print(path, len(result.boxes))
+```
+
+A single image returns one `Results` object. A nonempty list or tuple
+returns a list, even for one image. Every named output must contain
+exactly one sample per image.
+
 The Python helper uses the same preprocessing and layout as local prediction.
 Workbench can send integer data to a float graph input, which fails before
 inference. The helper moves the leading scalar `QuantizeLinear` to the host
