@@ -279,6 +279,8 @@ def test_export_cli_rejects_bad_quantize(monkeypatch, tmp_path, args, error):
 @pytest.mark.parametrize(
     ("args", "expected_target", "expected_precision", "expected_half", "expected_int8"),
     [
+        (["model=dummy.pt", "format=qnn", "quantize=w8a8"], "73", "w8a8", False, True),
+        (["--model", "dummy.pt", "--format", "qnn", "--quantize", "8"], "73", "w8a8", False, True),
         (["model=dummy.pt", "format=qnn"], "73", "fp16", True, False),
         (["model=dummy.pt", "format=qnn", "name=68"], "68", "w8a16", False, True),
         (["model=dummy.pt", "format=qnn", "data=cal.yaml"], "73", "w8a16", False, True),
@@ -387,7 +389,7 @@ def test_export_cli_qnn_default_precision_follows_registry(
 @pytest.mark.parametrize(
     ("args", "error"),
     [
-        (["quantize=8"], "config_range_error"),
+        (["quantize=w8a8", "half=true"], "config_conflict"),
         (["quantize=32"], "config_range_error"),
         (["name=v68", "half=true"], "config_range_error"),
         (["name=unknown_soc"], "config_range_error"),
