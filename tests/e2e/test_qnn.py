@@ -1801,3 +1801,44 @@ def test_qnn_verified_detector_export(weight_name, precision, tmp_path):
         for attr in node.attribute
         if attr.name == "ep_cache_context"
     )
+
+
+_W8A8_DETECTORS = [
+    pytest.param("yolo9", "t", "LibreYOLO9t.pt", "79", marks=pytest.mark.yolo9),
+    pytest.param("yolo9", "t", "LibreYOLO9t.pt", "qcs6490", marks=pytest.mark.yolo9),
+    pytest.param("yolonas", "s", "LibreYOLONASs.pt", "79", marks=pytest.mark.yolonas),
+    pytest.param(
+        "yolonas", "s", "LibreYOLONASs.pt", "qcs6490", marks=pytest.mark.yolonas
+    ),
+    pytest.param("rfdetr", "n", "LibreRFDETRn.pt", "79", marks=pytest.mark.rfdetr),
+]
+
+
+@requires_qnn
+@pytest.mark.external_data
+@pytest.mark.parametrize(("family", "size", "weight_name", "target"), _W8A8_DETECTORS)
+def test_qnn_w8a8_detector_export(family, size, weight_name, target, tmp_path):
+    """Compile and reload on the HTP simulator with a held-out verification image."""
+    image = Path(__file__).resolve().parents[1] / "fixtures" / "dog.jpg"
+    model = LibreYOLO(require_test_weights(weight_name), device="cpu")
+    artifact = model.export(
+        format="qnn",
+        name=target,
+        quantize="w8a8",
+        data="coco8.yaml",
+        verify=True,
+        verify_input=str(image),
+        output_path=str(tmp_path / "renamed.onnx"),
+    )
+    runtime = LibreYOLO(artifact)
+    assert isinstance(runtime, QnnBackend)
+    assert runtime.qnn_precision == "w8a8" and runtime.qnn_target == target
+    assert runtime.model_family == family and runtime.model_size == size
+    meta = _read_metadata(artifact)
+    if family in {"yolo9", "yolonas"}:
+        assert meta["output_layout"] == f"{family}_raw_heads_v1"
+    else:
+        assert "output_layout" not in meta
+    bundle, feed = runtime.prepare_aihub(image, output_dir=tmp_path)
+    assert (Path(bundle) / "model.bin").stat().st_size > 0
+    assert next(iter(feed.values()))[0].dtype == np.uint8

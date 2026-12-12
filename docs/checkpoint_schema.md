@@ -321,10 +321,18 @@ QNN exports embed an ONNX Runtime EPContext and flat metadata in the
 `.onnx` file. The graph has a static input shape. The exporter writes
 `format="qnn"`, `input_layout` (`nhwc` by default, or `nchw`), `qnn_target`
 (canonical chip name), `qnn_soc_model`, `qnn_htp_arch` (empty for automatic
-selection), and matching `precision` and `qnn_precision` values (`fp16` or
-`w8a16`). The loader uses the graph and metadata to distinguish these
+selection), and matching `precision` and `qnn_precision` values (`fp16`,
+`w8a16` or `w8a8`). The loader uses the graph and metadata to distinguish these
 files from portable ONNX exports. Renaming a file does not change its
 backend. See [QNN export](qnn.md) for target names and precision rules.
+
+W8A8 detection exports for YOLO9t and YOLO-NASs use the
+[raw-head contract](adr/0034-npu-raw-head-export-contract.md). The flat ONNX
+keys `output_layout`, `reg_max` and `grid_cell_offset` contain scalar strings.
+`strides`, `output_names` and `output_windows` are JSON strings. The runtime
+checks the layout against the family and task, orders tensors by name and
+decodes before applying the normal detection parser. RF-DETRn W8A8 retains
+its separate box and logit outputs.
 
 ExecuTorch exports write the flat metadata to a required
 `<program>.pte.json` sidecar. The v1 contract is CPU, FP32, batch 1, and a

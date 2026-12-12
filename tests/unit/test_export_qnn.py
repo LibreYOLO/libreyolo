@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import types
 from pathlib import Path
@@ -153,6 +154,9 @@ def test_resolve_qnn_target_conflicts_and_unknown():
         ({"quantize": "W8A16"}, "w8a16"),
         ({"int8": True}, "w8a16"),
         ({"quantize": "w8a16", "int8": True}, "w8a16"),
+        ({"quantize": "W8A8"}, "w8a8"),
+        ({"quantize": 8}, "w8a8"),
+        ({"quantize": "8", "int8": True}, "w8a8"),
         ({"quantize": 16}, "fp16"),
         ({"quantize": "16"}, "fp16"),
         ({"quantize": "fp16"}, "fp16"),
@@ -171,7 +175,7 @@ def test_resolve_qnn_precision_valid(kwargs, expected):
         ({"half": True, "int8": True}, "73", "cannot combine"),
         ({"quantize": "fp16", "int8": True}, "73", "conflicts"),
         ({"quantize": "w8a16", "half": True}, "73", "conflicts"),
-        ({"quantize": 8}, "73", "Unsupported QNN quantize"),
+        ({"quantize": "w8a8", "half": True}, "73", "conflicts"),
         ({"quantize": 32}, "73", "Unsupported QNN quantize"),
         ({"quantize": "fp32"}, "73", "Unsupported QNN quantize"),
         ({"half": True}, "68", "does not support FP16"),
@@ -952,11 +956,11 @@ def test_rfdetr_multi_output_qnn_export_and_backend_reload(monkeypatch, tmp_path
     assert rec["inputs"][-1].shape == (1, 64, 64, 3)
 
 
-def test_quantize_qnn_w8a16_strips_metadata_props_for_preprocess(monkeypatch, tmp_path):
+def test_quantize_qnn_int8_strips_metadata_props_for_preprocess(monkeypatch, tmp_path):
     """Regression test for ORT 1.32 qnn_preprocess_model metadata_props TypeError."""
     import onnx
 
-    from libreyolo.export.qnn import _quantize_qnn_w8a16
+    from libreyolo.export.qnn import _quantize_qnn_int8
 
     fp32_path = _make_dummy_onnx(
         tmp_path / "model_with_meta.onnx",
@@ -1010,7 +1014,7 @@ def test_quantize_qnn_w8a16_strips_metadata_props_for_preprocess(monkeypatch, tm
     )
 
     out_qdq = str(tmp_path / "model_qdq.onnx")
-    result = _quantize_qnn_w8a16(
+    result = _quantize_qnn_int8(
         str(fp32_path),
         out_qdq,
         calibration_data=[np.zeros((1, 3, 64, 64), dtype=np.float32)],
@@ -1033,11 +1037,11 @@ def test_qnn_additional_target_aliases():
     assert qnn_module.resolve_qnn_target(name="sm8950").name == "85"
 
 
-def test_quantize_qnn_w8a16_falls_back_to_skip_symbolic_shape(monkeypatch, tmp_path):
+def test_quantize_qnn_int8_falls_back_to_skip_symbolic_shape(monkeypatch, tmp_path):
     """When symbolic shape inference raises TypeError (e.g. EC/transformer), retry with skip_symbolic_shape=True."""
     import onnx
 
-    from libreyolo.export.qnn import _quantize_qnn_w8a16
+    from libreyolo.export.qnn import _quantize_qnn_int8
 
     fp32_path = _make_dummy_onnx(tmp_path / "ec_fp32.onnx")
     calls = []
@@ -1083,7 +1087,7 @@ def test_quantize_qnn_w8a16_falls_back_to_skip_symbolic_shape(monkeypatch, tmp_p
 
     out_qdq = str(tmp_path / "ec_qdq.onnx")
     assert (
-        _quantize_qnn_w8a16(
+        _quantize_qnn_int8(
             str(fp32_path),
             out_qdq,
             calibration_data=[np.zeros((1, 3, 64, 64), dtype=np.float32)],
@@ -1498,11 +1502,11 @@ def test_first_input_spatial_hw_reads_nhwc_and_nchw(tmp_path):
     assert _first_input_spatial_hw(str(tmp_path / "missing.onnx"), nhwc=True) is None
 
 
-def test_quantize_qnn_w8a16_falls_back_when_qnn_preprocess_fails(monkeypatch, tmp_path):
+def test_quantize_qnn_int8_falls_back_when_qnn_preprocess_fails(monkeypatch, tmp_path):
     """When qnn_preprocess_model raises on incomplete symbolic shape inference (e.g. Swin/MiDaS), continue cleanly."""
     import onnx
 
-    from libreyolo.export.qnn import _quantize_qnn_w8a16
+    from libreyolo.export.qnn import _quantize_qnn_int8
 
     fp32_path = _make_dummy_onnx(tmp_path / "swin_fp32.onnx")
     seen = {}
@@ -1545,7 +1549,7 @@ def test_quantize_qnn_w8a16_falls_back_when_qnn_preprocess_fails(monkeypatch, tm
 
     out_qdq = str(tmp_path / "swin_qdq.onnx")
     assert (
-        _quantize_qnn_w8a16(
+        _quantize_qnn_int8(
             str(fp32_path),
             out_qdq,
             calibration_data=[np.zeros((1, 3, 64, 64), dtype=np.float32)],
@@ -1845,13 +1849,13 @@ def test_fold_conv_relu_affine_to_clip_exact_parity_and_guards(tmp_path):
     np.testing.assert_allclose(got, ref, atol=1e-6, rtol=1e-6)
 
 
-def test_collect_layernorm_w8a16_overrides(tmp_path):
+def test_collect_layernorm_overrides(tmp_path):
     """LayerNormalization scale/bias initializers get QUInt16 overrides unless shared or excluded."""
     import onnx
     from onnx import TensorProto, helper, numpy_helper
     from onnxruntime.quantization import QuantType
 
-    from libreyolo.export.qnn import _collect_layernorm_w8a16_overrides
+    from libreyolo.export.qnn import _collect_layernorm_overrides
 
     graph = helper.make_graph(
         nodes=[
@@ -1876,7 +1880,7 @@ def test_collect_layernorm_w8a16_overrides(tmp_path):
     path = tmp_path / "ln.onnx"
     onnx.save(model, str(path))
 
-    overrides = _collect_layernorm_w8a16_overrides(str(path), excluded_nodes={"ln3"})
+    overrides = _collect_layernorm_overrides(str(path), excluded_nodes={"ln3"})
     assert set(overrides.keys()) == {"ln1_w", "ln1_b", "ln2_b"}
     assert "shared_w" not in overrides
     assert "ln3_w" not in overrides
@@ -2999,7 +3003,7 @@ def test_export_qnn_gates_conv_relu_affine_fold_to_fp16(monkeypatch, tmp_path):
     )
     monkeypatch.setattr(
         qnn_mod,
-        "_quantize_qnn_w8a16",
+        "_quantize_qnn_int8",
         lambda fp32_path, qdq_path, **_kw: fp32_path,
     )
     monkeypatch.setattr(
@@ -3040,9 +3044,9 @@ def test_export_qnn_gates_conv_relu_affine_fold_to_fp16(monkeypatch, tmp_path):
     assert len(fold_calls) == 1
 
 
-def test_quantize_qnn_w8a16_passes_keep_removable_activations(monkeypatch, tmp_path):
-    """_quantize_qnn_w8a16 sets keep_removable_activations=True for Hexagon HTP."""
-    from libreyolo.export.qnn import _quantize_qnn_w8a16
+def test_quantize_qnn_int8_passes_keep_removable_activations(monkeypatch, tmp_path):
+    """_quantize_qnn_int8 sets keep_removable_activations=True for Hexagon HTP."""
+    from libreyolo.export.qnn import _quantize_qnn_int8
 
     captured: dict = {}
     _install_fake_ort_qnn(monkeypatch, captured)
@@ -3050,7 +3054,7 @@ def test_quantize_qnn_w8a16_passes_keep_removable_activations(monkeypatch, tmp_p
     fp32 = tmp_path / "simple.onnx"
     _make_dummy_onnx(fp32, input_shape=[1, 8, 8, 3])
     qdq = tmp_path / "simple_qdq.onnx"
-    _quantize_qnn_w8a16(
+    _quantize_qnn_int8(
         str(fp32),
         str(qdq),
         calibration_data=[np.zeros((1, 3, 8, 8), dtype=np.float32)],
@@ -3450,27 +3454,28 @@ def test_qnn_mixed_size_restore_calibration_before_stacking(tmp_path, family):
     np.testing.assert_allclose(batch.mean(axis=(2, 3)), [[1, 0, 0], [0, 0, 1]])
 
 
-@pytest.mark.parametrize("quantized", [False, True])
+@pytest.mark.parametrize("dtype", [np.float32, np.uint16, np.uint8])
 def test_prepare_aihub_preserves_context_and_matches_runtime_input(
-    tmp_path, monkeypatch, quantized
+    tmp_path, monkeypatch, dtype
 ):
     from PIL import Image
 
     model = _make_dummy_onnx(tmp_path / "compiled.onnx", ep_context=True)
+    quantized = dtype != np.float32
     if quantized:
         proto = onnx.load(model)
         graph = proto.graph
-        graph.node[0].input[0] = "images_uint16"
+        graph.node[0].input[0] = "images_quantized"
         graph.node.insert(
             0,
             helper.make_node(
-                "QuantizeLinear", ["images", "scale", "zero"], ["images_uint16"]
+                "QuantizeLinear", ["images", "scale", "zero"], ["images_quantized"]
             ),
         )
         graph.initializer.extend(
             [
                 onnx.numpy_helper.from_array(np.float32(0.00001).reshape(()), "scale"),
-                onnx.numpy_helper.from_array(np.uint16(12).reshape(()), "zero"),
+                onnx.numpy_helper.from_array(dtype(12).reshape(()), "zero"),
             ]
         )
         del proto.opset_import[:]
@@ -3498,15 +3503,29 @@ def test_prepare_aihub_preserves_context_and_matches_runtime_input(
     (node,) = wrapper.graph.node
     attrs = {a.name: a for a in node.attribute}
     assert attrs["ep_cache_context"].s == b"model.bin" and attrs["embed_mode"].i == 0
-    key = "images_uint16" if quantized else "images"
+    key = "images_quantized" if quantized else "images"
     assert wrapper.graph.input[0].name == key == node.input[0]
     (value,) = feed[key]
     assert value.shape == (1, 32, 32, 3)
-    assert value.dtype == (np.uint16 if quantized else np.float32)
-    if quantized:
+    assert value.dtype == dtype
+    if dtype == np.uint8:
+        np.testing.assert_array_equal(value[0, 0, 0], [12, 255, 255])
+    elif quantized:
         np.testing.assert_array_equal(value[0, 0, 0], [12, 39228, 65535])
     else:
         np.testing.assert_allclose(value[0, 0, 0], [0, 100 / 255, 1])
+
+    other = Image.new("RGB", (32, 32), (255, 0, 0))
+    batch_dir = tmp_path / "multiple"
+    _, multiple = backend.prepare_aihub([image, other], output_dir=batch_dir)
+    assert len(list(batch_dir.iterdir())) == 1
+    assert len(multiple[key]) == 2
+    np.testing.assert_array_equal(multiple[key][0], value)
+    red = [np.iinfo(dtype).max, 12, 12] if quantized else [1, 0, 0]
+    np.testing.assert_array_equal(multiple[key][1][0, 0, 0], red)
+    with pytest.raises(ValueError, match="at least one"):
+        backend.prepare_aihub([], output_dir=batch_dir)
+    assert len(list(batch_dir.iterdir())) == 1
 
     # The helper only accepts an embedded, batch-one context.
     backend._static_batch = 2
@@ -3598,3 +3617,246 @@ def test_restore_calibration_preserves_native_pixels(shape):
         actual[:, : crop.shape[0], : crop.shape[1]],
         crop.transpose(2, 0, 1).astype(np.float32) / 255,
     )
+
+
+@pytest.mark.parametrize(
+    "family,size", [("yolo9", "t"), ("yolonas", "s"), ("rfdetr", "n")]
+)
+def test_qnn_w8a8_opt_in(family, size):
+    target = qnn_module.resolve_qnn_target(name="79")
+    assert (
+        qnn_module.resolve_qnn_precision_for_model(
+            family, "detect", target=target, size=size, quantize=8
+        )
+        == "w8a8"
+    )
+    assert (
+        qnn_module.resolve_qnn_precision_for_model(
+            family, "detect", target=target, size=size, calibration=True
+        )
+        == "w8a16"
+    )
+    for task, variant in [("segment", size), ("detect", "x")]:
+        exporter = QnnExporter(
+            _FakeModelWrapper(family=family, size=variant, task=task)
+        )
+        with pytest.raises((ValueError, NotImplementedError), match="W8A8|blocked"):
+            exporter(name="79", quantize="w8a8")
+
+
+def test_qnn_w8a8_auto_path_and_calibration(monkeypatch):
+    def capture(self, **kw):
+        assert kw["int8"] and not kw["half"]
+        return self._auto_output_path(kw["half"], kw["int8"])
+
+    monkeypatch.setattr(BaseExporter, "__call__", capture)
+    exporter = QnnExporter(_FakeModelWrapper())
+    assert Path(exporter(name="sm8750", quantize=8)) == Path(
+        "weights/LibreYOLO9t_79_w8a8_qnn.onnx"
+    )
+    assert Path(exporter(name="sm8750", int8=True)) == Path(
+        "weights/LibreYOLO9t_79_w8a16_qnn.onnx"
+    )
+
+
+def test_w8a8_quantization_sets_unsigned_activations_on_both_passes(
+    monkeypatch, tmp_path
+):
+    captured = {}
+    _install_fake_ort_qnn(monkeypatch, captured)
+    src = _make_dummy_onnx(tmp_path / "source.onnx")
+    calls = []
+    package = sys.modules["onnxruntime.quantization.execution_providers.qnn"]
+    original = package.get_qnn_qdq_config
+
+    def capture(*args, **kwargs):
+        calls.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(package, "get_qnn_qdq_config", capture)
+    monkeypatch.setattr(
+        qnn_module, "_concat_layout_chain_groups", lambda path: [["a", "b"]]
+    )
+    monkeypatch.setattr(
+        qnn_module,
+        "_qdq_activation_qparams",
+        lambda path: {"a": (1.0, 10), "b": (2.0, 0)},
+    )
+    qnn_module._quantize_qnn_int8(
+        str(src),
+        str(tmp_path / "int8.onnx"),
+        precision="w8a8",
+        share_concat_layout_qparams=True,
+        calibration_data=[np.zeros((1, 3, 32, 32), dtype=np.float32)],
+    )
+    assert len(calls) == 2
+    assert all(
+        c["activation_type"] == "QUInt8" and c["weight_type"] == "QInt8" for c in calls
+    )
+    assert calls[1]["init_overrides"]["a"] == [{"rmin": -10, "rmax": 510}]
+
+
+@pytest.mark.parametrize(
+    "family,layout,bins",
+    [("yolo9", "yolo9_raw_heads_v1", 16), ("yolonas", "yolonas_raw_heads_v1", 17)],
+)
+def test_qnn_w8a8_recovers_raw_heads_by_name(family, layout, bins):
+    from libreyolo.postprocess.yolonas_raw import (
+        decode_raw_heads,
+        raw_head_output_names,
+    )
+
+    names = raw_head_output_names(layout, (8, 16, 32))
+    meta = {
+        "output_layout": layout,
+        "output_names": json.dumps(names),
+        "strides": "[8,16,32]",
+        "grid_cell_offset": "0.5",
+        "reg_max": "16",
+        "output_windows": '{"cls":[-8,8]}',
+    }
+    model = object.__new__(QnnBackend)
+    model.qnn_precision = "w8a8"
+    model.output_names = list(reversed(names))
+    arrays = [
+        np.full((1, channels, side, side), 3.0, np.float32)
+        for side in [4, 2, 1]
+        for channels in [4 * bins, 2]
+    ]
+    expected = decode_raw_heads(
+        layout,
+        arrays,
+        reg_max=16,
+        strides=(8, 16, 32),
+        grid_cell_offset=0.5,
+        output_windows={"cls": (-8, 8)},
+    )
+    decoder = model._raw_head_decoder(meta, family, "detect")
+    actual = decoder(list(reversed(arrays)))
+    assert len(actual) == len(expected)
+    for a, b in zip(actual, expected):
+        np.testing.assert_array_equal(a, b)
+    for bad in [
+        {"output_layout": ""},
+        {"output_layout": "unknown"},
+        {"strides": "[0]"},
+        {"strides": "[9,16,32]"},
+        {"output_names": "[]"},
+        {"reg_max": "0"},
+        {"output_windows": "not-json"},
+    ]:
+        with pytest.raises(ValueError):
+            model._raw_head_decoder({**meta, **bad}, family, "detect")
+    model.output_names.pop()
+    with pytest.raises(ValueError, match="output names"):
+        model._raw_head_decoder(meta, family, "detect")
+
+
+def test_qnn_missing_linux_runtime_reports_libatomic(monkeypatch, tmp_path):
+    import ctypes
+
+    _install_fake_ort_qnn(monkeypatch, {})
+    monkeypatch.setattr(
+        sys.modules["onnxruntime"], "InferenceSession", lambda *a, **k: None
+    )
+    monkeypatch.setattr(ctypes, "CDLL", MagicMock(side_effect=OSError("missing")))
+    with pytest.raises(RuntimeError, match="libatomic1"):
+        qnn_module.compile_qnn_context(
+            "source.onnx",
+            str(tmp_path / "out.onnx"),
+            target=qnn_module.resolve_qnn_target(),
+            precision="fp16",
+            metadata={},
+        )
+
+
+def test_qnn_w8a8_layernorm_uses_activation_precision(tmp_path):
+    from onnxruntime.quantization import QuantType
+
+    scale = onnx.numpy_helper.from_array(np.ones(4, np.float32), "gamma")
+    bias = onnx.numpy_helper.from_array(np.zeros(4, np.float32), "beta")
+    node = helper.make_node("LayerNormalization", ["x", "gamma", "beta"], ["out"])
+    graph = helper.make_graph([node], "ln", [], [], [scale, bias])
+    path = tmp_path / "ln.onnx"
+    onnx.save(helper.make_model(graph), path)
+    assert qnn_module._collect_layernorm_overrides(
+        path, activation_type=QuantType.QUInt8
+    ) == {
+        "gamma": [{"quant_type": QuantType.QUInt8}],
+        "beta": [{"quant_type": QuantType.QUInt8}],
+    }
+
+
+def test_decode_aihub_uses_device_outputs_without_rerunning(monkeypatch, tmp_path):
+    from PIL import Image
+
+    model = _make_dummy_onnx(tmp_path / "compiled.onnx", ep_context=True)
+    metadata = {
+        "model_family": "yolo9",
+        "size": "t",
+        "task": "detect",
+        "nc": "2",
+        "input_layout": "nhwc",
+        "qnn_precision": "w8a8",
+        "output_layout": "yolo9_raw_heads_v1",
+        "strides": "[8]",
+        "output_names": '["p3_reg","p3_cls"]',
+        "output_windows": "{}",
+        "reg_max": "2",
+        "grid_cell_offset": "0.5",
+    }
+    recorded = {}
+    _install_fake_qnn_runtime(
+        monkeypatch,
+        input_shape=[1, 32, 32, 3],
+        metadata=metadata,
+        run_recorder=recorded,
+        output_specs=[("p3_cls", [1, 2, 4, 4]), ("p3_reg", [1, 8, 4, 4])],
+    )
+    backend = QnnBackend(str(model))
+    image = Image.new("RGB", (64, 64))
+    logits = np.full((1, 2, 4, 4), -12.0, np.float32)
+    logits[0, 1, 1, 1] = 4
+    outputs = {"p3_reg": [np.zeros((1, 8, 4, 4), np.float32)], "p3_cls": [logits]}
+    result = backend.decode_aihub(image, outputs)
+    assert len(result) == 1
+    assert result.boxes.cls.tolist() == [1]
+    np.testing.assert_allclose(result.boxes.xyxy, [[16, 16, 32, 32]], atol=1e-4)
+    assert not len(backend.decode_aihub(image, outputs, conf=0.999))
+    assert not len(backend.decode_aihub(image, outputs, classes=[0]))
+    assert not len(backend.decode_aihub(image, outputs, classes=0))
+    assert backend.decode_aihub(image, outputs, classes=1).boxes.cls.tolist() == [1]
+    # Different source geometry and different logits for the second sample.
+    images = [image, Image.new("RGB", (128, 128))]
+    multiple = {
+        "p3_reg": outputs["p3_reg"] * 2,
+        "p3_cls": [logits, logits[:, ::-1].copy()],
+    }
+    first, second = backend.decode_aihub(images, multiple)
+    np.testing.assert_allclose(first.boxes.xyxy, result.boxes.xyxy)
+    assert first.boxes.cls.tolist() == [1]
+    assert second.boxes.cls.tolist() == [0]
+    np.testing.assert_allclose(second.boxes.xyxy, [[32, 32, 64, 64]], atol=1e-4)
+    assert [len(r) for r in backend.decode_aihub(tuple(images), multiple, classes=0)] == [0, 1]
+    assert len(backend.decode_aihub([image], outputs)) == 1
+    with pytest.raises(ValueError, match="at least one"):
+        backend.decode_aihub([], outputs)
+    with pytest.raises(ValueError, match="2 AI Hub samples"):
+        backend.decode_aihub(images, {**multiple, "p3_cls": [logits]})
+    for invalid in [logits[0], logits.astype(np.uint8)]:
+        with pytest.raises(ValueError, match="p3_cls.*sample 1"):
+            backend.decode_aihub(images, {**multiple, "p3_cls": [logits, invalid]})
+    assert logits[0, 1, 1, 1] == 4
+    assert "inputs" not in recorded
+    for invalid in [
+        {},
+        {"p3_cls": []},
+        {"p3_cls": [logits, logits]},
+        {"p3_cls": [logits[0]]},
+        {"p3_cls": [logits.astype(np.uint8)]},
+    ]:
+        with pytest.raises(ValueError, match="AI Hub"):
+            backend.decode_aihub(image, {**outputs, **invalid} if invalid else invalid)
+    backend._static_batch = 2
+    with pytest.raises(ValueError, match="batch=1"):
+        backend.decode_aihub(image, outputs)

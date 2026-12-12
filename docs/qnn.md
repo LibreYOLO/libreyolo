@@ -28,6 +28,9 @@ runtime license terms. LibreYOLO does not bundle or redistribute QNN libraries.
 pip install "libreyolo[qnn]"
 ```
 
+On slim Debian or Ubuntu images, install `libatomic1` if the QNN runtime
+cannot load `libatomic.so.1`.
+
 For RF-DETR export, install `libreyolo[qnn,rfdetr]`. You can inspect
 `libreyolo formats --family rfdetr` before installing the model dependencies.
 
@@ -83,6 +86,33 @@ metrics = LibreYOLO(artifact).val(data="validation.yaml", batch=1)
 ```bash
 libreyolo export model=LibreYOLO9t.pt format=qnn name=qcs6490 quantize=w8a16 data=train.yaml verify=true verify_input=held-out.jpg
 ```
+
+### Try 8-bit activations
+
+For supported detectors, `quantize="w8a8"` or `quantize=8` selects signed
+8-bit weights and unsigned 8-bit activations. The existing `int8=True`
+shorthand still selects W8A16 when used alone. Start with FP16 or W8A16
+when accuracy matters. Check W8A8 on your own held-out images before
+deploying it, especially for RF-DETRn.
+
+```python
+artifact = model.export(
+    format="qnn", name="sm8750", quantize="w8a8", data="train.yaml",
+    verify=True, verify_input="held-out.jpg",
+)
+runtime = LibreYOLO(artifact)
+results = runtime("image.jpg")
+```
+
+```bash
+libreyolo export model=LibreYOLO9t.pt format=qnn name=sm8750 quantize=w8a8 data=train.yaml verify=true verify_input=held-out.jpg
+```
+
+YOLO9t and YOLO-NASs return six raw head tensors from the accelerator.
+The backend reconstructs boxes and class scores on the host using the
+[raw-head contract](adr/0034-npu-raw-head-export-contract.md). A single
+8-bit scale for both pixel coordinates and probabilities would erase
+confidence differences. RF-DETRn keeps its separate boxes and logits.
 
 ### Verify a detector before deployment
 
@@ -145,10 +175,44 @@ job = hub.submit_inference_job(
 print(job.url)
 ```
 
+After a successful job, pass the same image and the named outputs to the
+original runtime to get a normal `Results` object. This step runs only
+preprocessing and postprocessing. Use the same `color_format` for both
+calls when working with arrays.
+
+```python
+outputs = job.download_output_data()
+result = runtime.decode_aihub("image.jpg", outputs, conf=0.25)
+```
+
+To test several images in one job, pass a list to both calls. Keep the
+same order so each prediction maps back to the right image dimensions.
+The export still uses `batch=1`. Each image becomes a separate sample in
+the input dictionary, and all samples share the compiled binary.
+
+```python
+images = ["landscape.jpg", "portrait.jpg"]
+bundle, inputs = runtime.prepare_aihub(images, output_dir="workbench")
+job = hub.submit_inference_job(
+    model=bundle,
+    device=hub.Device("Samsung Galaxy S25 (Family)"),
+    inputs=inputs,
+    profile=False,
+)
+results = runtime.decode_aihub(images, job.download_output_data())
+for path, result in zip(images, results):
+    print(path, len(result.boxes))
+```
+
+A single image returns one `Results` object. A nonempty list or tuple
+returns a list, even for one image. Every named output must contain
+exactly one sample per image.
+
 The Python helper uses the same preprocessing and layout as local prediction.
-For W8A16, Workbench can send uint16 data to a float graph input. This fails
-before inference. The helper moves the leading scalar `QuantizeLinear` to the
-host and uses its scale and zero point. The helper accepts a static,
+Workbench can send integer data to a float graph input, which fails before
+inference. The helper moves the leading scalar `QuantizeLinear` to the host
+and applies the graph's scale and zero point to produce uint8 for W8A8
+or uint16 for W8A16. The helper accepts a static,
 batch-one float input and one embedded context binary. Several NPU
 partitions can share that binary. Host operations stay in the ONNX graph,
 so a successful run alone does not establish full NPU offload.
@@ -156,8 +220,8 @@ so a successful run alone does not establish full NPU offload.
 ## Supported Qualcomm SoC targets
 
 Run `libreyolo formats --family yolo9 --task detect` to see target names by
-precision. Add `--json` for chip descriptions, simulator capabilities and
-any physical device limits under `w8a16_limits_by_size`.
+precision. Add `--json` for chip descriptions, the supported `w8a8_size`
+(null if unavailable) and physical device limits under `w8a16_limits_by_size`.
 
 Use `name=` in the CLI or Python. Python also accepts `target=`. An optional
 leading `v` (such as `v73` or `v79`) is also accepted. Default target is `73`
@@ -171,7 +235,7 @@ targeted detector tests were repeated on `68`, `qcs6490` and `79`.
 
 | Target (`name=`) | Aliases | QAIRT `soc_model` | Hexagon `htp_arch` | FP16 | Platform / Chipset |
 | --- | --- | --- | --- | --- | --- |
-| `68` | `sm8350`, `888`, `v68` | `30` | `68` | No (W8A16 only) | Snapdragon 888 |
+| `68` | `sm8350`, `888`, `v68` | `30` | `68` | No (integer only) | Snapdragon 888 |
 | `69` | `sm8450`, `8gen1`, `v69` | `36` | `69` | Yes | Snapdragon 8 Gen 1 |
 | `73` | `sm8550`, `8gen2`, `v73` | `43` | `73` | Yes | Snapdragon 8 Gen 2 (default) |
 | `75` | `sm8650`, `8gen3`, `v75` | `57` | `75` | Yes | Snapdragon 8 Gen 3 |
@@ -182,7 +246,7 @@ targeted detector tests were repeated on `68`, `qcs6490` and `79`.
 | `sc8480xp` | `x2-elite`, `x2elite` | `88` | `81` | Yes | Snapdragon X2 Elite (Windows ARM64) |
 | `iq-8275` | `qcs8275`, `iq8275`, `ventuno-q`, `ventunoq` | `82` | `75` | Yes | Dragonwing IQ-8275 / Arduino VENTUNO Q |
 | `iq-9075` | `qcs9075`, `iq9075` | `77` | `73` | Yes | Dragonwing IQ-9075 EVK |
-| `qcs6490` | `rb3gen2`, `rb3-gen2` | `35` | `68` | No (W8A16 only) | Dragonwing QCS6490 / RB3 Gen 2 |
+| `qcs6490` | `rb3gen2`, `rb3-gen2` | `35` | `68` | No (integer only) | Dragonwing QCS6490 / RB3 Gen 2 |
 | `sa8775p` | `ride-sa8775p` | `52` | `73` | Yes | Snapdragon Ride SA8775P (Automotive) |
 
 Requesting `quantize="fp16"` on an HTP v68 target (`68`, `qcs6490`) fails fast
@@ -220,14 +284,14 @@ with an actionable error before tracing.
      into mathematically identical binary `Add` chains (`0.00e+00` max abs diff),
      completely eliminating slow HTP `ReduceSum` kernels (`75.02 ms -> 0.00 ms`
      on Galaxy S25).
-2. **Quantization (W8A16 only):** Runs ORT `quant_pre_process` (with automatic
+2. **Quantization (W8A16 and W8A8):** Runs ORT `quant_pre_process` (with automatic
    fallback from symbolic to static shape inference on transformer, window-attention,
    and deformable-attention graphs such as `swin`, `midas`, `deim`, `deimv2`,
    and `lwdetr`), strips intermediate `metadata_props` to work around an upstream
    `onnxruntime 1.32` `qnn_preprocess_model` bug, runs `qnn_preprocess_model`
    (falling back gracefully to the already shape-inferred graph if ORT's
    symbolic shape inference fails), and applies QNN QDQ quantization with
-   per-channel `QInt8` weights and `QUInt16` activations (`per_channel=True` by
+   per-channel `QInt8` weights and `QUInt16` or `QUInt8` activations (`per_channel=True` by
    default). Calibration resizes aspect-preserving depth inputs to the static
    canvas. For restoration, it center-crops oversized dimensions and uses the
    runtime padding for smaller images to preserve texture and noise.
@@ -239,7 +303,7 @@ with an actionable error before tracing.
    `qnn_target`, `qnn_precision`, `input_layout="nhwc"`) and atomically writes
    `<stem>_<target>_<precision>_qnn.onnx`.
 
-## Precision guidance: W8A16 vs FP16
+## Precision guidance
 
 | Request | HTP v69 and newer | HTP v68 |
 | --- | --- | --- |
@@ -247,16 +311,17 @@ with an actionable error before tracing.
 | `data=` or `fraction=` only | W8A16 if validated | W8A16 if validated for v68 |
 | `quantize="fp16"`, `quantize=16` or `half=True` | FP16 without calibration | Unsupported |
 | `quantize="w8a16"` or `int8=True` | W8A16 | W8A16 |
+| `quantize="w8a8"` or `quantize=8` | YOLO9t, YOLO-NASs and RF-DETRn detection | YOLO9t and YOLO-NASs detection |
 
 An implicit W8A16 request without simulator evidence for the target fails
 before calibration. Explicit W8A16 requests for unvalidated combinations
 warn about possible drift. Blocked model/task pairs remain blocked.
-FP16 rejects calibration arguments. For W8A16 without `data=`, the COCO8
+FP16 rejects calibration arguments. For either integer mode without `data=`, the COCO8
 training split (four images) is an automatic smoke-test fallback. Always
 supply representative calibration images for deployment.
 
 - **W8A16 (`quantize="w8a16"`):** ~40–50% smaller artifacts than FP16,
-  mandatory on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and validated with
+  the default on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and validated with
   parity tests across **79 `(family, task)` pairs spanning 14 vision tasks**:
   - **HTP v68+ (67 pairs):** `centernet`, `deformable_detr`, `deim`, `deimv2`,
     `detr`, `dfine`, `ec`, `efficientdet`, `fcos`, `loopdvr`, `lwdetr`, `picodet`,
@@ -320,6 +385,46 @@ Recompiling intermediate graphs can change predictions. On Galaxy S25,
 18 of 18 FP16 detectors and 5 of 18 W8A16 detectors passed a one-image
 check on that path. Twelve W8A16 runs matched zero detections despite
 full NPU offload. Use `prepare_aihub()` for testing the compiled context.
+
+### W8A8 detection checks
+
+The same compiled contexts were run on the simulator and through AI Hub.
+On the Galaxy S25, YOLO9t and YOLO-NASs each matched 4/4 PyTorch detections
+on the fixture. RF-DETRn matched 4/5. On the RB3 Gen 2, both CNNs matched
+4/4. The CLI-exported YOLO9t also matched 4/4 on VENTUNO Q. The RB3 could
+not allocate the RF-DETRn context, so RF-DETRn W8A8 is limited to HTP v69
+and newer. All six successful runs matched the simulator detections after
+`decode_aihub()`. Test the simulator with
+`pytest -m "" tests/e2e/test_qnn.py -k w8a8_detector_export`.
+
+| Galaxy S25 | W8A16 graph | W8A8 graph |
+| --- | ---: | ---: |
+| YOLO9t | 2.455 ms | 0.983 ms |
+| YOLO-NASs | 2.023 ms | 0.930 ms |
+| RF-DETRn | 9.488 ms | 6.973 ms |
+
+Times are [AI Hub estimated inference times](https://workbench.aihub.qualcomm.com/docs/hub/howitworks-inference.html)
+for batch one, converted from microseconds. The W8A8 CNN graphs leave
+box decoding to the host. Their timings exclude this work, image preprocessing
+and NMS. The W8A16 CNN graphs include box decoding. These are different
+graph boundaries, so measure end-to-end latency in the application.
+
+With four COCO8 training images for calibration, the v79 simulator gave
+the following mAP50–95 on the 120 COCO128 images outside COCO8. Batch size
+was one, confidence 0.001 and IoU 0.6. FP16 and W8A16 values are from the
+earlier runs on the same weights and split. These are small-sample results.
+
+| Detector | FP16 | W8A16 | W8A8 |
+| --- | ---: | ---: | ---: |
+| YOLO9t | 46.39 | 45.07 | 41.10 |
+| YOLO-NASs | 56.94 | 55.89 | 54.82 |
+| RF-DETRn | 57.74 | 57.51 | 39.46 |
+
+**Prefer W8A16 or FP16 for RF-DETRn.** W8A8 passed single-image
+verification but scored 18.05 mAP points below W8A16 on this sample.
+
+YOLO9t reached 41.75 in a second W8A8 run with 64 COCO val2017 calibration
+images. Measure the effect of calibration on your own data.
 
 ### W8A16 rounding
 

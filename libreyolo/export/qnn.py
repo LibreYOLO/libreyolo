@@ -18,6 +18,7 @@ from __future__ import annotations
 import copy
 import importlib.util
 import inspect
+import json
 import logging
 import sys
 import tempfile
@@ -62,7 +63,7 @@ QNN_TARGETS: dict[str, QnnTarget] = {
         soc_model="30",
         htp_arch="68",
         supports_fp16=False,
-        description="Snapdragon 888 (Hexagon HTP v68, W8A16 only)",
+        description="Snapdragon 888 (Hexagon HTP v68, integer only)",
     ),
     "69": QnnTarget(
         name="69",
@@ -139,7 +140,7 @@ QNN_TARGETS: dict[str, QnnTarget] = {
         soc_model="35",
         htp_arch="68",
         supports_fp16=False,
-        description="Dragonwing QCS6490 / RB3 Gen 2 (Hexagon HTP v68, W8A16 only)",
+        description="Dragonwing QCS6490 / RB3 Gen 2 (Hexagon HTP v68, integer only)",
     ),
     "sa8775p": QnnTarget(
         name="sa8775p",
@@ -242,13 +243,12 @@ def resolve_qnn_precision(
 ) -> str:
     """Resolve explicit precision flags or choose the uncalibrated chip default.
 
-    QNN Hexagon HTP supports W8A16 quantization (8-bit weights, 16-bit
-    activations) and FP16 execution (on HTP v69+). FP32 and W8A8 are not
-    accepted through ``quantize=``.
+    An explicit 8 means W8A8. The legacy int8 flag alone keeps its W8A16
+    meaning. The model-aware resolver additionally checks detector support.
     """
     if half and int8:
         raise ValueError(
-            "QNN export cannot combine half=True (FP16) and int8=True (W8A16)."
+            "QNN export cannot combine half=True (FP16) and int8=True."
         )
 
     resolved: str | None = None
@@ -256,6 +256,8 @@ def resolve_qnn_precision(
         raw = str(quantize).strip().lower()
         mapping = {
             "w8a16": "w8a16",
+            "w8a8": "w8a8",
+            "8": "w8a8",
             "16": "fp16",
             "fp16": "fp16",
         }
@@ -263,14 +265,13 @@ def resolve_qnn_precision(
         if resolved is None:
             raise ValueError(
                 f"Unsupported QNN quantize={quantize!r}. "
-                "QNN supports 'w8a16' (8-bit weights / 16-bit activations) "
-                "or 'fp16' / 16."
+                "Use 'w8a8' / 8, 'w8a16' or 'fp16' / 16."
             )
         if half and resolved != "fp16":
             raise ValueError(
                 f"quantize={quantize!r} conflicts with half=True for QNN export."
             )
-        if int8 and resolved != "w8a16":
+        if int8 and resolved == "fp16":
             raise ValueError(
                 f"quantize={quantize!r} conflicts with int8=True for QNN export."
             )
@@ -290,6 +291,18 @@ def resolve_qnn_precision(
         )
 
     return resolved
+
+
+def _check_w8a8_support(
+    family: str, task: str, size: str | None, target: QnnTarget
+) -> None:
+    from .support import qnn_w8a8_size
+
+    if not size or qnn_w8a8_size(family, task, target) != size:
+        raise ValueError(
+            "QNN W8A8 supports YOLO9t and YOLO-NASs detection, plus RF-DETRn "
+            "detection on HTP v69 or newer. Omit quantize for the model default."
+        )
 
 
 def resolve_qnn_precision_for_model(
@@ -344,6 +357,13 @@ def resolve_qnn_precision_for_model(
     precision = resolve_qnn_precision(
         quantize=quantize, half=half, int8=int8, target=target
     )
+    if precision == "w8a8":
+        _check_w8a8_support(family, task, size, target)
+        if warn and family == "rfdetr":
+            logger.warning(
+                "RF-DETRn W8A8 can substantially reduce detection accuracy. "
+                "Validate on held-out images or use W8A16 or FP16."
+            )
     if calibration and precision == "fp16":
         raise ValueError(
             "QNN FP16 does not use calibration. Remove data and fraction or "
@@ -436,7 +456,7 @@ def check_qnn_export_available(precision: str = DEFAULT_QNN_PRECISION) -> None:
             f"found onnxruntime {getattr(ort, '__version__', 'unknown')}. "
             'Upgrade with: pip install -U "libreyolo[qnn]"'
         )
-    if precision == "w8a16":
+    if precision in {"w8a8", "w8a16"}:
         try:
             from onnxruntime.quantization import quantize  # noqa: F401
             from onnxruntime.quantization.execution_providers.qnn import (  # noqa: F401
@@ -445,7 +465,7 @@ def check_qnn_export_available(precision: str = DEFAULT_QNN_PRECISION) -> None:
             )
         except ImportError as exc:
             raise ImportError(
-                "QNN W8A16 export requires onnxruntime's QNN quantization utilities "
+                f"QNN {precision.upper()} export requires onnxruntime's QNN quantization utilities "
                 "(onnxruntime>=1.24.1). "
                 'Install with: pip install -U "libreyolo[qnn]"'
             ) from exc
@@ -2334,12 +2354,13 @@ def _first_input_spatial_hw(
     return None
 
 
-def _collect_layernorm_w8a16_overrides(
+def _collect_layernorm_overrides(
     onnx_path: str,
     *,
     excluded_nodes: set[str] | None = None,
+    activation_type=None,
 ) -> dict[str, list[dict[str, Any]]]:
-    """Return per-tensor ``QUInt16`` overrides for ``LayerNormalization`` scale/bias.
+    """Match LayerNormalization scale/bias precision to the activation type.
 
     Upstream ONNX Runtime's ``QDQNormalization`` / ``get_qnn_qdq_config`` leaves
     ``LayerNormalization`` scale as ``QInt8`` (triggering a rank-1 axis-1
@@ -2348,8 +2369,7 @@ def _collect_layernorm_w8a16_overrides(
     validation error ``3110``, forcing every ``LayerNormalization`` back to CPU
     and fragmenting transformer graphs into 10–30+ ``EPContext`` subgraphs.
     Overriding unshared static scale/bias initializers to per-tensor ``QUInt16``
-    eliminates error ``3110`` and compiles transformer blocks as a single NPU
-    subgraph on HTP v69+ while keeping 16-bit gamma/beta precision.
+    avoids this split on HTP v69+. W8A8 uses QUInt8 for the same reason.
     """
     import onnx
     from onnxruntime.quantization import QuantType
@@ -2381,18 +2401,18 @@ def _collect_layernorm_w8a16_overrides(
                 continue
             name = node.input[idx]
             if name and name in init_names and name not in other_consumers:
-                overrides[name] = [{"quant_type": QuantType.QUInt16}]
+                overrides[name] = [{"quant_type": activation_type or QuantType.QUInt16}]
 
     if overrides:
         logger.debug(
-            "Applied QUInt16 W8A16 overrides to %d LayerNormalization parameter(s) across %d node(s)",
+            "Applied precision overrides to %d LayerNormalization parameter(s) across %d node(s)",
             len(overrides),
             len(ln_nodes),
         )
     return overrides
 
 
-# Families whose W8A16 graphs concatenate pure layout chains with different
+# Families whose quantized graphs concatenate pure layout chains with different
 # activation ranges (RF-DETR's DINOv2 multi-layer feature Concat). QNN HTP fuses
 # those layout chains into the Concat and drops the requantization, so the
 # inputs must share one range. Opt-in per family so already-validated W8A16
@@ -2404,7 +2424,7 @@ _QNN_LAYOUT_OPS = frozenset(
 
 
 def _concat_layout_chain_groups(onnx_path: str) -> list[list[str]]:
-    """Return tensor groups that must share W8A16 qparams.
+    """Return tensor groups that must share activation qparams.
 
     Each group is a ``Concat`` output plus, for every ``Concat`` input reached
     through one or more pure layout ops, every tensor along that chain down to
@@ -2490,7 +2510,7 @@ def _shared_concat_range_overrides(
 
     Overlapping groups are merged (union-find) so a tensor shared by two
     ``Concat`` nodes gets a single range. Ranges are the union of each tensor's
-    calibrated QUInt16 range, so no value saturates.
+    calibrated unsigned range, so no value saturates.
     """
     parent: dict[str, str] = {}
 
@@ -2594,7 +2614,7 @@ def _sanitize_nonfinite_constants_for_qnn(
     onnx.checker.check_model(model)
     onnx.save(model, output_path or onnx_path)
     logger.info(
-        "Sanitized %d non-finite floating constant(s) for QNN W8A16 quantization",
+        "Sanitized %d non-finite floating constant(s) for QNN quantization",
         replaced,
     )
     return replaced
@@ -2760,7 +2780,7 @@ def _rewrite_log_div_to_sub_log(
     onnx.checker.check_model(model)
     onnx.save(model, output_path or onnx_path)
     logger.info(
-        "Rewrote %d Log(Div(a, b)) node(s) to Sub(Log(a), Log(b)) for QNN W8A16",
+        "Rewrote %d Log(Div(a, b)) node(s) to Sub(Log(a), Log(b)) for QNN quantization",
         replaced,
     )
     return replaced
@@ -2826,7 +2846,7 @@ def _balance_qnn_conv_weights(source_path: str, qdq_path: str) -> int:
     return changed
 
 
-def _quantize_qnn_w8a16(
+def _quantize_qnn_int8(
     fp32_onnx_path: str,
     quantized_onnx_path: str,
     *,
@@ -2837,8 +2857,9 @@ def _quantize_qnn_w8a16(
     nodes_to_exclude: Sequence[str] | None = None,
     share_concat_layout_qparams: bool = False,
     balance_kernels: bool = False,
+    precision: str = "w8a16",
 ) -> str:
-    """Quantize an FP32 ONNX graph to QNN-compatible QDQ W8A16."""
+    """Quantize an FP32 ONNX graph with signed weights and unsigned activations."""
     from onnxruntime.quantization import QuantType, quantize
     from onnxruntime.quantization.execution_providers.qnn import (
         get_qnn_qdq_config,
@@ -2849,19 +2870,19 @@ def _quantize_qnn_w8a16(
 
     fp32_path = Path(fp32_onnx_path)
 
-    # Prepare a working FP32 graph for W8A16 quantization without mutating the
+    # Prepare a working FP32 graph for quantization without mutating the
     # caller's FP32 artifact: replace non-finite DETR anchor sentinels (±inf)
     # and rewrite inverse_sigmoid Log(Div(a, b)) -> Sub(Log(a), Log(b)).
     quant_input = fp32_path
-    sanitized_path = fp32_path.with_name(f"{fp32_path.stem}_w8a16_sanitized.onnx")
+    sanitized_path = fp32_path.with_name(f"{fp32_path.stem}_{precision}_sanitized.onnx")
     try:
         if _sanitize_nonfinite_constants_for_qnn(str(quant_input), str(sanitized_path)):
             quant_input = sanitized_path
-        rewritten_path = fp32_path.with_name(f"{fp32_path.stem}_w8a16_logdiv.onnx")
+        rewritten_path = fp32_path.with_name(f"{fp32_path.stem}_{precision}_logdiv.onnx")
         if _rewrite_log_div_to_sub_log(str(quant_input), str(rewritten_path)):
             quant_input = rewritten_path
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
-        logger.debug("Skipping W8A16 pre-quantization graph rewrites (%s)", exc)
+        logger.debug("Skipping QNN pre-quantization graph rewrites (%s)", exc)
 
     # Run ORT's quantization shape-inference and graph optimization pass first
     # so dynamic/resize shapes are resolved before calibration and QNN HTP
@@ -2927,9 +2948,11 @@ def _quantize_qnn_w8a16(
     input_name = _first_input_name(source_path)
     expected_hw = _first_input_spatial_hw(source_path, nhwc=nhwc)
     excluded_list = list(nodes_to_exclude) if nodes_to_exclude else None
-    ln_overrides = _collect_layernorm_w8a16_overrides(
+    activation_type = QuantType.QUInt8 if precision == "w8a8" else QuantType.QUInt16
+    ln_overrides = _collect_layernorm_overrides(
         source_path,
         excluded_nodes=set(excluded_list) if excluded_list else None,
+        activation_type=activation_type,
     )
     with _QnnCalibrationDataReader(
         calibration_data,
@@ -2938,24 +2961,30 @@ def _quantize_qnn_w8a16(
         expected_hw=expected_hw,
         spool_dir=fp32_path.parent / "_calib_spool",
     ) as reader:
-        qnn_config = get_qnn_qdq_config(
-            source_path,
-            reader,
-            calibrate_method=_resolve_qnn_calibrate_method(calibrate_method),
-            activation_type=QuantType.QUInt16,
-            weight_type=QuantType.QInt8,
-            per_channel=bool(per_channel),
-            init_overrides=ln_overrides or None,
-            nodes_to_exclude=excluded_list,
-            keep_removable_activations=True,
-        )
-        quantize(source_path, quantized_onnx_path, qnn_config)
+
+        def quantize_with(overrides):
+            config = get_qnn_qdq_config(
+                source_path,
+                reader,
+                calibrate_method=_resolve_qnn_calibrate_method(calibrate_method),
+                activation_type=activation_type,
+                weight_type=QuantType.QInt8,
+                per_channel=bool(per_channel),
+                init_overrides=overrides or None,
+                nodes_to_exclude=excluded_list,
+                keep_removable_activations=True,
+            )
+            quantize(source_path, quantized_onnx_path, config)
+
+        quantize_with(ln_overrides)
 
         if share_concat_layout_qparams:
             groups = _concat_layout_chain_groups(source_path)
             concat_overrides = (
                 _shared_concat_range_overrides(
-                    groups, _qdq_activation_qparams(quantized_onnx_path)
+                    groups,
+                    _qdq_activation_qparams(quantized_onnx_path),
+                    qmax=255 if precision == "w8a8" else 65535,
                 )
                 if groups
                 else {}
@@ -2967,18 +2996,7 @@ def _quantize_qnn_w8a16(
                     len(concat_overrides),
                 )
                 reader.rewind()
-                qnn_config = get_qnn_qdq_config(
-                    source_path,
-                    reader,
-                    calibrate_method=_resolve_qnn_calibrate_method(calibrate_method),
-                    activation_type=QuantType.QUInt16,
-                    weight_type=QuantType.QInt8,
-                    per_channel=bool(per_channel),
-                    init_overrides={**(ln_overrides or {}), **concat_overrides},
-                    nodes_to_exclude=excluded_list,
-                    keep_removable_activations=True,
-                )
-                quantize(source_path, quantized_onnx_path, qnn_config)
+                quantize_with({**ln_overrides, **concat_overrides})
 
     if balance_kernels and per_channel:
         count = _balance_qnn_conv_weights(source_path, quantized_onnx_path)
@@ -3067,6 +3085,16 @@ def compile_qnn_context(
         ort.InferenceSession(str(source_onnx_path), sess_options=sess_options)
 
         if not staged_output.is_file():
+            if sys.platform.startswith("linux"):
+                import ctypes
+
+                try:
+                    ctypes.CDLL("libatomic.so.1")
+                except OSError as exc:
+                    raise RuntimeError(
+                        "QNN compilation produced no context and libatomic.so.1 "
+                        "is unavailable. Install libatomic1 on Debian or Ubuntu."
+                    ) from exc
             raise RuntimeError(
                 f"QNN EPContext compilation completed without creating {staged_output}."
             )
@@ -3205,11 +3233,19 @@ def export_qnn(
     provider_options: dict[str, str] | None = None,
 ) -> str:
     """Export a PyTorch model to a Qualcomm QNN embedded EPContext ``.onnx`` file."""
+    if precision == "w8a8":
+        _check_w8a8_support(
+            metadata.get("model_family"),
+            metadata.get("task"),
+            metadata.get("size"),
+            target,
+        )
+    elif precision not in {"fp16", "w8a16"}:
+        raise ValueError(f"Unsupported QNN precision {precision!r}.")
     check_qnn_export_available(precision=precision)
-
-    if precision == "w8a16" and calibration_data is None:
+    if precision != "fp16" and calibration_data is None:
         raise ValueError(
-            "QNN W8A16 export requires calibration data. Pass data='path/to/data.yaml' "
+            f"QNN {precision.upper()} export requires calibration data. Pass data='path/to/data.yaml' "
             "or omit data to use the default calibration dataset."
         )
 
@@ -3219,6 +3255,26 @@ def export_qnn(
     output.parent.mkdir(parents=True, exist_ok=True)
 
     trace_model = _fuse_reparam_copy(nn_model)
+    raw = None
+    if precision == "w8a8" and metadata["model_family"] in {"yolo9", "yolonas"}:
+        # Keep pixel coordinates and class scores off the same 8-bit scale.
+        # These are the shared NPU contracts from ADR 0034.
+        from .exporter import (
+            _YOLO9RawHeadsWrapper,
+            _YOLONASExportWrapper,
+            _YOLONASRawHeadsWrapper,
+        )
+
+        if metadata["model_family"] == "yolo9":
+            raw = _YOLO9RawHeadsWrapper(trace_model)
+            offset = raw.grid_cell_offset
+        else:
+            # BaseExporter wrapped the (decoded, auxiliary) return for ONNX.
+            if isinstance(trace_model, _YOLONASExportWrapper):
+                trace_model = trace_model.model
+            raw = _YOLONASRawHeadsWrapper(trace_model, "detect")
+            offset = raw.model.heads.grid_cell_offset
+        trace_model = raw.eval()
     trace_dummy = dummy
     if nhwc and getattr(dummy, "ndim", 0) == 4:
         trace_model = build_nhwc_wrapper(trace_model)
@@ -3239,6 +3295,16 @@ def export_qnn(
         }
     )
 
+    if raw is not None:
+        qnn_metadata.update(
+            output_layout=raw.output_layout,
+            strides=json.dumps(raw.strides),
+            reg_max=str(raw.reg_max),
+            grid_cell_offset=str(offset),
+            output_names=json.dumps(raw.output_names),
+            output_windows=json.dumps(raw.output_windows),
+        )
+
     with tempfile.TemporaryDirectory(
         prefix=f".{output.stem}_qnn_",
         dir=str(output.parent),
@@ -3247,15 +3313,26 @@ def export_qnn(
         fp32_onnx = str(tmp / "model_fp32.onnx")
         logger.info("Step 1/3: Exporting static FP32 ONNX graph (%s)", fp32_onnx)
         with _prefer_native_grid_sample(enabled=int(opset) >= 16):
-            export_onnx(
+            trace = export_onnx
+            options = {"dynamic": False}
+            if raw is not None:
+                from .onnx import _export_onnx_graph
+
+                trace = _export_onnx_graph
+                options = {
+                    "input_names": ["images"],
+                    "output_names": list(raw.output_names),
+                    "dynamic_axes": None,
+                }
+            trace(
                 trace_model,
                 trace_dummy,
                 output_path=fp32_onnx,
                 opset=opset,
                 simplify=simplify,
-                dynamic=False,
                 half=False,
                 metadata=qnn_metadata,
+                **options,
             )
         _strip_identity_nodes(fp32_onnx)
         _fold_neg_inf_pad_into_maxpool(fp32_onnx)
@@ -3274,14 +3351,17 @@ def export_qnn(
         _rewrite_mask_einsum_to_nhwc_matmul(fp32_onnx)
 
         compile_input = fp32_onnx
-        if precision == "w8a16":
+        if precision != "fp16":
             _split_reducesum_keepdims0(fp32_onnx)
             assert calibration_data is not None
-            qdq_onnx = str(tmp / "model_w8a16_qdq.onnx")
-            logger.info("Step 2/3: Quantizing ONNX graph to QNN W8A16 (QDQ)")
-            compile_input = _quantize_qnn_w8a16(
+            qdq_onnx = str(tmp / f"model_{precision}_qdq.onnx")
+            logger.info(
+                "Step 2/3: Quantizing ONNX graph to QNN %s (QDQ)", precision.upper()
+            )
+            compile_input = _quantize_qnn_int8(
                 fp32_onnx,
                 qdq_onnx,
+                precision=precision,
                 calibration_data=calibration_data,
                 nhwc=nhwc,
                 calibrate_method=calibrate_method,
