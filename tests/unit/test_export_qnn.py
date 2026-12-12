@@ -3812,6 +3812,8 @@ def test_decode_aihub_uses_device_outputs_without_rerunning(monkeypatch, tmp_pat
     np.testing.assert_allclose(result.boxes.xyxy, [[16, 16, 32, 32]], atol=1e-4)
     assert not len(backend.decode_aihub(image, outputs, conf=0.999))
     assert not len(backend.decode_aihub(image, outputs, classes=[0]))
+    assert not len(backend.decode_aihub(image, outputs, classes=0))
+    assert backend.decode_aihub(image, outputs, classes=1).boxes.cls.tolist() == [1]
     assert logits[0, 1, 1, 1] == 4
     assert "inputs" not in recorded
     for invalid in [

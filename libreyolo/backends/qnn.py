@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from ..tasks import resolve_task
+from ..utils.predict_args import normalize_classes
 from ..utils.serialization import (
     reject_unsupported_input_kind,
     warn_on_metadata_schema_version,
@@ -601,7 +602,7 @@ class QnnBackend(BaseBackend):
         *,
         conf: float = 0.25,
         iou: float = 0.45,
-        classes: list[int] | None = None,
+        classes: int | list[int] | None = None,
         max_det: int = 300,
         color_format: str = "auto",
     ):
@@ -639,7 +640,7 @@ class QnnBackend(BaseBackend):
             inference_outputs=self._decode_outputs(arrays),
             conf=conf,
             iou=iou,
-            classes=classes,
+            classes=normalize_classes(classes),
             max_det=max_det,
             color_format=color_format,
         )
