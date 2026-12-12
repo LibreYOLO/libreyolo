@@ -396,7 +396,8 @@ def verify_qnn_detections(model, artifact: str, image, imgsz) -> None:
             "QNN verification needs at least one native detection at conf=0.25. "
             "Pass verify_input pointing to a representative image."
         )
-    runtime = QnnBackend(artifact).predict(image, conf=0.25)
+    backend = QnnBackend(artifact)
+    runtime = backend.predict(image, conf=0.25)
     matched = 0
     if len(runtime):
         from scipy.optimize import linear_sum_assignment
@@ -411,10 +412,16 @@ def verify_qnn_detections(model, artifact: str, image, imgsz) -> None:
         matched = int(valid[rows, cols].sum())
     total = max(len(native), len(runtime))
     if matched / total < 0.8:
+        if backend.qnn_precision == "w8a8":
+            hint = "Use more representative calibration images or try quantize='w8a16'."
+        elif backend.qnn_precision == "w8a16":
+            hint = "Check calibration data or try FP16 on HTP v69+."
+        else:
+            hint = "Check the export image size and verify_input."
         raise RuntimeError(
             f"QNN verification failed: {matched}/{total} detections matched "
             f"(native={len(native)}, QNN={len(runtime)}, need 80% at IoU 0.5). "
-            "Check calibration data or try FP16 on HTP v69+."
+            f"{hint}"
         )
     logger.info("QNN verification passed: %d/%d detections matched", matched, total)
 

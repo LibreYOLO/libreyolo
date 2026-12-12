@@ -305,6 +305,11 @@ FP16 rejects calibration arguments. For either integer mode without `data=`, the
 training split (four images) is an automatic smoke-test fallback. Always
 supply representative calibration images for deployment.
 
+For YOLO-NASs W8A8 on QCS6490, the four-image fallback gave 3/4 matches
+on one export host and 4/4 on another. A score moved across the 0.25
+threshold. The v68 regression test uses `data="coco128.yaml"` for this
+model and checks the same held-out image at the same threshold.
+
 - **W8A16 (`quantize="w8a16"`):** ~40–50% smaller artifacts than FP16,
   the default on HTP v68 hardware (`68`, `qcs6490` / RB3 Gen 2), and validated with
   parity tests across **79 `(family, task)` pairs spanning 14 vision tasks**:

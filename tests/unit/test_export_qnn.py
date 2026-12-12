@@ -308,8 +308,14 @@ def test_qnn_verify_checks_unique_detections_and_classes(monkeypatch):
         check()
     model.predict.return_value = results([0, 0])
     backend.predict.return_value = results([0, 1])
-    with pytest.raises(RuntimeError, match="1/2"):
-        check()
+    for precision, hint in [
+        ("w8a8", "quantize='w8a16'"),
+        ("w8a16", "FP16 on HTP v69"),
+        ("fp16", "verify_input"),
+    ]:
+        backend.qnn_precision = precision
+        with pytest.raises(RuntimeError, match=f"1/2.*{hint}"):
+            check()
     backend.predict.return_value = results([])
     with pytest.raises(RuntimeError, match="0/2"):
         check()

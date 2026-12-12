@@ -1839,11 +1839,14 @@ def test_qnn_w8a8_detector_export(family, size, weight_name, target, tmp_path):
     """Compile and reload on the HTP simulator with a held-out verification image."""
     image = Path(__file__).resolve().parents[1] / "fixtures" / "dog.jpg"
     model = LibreYOLO(require_test_weights(weight_name), device="cpu")
+    # On v68 the four-image fallback put a YOLO-NASs score on either
+    # side of 0.25 across export hosts. Keep dog.jpg outside calibration.
+    data = "coco128.yaml" if (family, target) == ("yolonas", "qcs6490") else "coco8.yaml"
     artifact = model.export(
         format="qnn",
         name=target,
         quantize="w8a8",
-        data="coco8.yaml",
+        data=data,
         verify=True,
         verify_input=str(image),
         output_path=str(tmp_path / "renamed.onnx"),

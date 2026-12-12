@@ -29,8 +29,8 @@ decoded export emits, so the shared backend parsers are reused unchanged.
   `ppyoloe_raw_heads_v1` for PP-YOLOE, decoded like YOLO-NAS,
   `picodet_raw_heads_v1` for PicoDet with four feature levels rounded up
   at each stride, and `retinanet_raw_heads_v1` for RetinaNet with box deltas
-  and class logits per anchor, anchors rebuilt on the host for a fixed square canvas) and carries the
-  decode constants (`strides`, `reg_max` for distribution heads,
+  and class logits per anchor, anchors rebuilt on the host for a fixed square
+  canvas) and carries the decode constants (`strides`, `reg_max` for distribution heads,
   `grid_cell_offset`, pose offsets, `anchors` and `scale_x_y` for anchor
   heads). YOLO9's `reg_max` counts the distance bins (0..reg_max-1);
   YOLO-NAS's is the last bin index.
