@@ -34,6 +34,7 @@ from ...kernels.attention.ms_deform_attn import (
 from ..dfine.decoder import EVAL_CONSTANT_CACHE_LIMIT
 from ..dfine.denoising import get_contrastive_denoising_training_group
 from .utils import (
+    _PREFER_NATIVE_GRID_SAMPLE,
     _grid_sample_bilinear_manual,
     bias_init_with_prob,
     deformable_attention_core_func_v2,
@@ -1361,7 +1362,7 @@ def _ms_deform_attn_core_pytorch_pose(
     for lid_, (h, w) in enumerate(value_spatial_shapes):
         value_l = value[lid_].unflatten(2, (h, w))
         grid_l = sampling_grids[:, :, lid_]
-        if torch.onnx.is_in_onnx_export():
+        if torch.onnx.is_in_onnx_export() and not _PREFER_NATIVE_GRID_SAMPLE.get():
             sampling_value = _grid_sample_bilinear_manual(
                 value_l,
                 grid_l,
@@ -1431,6 +1432,102 @@ class MSDeformAttnPose(nn.Module):
     def forward(self, query, reference_points, value, input_spatial_shapes):
         bs, len_q, _ = query.shape
 
+        # reference_points enters as (bs, nq, num_levels, num_per_kpt, ref_dim);
+        # reshape in <=4D so ONNX/QNN avoids 5D/6D transpose & broadcast ops.
+        ref_dim = reference_points.shape[-1]
+        if reference_points.ndim == 5:
+            _, nq_ref, n_lvl_ref, n_kpt_ref, _ = reference_points.shape
+            reference_points = (
+                reference_points.reshape(bs * nq_ref, n_lvl_ref, n_kpt_ref, ref_dim)
+                .transpose(1, 2)
+                .reshape(bs, len_q, n_lvl_ref, ref_dim)
+            )
+        else:
+            reference_points = torch.transpose(reference_points, 2, 3).flatten(1, 2)
+
+        if torch.onnx.is_in_onnx_export():
+            # Pure <=4D deformable attention for ONNX/QNN export: keeps every
+            # intermediate <= 4D so Hexagon HTP avoids 6D collapsed Mul/Add/Sub
+            # kernels while producing identical bilinear grid_sample outputs.
+            n_lp = self.n_levels * self.n_points
+            offsets_4d = self.sampling_offsets(query).reshape(
+                bs * len_q, self.n_heads, n_lp, 2
+            )
+            attn_4d = (
+                F.softmax(
+                    self.attention_weights(query).reshape(bs, len_q, self.n_heads, n_lp),
+                    dim=-1,
+                )
+                .transpose(1, 2)
+                .reshape(bs * self.n_heads, 1, len_q, n_lp)
+            )
+            n_lvl_ref = reference_points.shape[2]
+            if n_lvl_ref == 1:
+                ref_4d = reference_points.reshape(bs * len_q, 1, 1, ref_dim)
+            else:
+                ref_4d = (
+                    reference_points.reshape(bs * len_q, n_lvl_ref, 1, ref_dim)
+                    .expand(-1, -1, self.n_points, -1)
+                    .reshape(bs * len_q, 1, n_lp, ref_dim)
+                )
+            if ref_dim == 2:
+                offset_normalizer = (
+                    input_spatial_shapes
+                    if torch.is_tensor(input_spatial_shapes)
+                    and input_spatial_shapes.device == query.device
+                    else torch.tensor(input_spatial_shapes, device=query.device)
+                )
+                inv_norm = (
+                    (1.0 / offset_normalizer.flip([1]).to(offsets_4d.dtype))
+                    .repeat_interleave(self.n_points, dim=0)
+                    .reshape(1, 1, n_lp, 2)
+                )
+                sampling_locations = ref_4d + offsets_4d * inv_norm
+            elif ref_dim == 4:
+                sampling_locations = (
+                    ref_4d[..., :2]
+                    + offsets_4d * (ref_4d[..., 2:] * (0.5 / self.n_points))
+                )
+            else:
+                raise ValueError(
+                    f"Last dim of reference_points must be 2 or 4, got {ref_dim}"
+                )
+
+            sampling_grids = (
+                (2.0 * sampling_locations - 1.0)
+                .reshape(bs, len_q, self.n_heads, n_lp * 2)
+                .transpose(1, 2)
+                .reshape(bs * self.n_heads, len_q, n_lp, 2)
+            )
+            grid_list = sampling_grids.split(self.n_points, dim=2)
+            _, head_dim, _ = value[0].shape
+            sampling_value_list = []
+            for lid_, (h, w) in enumerate(input_spatial_shapes):
+                value_l = value[lid_].reshape(bs * self.n_heads, head_dim, int(h), int(w))
+                grid_l = grid_list[lid_]
+                if not _PREFER_NATIVE_GRID_SAMPLE.get():
+                    sampling_value = _grid_sample_bilinear_manual(
+                        value_l,
+                        grid_l,
+                        padding_mode="zeros",
+                        align_corners=False,
+                    )
+                else:
+                    sampling_value = F.grid_sample(
+                        value_l,
+                        grid_l,
+                        mode="bilinear",
+                        padding_mode="zeros",
+                        align_corners=False,
+                    )
+                sampling_value_list.append(sampling_value)
+            out = (
+                (torch.cat(sampling_value_list, dim=-1) * attn_4d)
+                .sum(-1)
+                .reshape(bs, self.n_heads * head_dim, len_q)
+            )
+            return out.transpose(1, 2)
+
         sampling_offsets = self.sampling_offsets(query).view(
             bs, len_q, self.n_heads, self.n_levels, self.n_points, 2
         )
@@ -1441,11 +1538,7 @@ class MSDeformAttnPose(nn.Module):
             bs, len_q, self.n_heads, self.n_levels, self.n_points
         )
 
-        # reference_points enters as (bs, len_q, num_levels, num_per_kpt, 2);
-        # transpose so per-keypoint axis becomes the level-broadcast axis.
-        reference_points = torch.transpose(reference_points, 2, 3).flatten(1, 2)
-
-        if reference_points.shape[-1] == 2:
+        if ref_dim == 2:
             if (
                 torch.is_tensor(input_spatial_shapes)
                 and input_spatial_shapes.device == query.device
@@ -1475,7 +1568,7 @@ class MSDeformAttnPose(nn.Module):
                 reference_points[:, :, None, :, None, :]
                 + sampling_offsets / offset_normalizer
             )
-        elif reference_points.shape[-1] == 4:
+        elif ref_dim == 4:
             sampling_locations = (
                 reference_points[:, :, None, :, None, :2]
                 + sampling_offsets
@@ -1485,7 +1578,7 @@ class MSDeformAttnPose(nn.Module):
             )
         else:
             raise ValueError(
-                f"Last dim of reference_points must be 2 or 4, got {reference_points.shape[-1]}"
+                f"Last dim of reference_points must be 2 or 4, got {ref_dim}"
             )
 
         return _ms_deform_attn_core_pytorch_pose(
@@ -1514,7 +1607,7 @@ class LQEPose(nn.Module):
         b, length = pred_poses.shape[:2]
         pred_poses = pred_poses.reshape(b, length, self.num_keypoints, 2)
         sampling_grid = 2 * pred_poses - 1
-        if torch.onnx.is_in_onnx_export():
+        if torch.onnx.is_in_onnx_export() and not _PREFER_NATIVE_GRID_SAMPLE.get():
             sampling_values = _grid_sample_bilinear_manual(
                 feat,
                 sampling_grid,
@@ -1681,17 +1774,19 @@ class PoseTransformerDecoder(nn.Module):
         self.scale = 2 * math.pi
 
     def _sine_embedding(self, pos_tensor: torch.Tensor) -> torch.Tensor:
-        x_embed = pos_tensor[..., 0:1] * self.scale
-        y_embed = pos_tensor[..., 1:2] * self.scale
+        bs, nq, num_kpt, _ = pos_tensor.shape
+        flat = pos_tensor.reshape(bs * nq, num_kpt, 2)
+        x_embed = flat[..., 0:1] * self.scale
+        y_embed = flat[..., 1:2] * self.scale
         pos_x = x_embed / self.dim_t
         pos_y = y_embed / self.dim_t
         pos_x = torch.stack(
-            (pos_x[..., 0::2].sin(), pos_x[..., 1::2].cos()), dim=4
-        ).flatten(3)
+            (pos_x[..., 0::2].sin(), pos_x[..., 1::2].cos()), dim=3
+        ).flatten(2)
         pos_y = torch.stack(
-            (pos_y[..., 0::2].sin(), pos_y[..., 1::2].cos()), dim=4
-        ).flatten(3)
-        return torch.cat((pos_y, pos_x), dim=3)
+            (pos_y[..., 0::2].sin(), pos_y[..., 1::2].cos()), dim=3
+        ).flatten(2)
+        return torch.cat((pos_y, pos_x), dim=2).reshape(bs, nq, num_kpt, -1)
 
     def forward(
         self,
@@ -1715,6 +1810,7 @@ class PoseTransformerDecoder(nn.Module):
         output = tgt
         refpoint_pose = refpoints_sigmoid
         output_pose_detach = pred_corners_undetach = 0
+        prev_output = None
 
         dec_out_poses = []
         dec_out_logits = []
@@ -1728,11 +1824,8 @@ class PoseTransformerDecoder(nn.Module):
             refpoint_only_pose = refpoint_pose[:, :, 1:]
             pose_query_sine = self._sine_embedding(refpoint_only_pose)
             pose_query_pos = self.half_pose_ref_point_head(pose_query_sine)
-            if (
-                not self.training
-                and layer_id > 0
-                and getattr(layer, "eval_pos_aliases_input", False)
-            ):
+            aliases_input = getattr(layer, "eval_pos_aliases_input", False)
+            if not self.training and layer_id > 0 and aliases_input:
                 # Upstream's in-place eval add to this layer's input also lands
                 # in the previous layer's keypoint features reused below.
                 output_pose_detach = output_pose_detach + pose_query_pos
@@ -1756,7 +1849,17 @@ class PoseTransformerDecoder(nn.Module):
                 pre_scores = class_head[0](output_instance)
                 ref_pose_initial = pre_poses.detach()
 
-            pred_corners = pose_head[layer_id](output_pose + output_pose_detach) + pred_corners_undetach
+            if (not self.training) and (prev_output is not None) and (not aliases_input):
+                # Sum the full 4D tensors before slicing [:, :, 1:] — bit-exact
+                # with output_pose + output_pose_detach and avoids the QNN HTP
+                # compiler's 4D Slice+Add aliasing bug when adding two
+                # non-zero-offset dim-2 slices.
+                pose_head_input = (output + prev_output)[:, :, 1:]
+            elif prev_output is None:
+                pose_head_input = output_pose
+            else:
+                pose_head_input = output_pose + output_pose_detach
+            pred_corners = pose_head[layer_id](pose_head_input) + pred_corners_undetach
             refpoint_without_center = distance2pose(
                 ref_pose_initial, integral(pred_corners, project), reg_scale
             )
@@ -1774,6 +1877,7 @@ class PoseTransformerDecoder(nn.Module):
                     break
 
             pred_corners_undetach = pred_corners
+            prev_output = output
             if self.training:
                 refpoint_pose = refpoint_pose.detach()
                 output_pose_detach = output_pose.detach()

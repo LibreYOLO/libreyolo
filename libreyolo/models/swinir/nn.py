@@ -67,9 +67,12 @@ def window_partition(x: torch.Tensor, window_size: int) -> torch.Tensor:
     """Split a ``[B, H, W, C]`` tensor into non-overlapping windows."""
 
     b, h, w, c = x.shape
-    x = x.view(b, h // window_size, window_size, w // window_size, window_size, c)
+    nh, nw = h // window_size, w // window_size
     return (
-        x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, window_size, window_size, c)
+        x.reshape(b * nh, window_size, nw, window_size * c)
+        .permute(0, 2, 1, 3)
+        .contiguous()
+        .reshape(-1, window_size, window_size, c)
     )
 
 
@@ -78,16 +81,14 @@ def window_reverse(
 ) -> torch.Tensor:
     """Reassemble non-overlapping windows into ``[B, H, W, C]``."""
 
-    batch = int(windows.shape[0] / (height * width / window_size / window_size))
-    x = windows.view(
-        batch,
-        height // window_size,
-        width // window_size,
-        window_size,
-        window_size,
-        -1,
+    c = windows.shape[-1]
+    nw = width // window_size
+    return (
+        windows.reshape(-1, nw, window_size, window_size * c)
+        .permute(0, 2, 1, 3)
+        .contiguous()
+        .reshape(-1, height, width, c)
     )
-    return x.permute(0, 1, 3, 2, 4, 5).contiguous().view(batch, height, width, -1)
 
 
 class WindowAttention(nn.Module):
@@ -136,11 +137,17 @@ class WindowAttention(nn.Module):
         self, x: torch.Tensor, mask: torch.Tensor | None = None
     ) -> torch.Tensor:
         batch_windows, tokens, channels = x.shape
-        qkv = self.qkv(x).reshape(
-            batch_windows, tokens, 3, self.num_heads, channels // self.num_heads
+        head_dim = channels // self.num_heads
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        q = q.reshape(batch_windows, tokens, self.num_heads, head_dim).permute(
+            0, 2, 1, 3
         )
-        qkv = qkv.permute(2, 0, 3, 1, 4)
-        q, k, v = qkv[0], qkv[1], qkv[2]
+        k = k.reshape(batch_windows, tokens, self.num_heads, head_dim).permute(
+            0, 2, 1, 3
+        )
+        v = v.reshape(batch_windows, tokens, self.num_heads, head_dim).permute(
+            0, 2, 1, 3
+        )
 
         relative_bias = self.relative_position_bias_table[
             self.relative_position_index.view(-1)
@@ -158,15 +165,15 @@ class WindowAttention(nn.Module):
             attention = attention + bias
             if mask is not None:
                 num_windows = mask.shape[0]
-                attention = attention.view(
-                    batch_windows // num_windows,
-                    num_windows,
-                    self.num_heads,
-                    tokens,
-                    tokens,
-                )
-                attention = attention + mask.unsqueeze(1).unsqueeze(0)
-                attention = attention.view(-1, self.num_heads, tokens, tokens)
+                attention = (
+                    attention.reshape(
+                        batch_windows // num_windows,
+                        num_windows,
+                        self.num_heads,
+                        tokens * tokens,
+                    )
+                    + mask.reshape(1, num_windows, 1, tokens * tokens)
+                ).reshape(-1, self.num_heads, tokens, tokens)
             attention = self.attn_drop(self.softmax(attention))
             x = attention @ v
         else:

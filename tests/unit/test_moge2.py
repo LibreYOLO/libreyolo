@@ -202,6 +202,7 @@ def test_moge2_export_support_matches_validated_runtimes():
         "executorch",
         "tensorrt",
         "openvino",
+        "qnn",
     }
     for format_name in validated:
         assert get_support("moge2", "normal", format_name).tier == "validated"

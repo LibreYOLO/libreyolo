@@ -190,10 +190,11 @@ class LibreDepthAnything3(BaseModel):
             "executorch",
             "tensorrt",
             "openvino",
+            "qnn",
         }:
             raise NotImplementedError(
                 f"Export to {format!r} is not implemented for Depth Anything 3; "
                 "supported formats are ONNX, TorchScript, ExecuTorch, "
-                "TensorRT, and OpenVINO."
+                "TensorRT, OpenVINO, and QNN."
             )
         return super().export(format=format, opset=opset, **kwargs)

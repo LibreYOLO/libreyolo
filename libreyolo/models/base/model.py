@@ -2419,6 +2419,11 @@ class BaseModel(ABC):
                 "litert" is accepted as an alias for "tflite" (LiteRT is
                 TensorFlow Lite's new name). "axelera" compiles an INT8
                 ``.axm`` for Axelera Metis (see docs/axelera.md).
+                "qnn" compiles an ONNX EPContext for Qualcomm Hexagon.
+                Select the chip with ``name`` (e.g. "sm8750"). The default
+                is FP16 on HTP v69+ without calibration arguments. Pass
+                ``data`` for W8A16 or ``verify=True`` to check a detector
+                before saving (see docs/qnn.md).
             **kwargs: Format-specific parameters forwarded to the exporter.
 
         Returns:

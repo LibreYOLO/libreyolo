@@ -245,8 +245,9 @@ Backend support for rectangular runtime metadata is family- and format-scoped.
 YOLO9-family, HRNet, NAFNet, QuickSRNet, and Real-ESRGAN exports may use non-square
 `imgsz_h/imgsz_w` in supported runtime formats; families or formats without
 explicit rectangular support must reject the metadata instead of preprocessing
-those artifacts as square inputs. HRNet exports are fixed, batch-one, FP32
-person-crop heads: W32 accepts 256x192 and W48 accepts 384x288. The native
+those artifacts as square inputs. HRNet exports are fixed, batch-one
+person-crop heads. W32 accepts 256x192 and W48 accepts 384x288. QNN uses
+FP16 or W8A16 for these heads. Other formats retain FP32. The native
 Python runner owns person detection and crop geometry and is not embedded in
 the exported graph.
 
@@ -315,6 +316,15 @@ model's preprocessing and the logits stay bit-identical:
 
 Exports written before `norm_mean` / `norm_std` / `resize_mode` existed keep
 their family's native values through a reader-side fallback.
+
+QNN exports embed an ONNX Runtime EPContext and flat metadata in the
+`.onnx` file. The graph has a static input shape. The exporter writes
+`format="qnn"`, `input_layout` (`nhwc` by default, or `nchw`), `qnn_target`
+(canonical chip name), `qnn_soc_model`, `qnn_htp_arch` (empty for automatic
+selection), and matching `precision` and `qnn_precision` values (`fp16` or
+`w8a16`). The loader uses the graph and metadata to distinguish these
+files from portable ONNX exports. Renaming a file does not change its
+backend. See [QNN export](qnn.md) for target names and precision rules.
 
 ExecuTorch exports write the flat metadata to a required
 `<program>.pte.json` sidecar. The v1 contract is CPU, FP32, batch 1, and a

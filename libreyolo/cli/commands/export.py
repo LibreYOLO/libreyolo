@@ -26,13 +26,16 @@ def export_cmd(
         "onnx",
         help=(
             "Export format: onnx, torchscript, executorch, tensorrt, openvino, "
-            "paddle, mnn, rknn, axelera (Metis, INT8), ncnn, tflite (alias: "
-            "litert), coreml, coreai (Apple, macOS only)"
+            "paddle, mnn, rknn, axelera (Metis, INT8), qnn (Qualcomm Hexagon NPU), "
+            "ncnn, tflite (alias: litert), coreml, coreai (Apple, macOS only)"
         ),
     ),
     name: Optional[str] = typer.Option(
         None,
-        help="RKNN target platform (currently rk3588 only)",
+        help=(
+            "Target chip/architecture for RKNN (e.g. rk3588) or QNN "
+            "(e.g. 79, sm8750, snapdragon-8-elite, x-elite, ventuno-q, qcs6490)"
+        ),
     ),
     imgsz: Optional[str] = typer.Option(
         None,
@@ -42,7 +45,11 @@ def export_cmd(
     half: bool = typer.Option(False, help="FP16 precision"),
     int8: bool = typer.Option(False, help="INT8 quantization"),
     quantize: Optional[str] = typer.Option(
-        None, help="Precision: 16 (FP16), 8 (INT8) or 32 (FP32); replaces half/int8"
+        None,
+        help=(
+            "Precision: 16 (FP16), 8 (INT8) or 32 (FP32). QNN accepts fp16 or "
+            "w8a16 and defaults to FP16 on HTP v69+ without calibration data."
+        ),
     ),
     dynamic: bool = typer.Option(False, help="Dynamic input shapes (ONNX)"),
     simplify: bool = typer.Option(True, help="ONNX graph simplification"),
@@ -75,8 +82,12 @@ def export_cmd(
         False,
         help=(
             "RKNN: compare Toolkit2's PC simulator with ONNX Runtime. Axelera: "
-            "compare the quantized model with FP32 and write <stem>.parity.json"
+            "compare the quantized model with FP32 and write <stem>.parity.json. "
+            "QNN: compare a reloaded detector with native detections on one image."
         ),
+    ),
+    verify_input: str | None = typer.Option(
+        None, help="Local image for QNN detector verification (requires --verify)"
     ),
     help_json: bool = typer.Option(
         False,
@@ -97,6 +108,9 @@ def export_cmd(
     fmt = format.lower()
     fmt = BaseExporter._aliases.get(fmt, fmt)
 
+    qnn_target = None
+    qnn_precision = None
+
     if fmt == "axelera" and (half or (quantize is not None and quantize.strip() != "8")):
         requested = "half" if half else f"quantize={quantize}"
         exit_with_error(
@@ -106,7 +120,24 @@ def export_cmd(
             "(INT8 calibration is applied automatically).",
         )
 
-    if quantize is not None:
+    if fmt == "qnn":
+        from libreyolo.export.qnn import resolve_qnn_precision, resolve_qnn_target
+
+        try:
+            qnn_target = resolve_qnn_target(name=name)
+            qnn_precision = resolve_qnn_precision(
+                quantize=quantize,
+                half=half,
+                int8=int8,
+                target=qnn_target,
+            )
+        except ValueError as exc:
+            code = "config_conflict" if "conflict" in str(exc).lower() or "combine" in str(exc).lower() else "config_range_error"
+            exit_with_error(out, code, str(exc))
+        qnn_explicit = (quantize, half, int8)
+        half = qnn_precision == "fp16"
+        int8 = qnn_precision == "w8a16"
+    elif quantize is not None:
         precision = {"16": "fp16", "8": "int8", "32": "fp32"}.get(quantize.strip())
         if precision is None:
             exit_with_error(
@@ -143,17 +174,21 @@ def export_cmd(
             "max_det is only supported for ONNX embedded NMS; CoreML embedded "
             "NMS does not expose max_det.",
         )
-    if name is not None and fmt != "rknn":
+    if name is not None and fmt not in {"rknn", "qnn"}:
         exit_with_error(
             out,
             "config_unsupported",
-            "--name is currently an RKNN target option; use it with --format rknn.",
+            "--name is supported only with --format rknn or --format qnn.",
         )
-    if verify and fmt not in {"rknn", "axelera"}:
+    if verify_input is not None and (fmt != "qnn" or not verify):
+        exit_with_error(
+            out, "config_unsupported", "--verify-input requires --format qnn and --verify."
+        )
+    if verify and fmt not in {"rknn", "axelera", "qnn"}:
         exit_with_error(
             out,
             "config_unsupported",
-            "--verify is currently supported only with --format rknn or axelera.",
+            "--verify is currently supported only with --format rknn, axelera or qnn.",
         )
     if fmt == "axelera":
         # The format is INT8-only; report what is actually exported.
@@ -170,6 +205,28 @@ def export_cmd(
     loaded_model = load_model_or_exit(
         out, model=model, model_path=model_path, device=device
     )
+
+    if fmt == "qnn":
+        # The default precision follows the support registry for this model.
+        from libreyolo.export.qnn import resolve_qnn_precision_for_model
+
+        q_quantize, q_half, q_int8 = qnn_explicit
+        try:
+            qnn_precision = resolve_qnn_precision_for_model(
+                loaded_model.FAMILY,
+                getattr(loaded_model, "task", "detect"),
+                quantize=q_quantize,
+                half=q_half,
+                int8=q_int8,
+                target=qnn_target,
+                size=getattr(loaded_model, "size", None),
+                calibration=data is not None or fraction is not None,
+                warn=False,  # The exporter emits the warning once.
+            )
+        except ValueError as exc:
+            exit_with_error(out, "format_precision_unsupported", str(exc))
+        half = qnn_precision == "fp16"
+        int8 = qnn_precision == "w8a16"
 
     # Build export kwargs
     export_kwargs: dict = {
@@ -191,6 +248,15 @@ def export_cmd(
     if fmt == "rknn":
         export_kwargs["name"] = name or "rk3588"
         export_kwargs["verify"] = verify
+    if fmt == "qnn":
+        assert qnn_target is not None
+        assert qnn_precision is not None
+        export_kwargs["name"] = qnn_target.name
+        export_kwargs["quantize"] = qnn_precision
+        if verify:
+            export_kwargs["verify"] = True
+            if verify_input is not None:
+                export_kwargs["verify_input"] = verify_input
     if fmt == "axelera":
         export_kwargs["verify"] = verify
     parsed_imgsz = None
@@ -270,19 +336,30 @@ def export_cmd(
         if isinstance(getattr(loaded_model, "input_profile", None), dict)
         else model_channels(loaded_model)
     )
+    input_shape = (
+        [batch, input_h, input_w, channels]
+        if fmt == "qnn"
+        else [batch, channels, input_h, input_w]
+    )
     data_out = {
         "source_model": model,
         "model_family": loaded_model.FAMILY,
         "format": fmt,
         "output_path": str(output_path),
         "file_size_mb": round(size_mb, 1),
-        "input_shape": [batch, channels, input_h, input_w],
+        "input_shape": input_shape,
         "dynamic": dynamic,
         "half": half,
         "int8": int8,
     }
     if fmt == "rknn":
         data_out["target"] = name or "rk3588"
+        data_out["verified"] = verify
+    if fmt == "qnn":
+        assert qnn_target is not None
+        assert qnn_precision is not None
+        data_out["target"] = qnn_target.name
+        data_out["precision"] = qnn_precision
         data_out["verified"] = verify
     if fmt == "axelera":
         data_out["target"] = "metis"
@@ -292,8 +369,15 @@ def export_cmd(
         data_out["_human_text"] = (
             f"Exported {loaded_model.FAMILY}-{loaded_model.size} to {fmt.upper()}: "
             f"{output_path} ({size_mb:.1f} MB)\n"
-            f"  Input: [{batch}, {channels}, {input_h}, {input_w}], "
+            f"  Input: {input_shape}, "
             f"dynamic={dynamic}, half={half}, int8={int8}"
         )
+
+        if fmt == "qnn":
+            data_out["_human_text"] += (
+                f"\n  Target: {qnn_target.description} ({qnn_target.name})"
+                f"\n  Precision: {qnn_precision.upper()}"
+                + ("\n  Detection verification passed" if verify else "")
+            )
 
     out.result(data_out)

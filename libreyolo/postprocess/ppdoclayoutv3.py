@@ -24,8 +24,12 @@ def reading_order_votes(order_logits: torch.Tensor) -> torch.Tensor:
     predicted to precede it, so sorting by vote gives the reading order.
     """
     scores = torch.sigmoid(order_logits)
-    return scores.triu(diagonal=1).sum(dim=1) + (1.0 - scores.transpose(1, 2)).tril(
-        diagonal=-1
+    q = scores.shape[-1]
+    idx = torch.arange(q, device=scores.device)
+    upper = (idx[:, None] < idx[None, :]).to(dtype=scores.dtype).unsqueeze(0)
+    lower = (idx[:, None] > idx[None, :]).to(dtype=scores.dtype).unsqueeze(0)
+    return (scores * upper).sum(dim=1) + (
+        (1.0 - scores.transpose(1, 2)) * lower
     ).sum(dim=1)
 
 

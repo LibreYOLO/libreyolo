@@ -1190,8 +1190,13 @@ class LibreRFDETR(BaseModel):
     # Public API
     # =========================================================================
 
-    def export(self, format: str = "onnx", *, opset: int = 17, **kwargs) -> str:
+    def export(
+        self, format: str = "onnx", *, opset: int | None = None, **kwargs
+    ) -> str:
         """Export model. RF-DETR requires opset >= 17 for LayerNormalization."""
+        fmt_lower = str(format).lower()
+        if opset is None and fmt_lower != "qnn":
+            opset = 17
         if kwargs.get("imgsz") is not None:
             kwargs["imgsz"] = self._validate_imgsz(
                 kwargs["imgsz"],
@@ -1200,7 +1205,7 @@ class LibreRFDETR(BaseModel):
         export_imgsz = kwargs.get("imgsz", self._get_input_size())
         native_obb_canvas = export_imgsz in {384, (384, 384)}
         if (
-            str(format).lower() == "executorch"
+            fmt_lower == "executorch"
             and self._is_obb
             and not native_obb_canvas
         ):
@@ -1209,7 +1214,9 @@ class LibreRFDETR(BaseModel):
                 "Other sizes retain an antialiased bicubic positional-embedding "
                 "resize that ExecuTorch 1.2 cannot lower."
             )
-        return super().export(format, opset=opset, **kwargs)
+        if opset is not None:
+            kwargs["opset"] = opset
+        return super().export(format, **kwargs)
 
     def val(self, *args, workers: int = 0, **kwargs) -> Dict:
         """Run RF-DETR validation with a Windows-safe worker default.

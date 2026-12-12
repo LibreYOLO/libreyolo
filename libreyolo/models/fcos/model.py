@@ -150,9 +150,9 @@ class LibreFCOS(BaseModel):
         **kwargs,
     ) -> str:
         export_format = format.lower()
-        if opset is None and export_format != "axelera":
+        if opset is None and export_format not in {"axelera", "qnn"}:
             # Every validated FCOS format was measured at opset 18; Axelera
-            # takes opset 14-17 and chooses its own.
+            # and QNN choose their own target opset.
             opset = 18
         if export_format in {"onnx", "openvino"}:
             if kwargs.get("dynamic") is False:
