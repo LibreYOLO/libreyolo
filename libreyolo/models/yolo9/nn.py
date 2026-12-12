@@ -437,6 +437,8 @@ class YOLO9Head(nn.Module):
         strides: Sequence[int] = (8, 16, 32),
         use_group: bool = True,
         class_neck: Optional[int] = None,
+        num_keypoints: int = 0,
+        keypoint_dim: int = 3,
     ):
         super().__init__()
         in_channels = [int(c) for c in in_channels]
@@ -452,6 +454,25 @@ class YOLO9Head(nn.Module):
         self.strides = tuple(int(s) for s in strides)
         self.export = False
         self.groups = 4 if use_group else 1
+        # Pose branch: 0 = detect-only head (byte-identical state dict to the
+        # historical detect heads). num_keypoints > 0 adds one keypoint tower
+        # per level predicting per-keypoint offsets (+ visibility logits when
+        # keypoint_dim == 3), anchored at the same cell centres as the boxes.
+        self.num_keypoints = int(num_keypoints)
+        self.keypoint_dim = int(keypoint_dim)
+        if self.num_keypoints <= 0:
+            self.num_keypoints = 0
+            self.keypoint_dim = 3
+        elif self.keypoint_dim not in (2, 3):
+            raise ValueError(
+                f"keypoint_dim must be 2 or 3, got {self.keypoint_dim}"
+            )
+        # Per-keypoint output fields of the final 1x1 conv: dx, dy (+ vis logit).
+        self.kpt_channels_per_kpt = 2 + (1 if self.num_keypoints and self.keypoint_dim == 3 else 0)
+        # OKS sigmas for the keypoint regression loss; None falls back to the
+        # dataset defaults (COCO-17 sigmas for 17 keypoints). The trainer sets
+        # this from the dataset config before the first training step.
+        self.pose_oks_sigmas = None
 
         first_neck = in_channels[0]
         self.anchor_neck = max(
@@ -464,6 +485,9 @@ class YOLO9Head(nn.Module):
         self.anchor_convs = self.build_anchor_convs(in_channels)
         self.class_convs = self.build_class_convs(
             in_channels, self.class_neck, self.num_classes
+        )
+        self.kpt_convs = (
+            self.build_kpt_convs(in_channels) if self.num_keypoints else None
         )
         self.anchor2vec = Anchor2Vec(reg_max=self.reg_max)
         self.init_bias()
@@ -503,13 +527,40 @@ class YOLO9Head(nn.Module):
             for c in in_channels
         )
 
+    def build_kpt_convs(self, in_channels: Sequence[int]) -> nn.ModuleList:
+        """Keypoint towers: Conv 3x3, Conv 3x3, 1x1 to ``K * fields`` channels.
+
+        LibreYOLO-original design (no upstream YOLOv9 pose exists): the tower
+        width follows the P3 level width, mirroring the box and class towers,
+        and the final 1x1 emits, per keypoint, the ``dx`` / ``dy`` offsets in
+        grid units plus a visibility logit when ``keypoint_dim == 3``. The
+        offsets decode exactly like the box sides: ``anchor + offset * stride``.
+        """
+        neck = int(self.in_channels[0])
+        out_channels = self.num_keypoints * self.kpt_channels_per_kpt
+        return nn.ModuleList(
+            nn.Sequential(
+                Conv(int(c), neck, 3),
+                Conv(neck, neck, 3),
+                nn.Conv2d(neck, out_channels, 1),
+            )
+            for c in in_channels
+        )
+
     @torch.no_grad()
     def init_bias(self) -> None:
-        """MultimediaTechLab bias init: box logits 1.0, class logits -10."""
+        """MultimediaTechLab bias init: box logits 1.0, class logits -10.
+
+        Keypoint towers start at zero, so a fresh pose head predicts each
+        keypoint at its anchor centre before training.
+        """
         for tower in self.anchor_convs:
             tower[-1].bias.fill_(1.0)
         for tower in self.class_convs:
             tower[-1].bias.fill_(-10.0)
+        if self.kpt_convs is not None:
+            for tower in self.kpt_convs:
+                tower[-1].bias.zero_()
 
     def set_num_classes(self, num_classes: int) -> None:
         """Swap only the final 1x1 class convs for a new class count.
@@ -526,6 +577,35 @@ class YOLO9Head(nn.Module):
             for tower in self.class_convs:
                 tower[-1].bias.fill_(-10.0)
         self.num_classes = num_classes
+        self._loss_fn = None
+
+    def set_num_keypoints(
+        self, num_keypoints: int, keypoint_dim: Optional[int] = None
+    ) -> None:
+        """Rebuild the keypoint towers for a new keypoint count / field count.
+
+        Used when fine-tuning a pose checkpoint onto a dataset with a different
+        ``kpt_shape``. The box and class towers are untouched (transfer
+        learning); the keypoint towers are re-initialised and the cached loss
+        is dropped.
+        """
+        num_keypoints = int(num_keypoints)
+        keypoint_dim = int(keypoint_dim) if keypoint_dim is not None else self.keypoint_dim
+        if keypoint_dim not in (2, 3):
+            raise ValueError(f"keypoint_dim must be 2 or 3, got {keypoint_dim}")
+        if num_keypoints == self.num_keypoints and keypoint_dim == self.keypoint_dim:
+            return
+        device = self._device()
+        self.num_keypoints = num_keypoints
+        self.keypoint_dim = keypoint_dim
+        self.kpt_channels_per_kpt = 2 + (1 if num_keypoints and keypoint_dim == 3 else 0)
+        if num_keypoints <= 0:
+            self.kpt_convs = None
+        else:
+            self.kpt_convs = self.build_kpt_convs(self.in_channels).to(device)
+            with torch.no_grad():
+                for tower in self.kpt_convs:
+                    tower[-1].bias.zero_()
         self._loss_fn = None
 
     # ------------------------------------------------------------------
@@ -550,6 +630,56 @@ class YOLO9Head(nn.Module):
             torch.cat((anchor_conv(feat), class_conv(feat)), 1)
             for feat, anchor_conv, class_conv in zip(features, anchor_convs, class_convs)
         ]
+
+    def branch_kpt_outputs(self, features: Sequence[Tensor]) -> List[Tensor]:
+        """Per level keypoint maps: ``(B, K * fields, H, W)``.
+
+        Channel layout is per-keypoint interleaved ``[dx, dy, (vis), ...]``,
+        matching the dataset label row order ``kx1 ky1 v1 kx2 ...``.
+        """
+        if self.kpt_convs is None:
+            raise RuntimeError(
+                "YOLO9Head has no keypoint towers; build the head with "
+                "num_keypoints > 0"
+            )
+        if len(features) != len(self.kpt_convs):
+            raise ValueError(
+                f"YOLO9Head got {len(features)} feature levels for "
+                f"{len(self.kpt_convs)} keypoint towers"
+            )
+        return [kpt_conv(feat) for feat, kpt_conv in zip(features, self.kpt_convs)]
+
+    def decode_keypoints(self, kpt_maps: Sequence[Tensor]) -> Tensor:
+        """Raw keypoint maps -> ``(B, N, K, 3)`` image-pixel xy + visibility.
+
+        Offsets are in grid units like the box sides: the decoded keypoint is
+        ``anchor + offset * stride`` at the same cell centres the boxes use.
+        The visibility column is the sigmoid of the third field, or ones when
+        the head carries no visibility channels (``keypoint_dim == 2``).
+        """
+        per = self.kpt_channels_per_kpt
+        batch = kpt_maps[0].shape[0]
+        flat = torch.cat([level.flatten(2) for level in kpt_maps], dim=2)
+        # (B, K, per, N); the per-keypoint groups stay in channel order.
+        vals = flat.reshape(batch, self.num_keypoints, per, -1)
+        anchors, strides = self._anchor_grid_for(kpt_maps, flat)
+        offsets = vals[:, :, :2, :]  # (B, K, 2, N) in grid units
+        coords = (
+            anchors.view(1, 1, 2, -1) + offsets * strides.view(1, 1, 1, -1)
+        )  # (B, K, 2, N) pixels
+        if per == 3:
+            vis = vals[:, :, 2, :].sigmoid()  # (B, K, N)
+        else:
+            vis = torch.ones(
+                (batch, self.num_keypoints, flat.shape[2]),
+                dtype=coords.dtype,
+                device=coords.device,
+            )
+        # -> (B, N, K, 3)
+        return torch.cat(
+            (coords.permute(0, 3, 1, 2), vis.permute(0, 2, 1).unsqueeze(-1)),
+            dim=-1,
+        )
 
     def decode(self, raw: Sequence[Tensor]) -> Tensor:
         """Raw level maps -> ``(B, 4 + nc, N)`` xyxy pixel boxes then sigmoid scores.
@@ -650,15 +780,29 @@ class YOLO9Head(nn.Module):
         """Lazily build (or rebuild on a device change) this head's loss."""
         device = torch.device(device)
         if self._loss_fn is None or self._loss_fn.device != device:
-            from .loss import YOLO9Loss
+            if self.num_keypoints:
+                from .pose_loss import YOLO9PoseLoss
 
-            self._loss_fn = YOLO9Loss(
-                num_classes=self.num_classes,
-                reg_max=self.reg_max,
-                strides=list(self.strides),
-                image_size=None,
-                device=device,
-            )
+                self._loss_fn = YOLO9PoseLoss(
+                    num_keypoints=self.num_keypoints,
+                    keypoint_dim=self.keypoint_dim,
+                    num_classes=self.num_classes,
+                    oks_sigmas=self.pose_oks_sigmas,
+                    reg_max=self.reg_max,
+                    strides=list(self.strides),
+                    image_size=None,
+                    device=device,
+                )
+            else:
+                from .loss import YOLO9Loss
+
+                self._loss_fn = YOLO9Loss(
+                    num_classes=self.num_classes,
+                    reg_max=self.reg_max,
+                    strides=list(self.strides),
+                    image_size=None,
+                    device=device,
+                )
         return self._loss_fn
 
     def forward(
@@ -673,10 +817,16 @@ class YOLO9Head(nn.Module):
                 raise ValueError("YOLO9Head needs img_size=(W, H) when targets are given")
             loss_fn = self._get_loss_fn(raw[0].device)
             loss_fn.update_anchors(list(img_size))
+            if self.num_keypoints:
+                return loss_fn(raw, self.branch_kpt_outputs(features), targets)
             return loss_fn(raw, targets)
         if self.training:
             return raw
-        return self.decode(raw), raw
+        decoded = self.decode(raw)
+        if self.num_keypoints:
+            keypoints = self.decode_keypoints(self.branch_kpt_outputs(features))
+            return decoded, raw, keypoints
+        return decoded, raw
 
 
 def _is_compiling() -> bool:
@@ -1117,6 +1267,8 @@ class LibreYOLO9Model(nn.Module):
         reg_max=16,
         nb_classes=80,
         img_size=640,
+        num_keypoints=0,
+        keypoint_dim=3,
     ):
         """
         Initialize YOLOv9 model.
@@ -1126,6 +1278,8 @@ class LibreYOLO9Model(nn.Module):
             reg_max: Regression max value for DFL
             nb_classes: Number of classes
             img_size: Input image size
+            num_keypoints: Keypoint count for pose heads (0 = detection).
+            keypoint_dim: 3 for xyv pose labels, 2 for xy-only ones.
         """
         super().__init__()
 
@@ -1138,27 +1292,45 @@ class LibreYOLO9Model(nn.Module):
         self.nc = nb_classes
         self.reg_max = reg_max
         self.img_size = img_size
+        self.num_keypoints = int(num_keypoints) if num_keypoints else 0
+        self.keypoint_dim = int(keypoint_dim)
 
         cfg = YOLO9_CONFIGS[config]
 
         self.backbone = Backbone9(config)
         self.neck = Neck9(config)
 
-        # Detection head - use exact channels from config
-        self.head = self._build_head(cfg["head_channels"], nb_classes)
+        # Detection (or pose) head - use exact channels from config. The PGI
+        # auxiliary branch stays detection-only: it is never built for a pose
+        # head.
+        self.head = self._build_head(
+            cfg["head_channels"],
+            nb_classes,
+            num_keypoints=self.num_keypoints,
+            keypoint_dim=self.keypoint_dim,
+        )
         # Built only when training with PGI. Inference checkpoints stay
         # single-head so a 1.6 upgrade does not change the exported graph.
         self.aux = None
         self.aux_head = None
         self.aux_weight = 0.0
 
-    def _build_head(self, head_channels: Sequence[int], nb_classes: int) -> YOLO9Head:
+    def _build_head(
+        self,
+        head_channels: Sequence[int],
+        nb_classes: int,
+        *,
+        num_keypoints: int = 0,
+        keypoint_dim: int = 3,
+    ) -> YOLO9Head:
         return YOLO9Head(
             head_channels,
             nb_classes,
             reg_max=self.reg_max,
             strides=(8, 16, 32),
             class_neck=default_class_neck(head_channels[0], nb_classes),
+            num_keypoints=num_keypoints,
+            keypoint_dim=keypoint_dim,
         )
 
     @property
@@ -1178,6 +1350,11 @@ class LibreYOLO9Model(nn.Module):
         its head; checkpoint loaders use it to match the stored branch.
         """
         self.aux_weight = float(weight)
+        if self.head.num_keypoints:
+            raise ValueError(
+                "The PGI auxiliary branch is detection-only and cannot be "
+                "attached to a YOLO9 pose head"
+            )
         if self.aux is not None and branch in (None, self.aux_branch):
             return self
         supported = supported_aux_branches(self.config)
@@ -1257,7 +1434,14 @@ class LibreYOLO9Model(nn.Module):
         # Neck
         n3, n4, n5 = self.neck(p3, p4, p5)
 
-        # Detection head
+        # Detection head. A pose head computes its loss whenever targets are
+        # given, eval included, so the validation-loss pass can run under
+        # eval() (frozen BatchNorm) like the YOLO-NAS pose trainer does. The
+        # detect loss keeps the historical training-only gate.
+        if targets is not None and self.head.num_keypoints:
+            img_size = (x.shape[3], x.shape[2])  # (W, H)
+            return self.head([n3, n4, n5], targets=targets, img_size=img_size)
+
         if self.training and targets is not None:
             # Pass image size for anchor generation
             img_size = (x.shape[3], x.shape[2])  # (W, H)
@@ -1276,19 +1460,29 @@ class LibreYOLO9Model(nn.Module):
             return output
 
         # Inference mode
-        y, x_list = output
+        if self.head.num_keypoints:
+            y, x_list, keypoints = output
+        else:
+            y, x_list = output
+            keypoints = None
 
-        # Export mode: return only the prediction tensor for ONNX/TorchScript
+        # Export mode: return only the prediction tensor for ONNX/TorchScript.
+        # A pose head exports the decoded keypoint tensor beside the boxes.
         if self.head.export:
+            if keypoints is not None:
+                return y, keypoints
             return y
 
-        return {
+        result = {
             "predictions": y,  # (batch, 4+nc, total_anchors)
             "raw_outputs": x_list,
             "x8": {"features": n3},
             "x16": {"features": n4},
             "x32": {"features": n5},
         }
+        if keypoints is not None:
+            result["keypoints"] = keypoints  # (batch, anchors, K, 3)
+        return result
 
 
 __all__ = [
