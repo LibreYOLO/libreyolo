@@ -20,6 +20,7 @@ _E2E = Path(__file__).resolve().parents[1] / "e2e" / "test_qnn.py"
 # list name -> (tasks, precision, index of the target arg or None for FP16 at 79)
 _LISTS = {
     "_FP16_DETECTORS": (("detect",), "fp16", None),
+    "_W8A8_DETECTORS": (("detect",), "w8a8", 3),
     "_W8A16_DETECTORS": (("detect",), "w8a16", 3),
     "_FP16_SEG_MODELS": (("segment",), "fp16", None),
     "_W8A16_SEG_MODELS": (("segment",), "w8a16", 3),
@@ -105,10 +106,9 @@ def _have(pairs: set[tuple[str, str]]) -> set[str]:
     for prec, target in pairs:
         if prec == "fp16":
             have.add("fp16")
-        elif target in _V68_TARGETS:
-            have.add("w8a16_v68")
-        else:
-            have.add("w8a16_v69")
+        elif prec in {"w8a8", "w8a16"}:
+            generation = "v68" if target in _V68_TARGETS else "v69"
+            have.add(f"{prec}_{generation}")
     return have
 
 
@@ -139,3 +139,15 @@ def test_every_validated_qnn_claim_has_a_parity_test():
         "Validated QNN rows without a matching parity test in tests/e2e/test_qnn.py "
         "(add the e2e case or lower the claim in support.py):\n  " + "\n  ".join(missing)
     )
+
+def test_w8a8_has_independent_parity_cases():
+    from libreyolo.export.qnn import QNN_TARGETS
+    from libreyolo.export.support import QNN_W8A8_SIZES, qnn_w8a8_size
+
+    coverage = _coverage()
+    for family in QNN_W8A8_SIZES:
+        have = _have(coverage[(family, "detect")])
+        assert "w8a8_v69" in have
+        if qnn_w8a8_size(family, "detect", QNN_TARGETS["qcs6490"]):
+            assert "w8a8_v68" in have
+    assert "w8a16_v68" not in _have({("w8a8", "68")})

@@ -57,3 +57,15 @@ def test_formats_exposes_physical_rb3_limit_without_transformers(monkeypatch):
     targets = _formats("--family", "rfdetr")["qnn"]["targets"]
     assert "QNN_COMMON_ERROR_MEM_ALLOC" in targets["qcs6490"]["w8a16_limits_by_size"]["n"]
     assert "w8a16_limits_by_size" not in targets["79"]
+
+
+def test_w8a8_sizes_are_distinct_from_w8a16_support():
+    assert _formats("--family", "yolo9")["qnn"]["targets"]["79"]["w8a8_size"] == "t"
+    assert _formats("--family", "yolonas")["qnn"]["targets"]["79"]["w8a8_size"] == "s"
+    assert _formats("--family", "rfdetr")["qnn"]["targets"]["79"]["w8a8_size"] == "n"
+    assert (
+        _formats("--family", "rfdetr", "--task", "segment")["qnn"]["targets"]["79"][
+            "w8a8_size"
+        ]
+        is None
+    )
