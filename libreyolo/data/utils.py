@@ -414,8 +414,9 @@ def load_data_config(
         Dictionary with dataset configuration including:
         - path: Dataset root path
         - train/val/test: Resolved paths (directory or .txt file)
-        - {split}_img_files: List of resolved image paths (when discoverable)
-        - {split}_label_files: List of resolved label paths (when discoverable)
+        - {split}_img_files: List of resolved image paths (when discoverable;
+          not set for a split with a COCO JSON, which lists its own images)
+        - {split}_label_files: List of resolved label paths (same rule)
         - {split}_annotation_file: Resolved COCO JSON path (when configured)
         - names: Class names list, or dict keyed by int class id
         - nc: Number of classes
@@ -454,6 +455,10 @@ def load_data_config(
     if autodownload:
         config = check_dataset(config, yaml_path, allow_scripts=allow_scripts)
 
+    # A split with a COCO JSON lists its own images; its image root can be a
+    # large shared folder, so it is not scanned (#1078).
+    _resolve_coco_annotation_paths(config, dataset_path)
+
     # Resolve train/val/test paths and pre-compute image lists when possible.
     for split in ("train", "val", "test"):
         if split in config and config[split]:
@@ -473,6 +478,18 @@ def load_data_config(
                     else dataset_path / split_path_obj
                 )
                 config[split] = str(split_path)
+
+            if config.get(f"{split}_annotation_file"):
+                if not isinstance(split_path, list) and not Path(split_path).exists():
+                    logger.warning(
+                        "Image directory for COCO split '%s' not found at %s "
+                        "(dataset root %s, from %s).",
+                        split,
+                        split_path,
+                        dataset_path,
+                        yaml_path,
+                    )
+                continue
 
             img_files = []
             try:
@@ -494,8 +511,6 @@ def load_data_config(
                     yaml_path,
                     f": {search_error}" if search_error else ".",
                 )
-
-    _resolve_coco_annotation_paths(config, dataset_path)
 
     # Keep 'root' for backward compatibility
     config["root"] = str(dataset_path)

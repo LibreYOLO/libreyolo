@@ -7,7 +7,11 @@ from typing import Iterator, Tuple, Union
 import cv2
 import numpy as np
 
-from libreyolo.data.utils import load_data_config, get_img_files
+from libreyolo.data.utils import (
+    get_coco_annotation_file,
+    get_img_files,
+    load_data_config,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -89,11 +93,25 @@ class CalibrationDataLoader:
         # Get train images (preferred for calibration - more diverse) or val
         root = Path(data_config.get("path", "."))
 
-        # Check for pre-resolved image files (from .txt format datasets)
-        if "train_img_files" in data_config:
-            self.img_files = [Path(f) for f in data_config["train_img_files"]]
-        elif "val_img_files" in data_config:
-            self.img_files = [Path(f) for f in data_config["val_img_files"]]
+        # Use the pre-resolved image list of train, else val. A split with a
+        # COCO JSON has none (load_data_config does not scan it), so its
+        # folder is scanned here to keep train first.
+        self.img_files = []
+        for split in ("train", "val"):
+            listed = data_config.get(f"{split}_img_files")
+            if (
+                not listed
+                and get_coco_annotation_file(data_config, split)
+                and data_config.get(split)
+            ):
+                try:
+                    # load_data_config already joined the split onto the root.
+                    listed = get_img_files(data_config[split])
+                except (FileNotFoundError, ValueError):
+                    listed = None
+            if listed:
+                self.img_files = [Path(f) for f in listed]
+                break
         else:
             # Resolve from directory/file path - prefer train for more diversity
             train_path = data_config.get("train") or data_config.get("val")

@@ -233,6 +233,9 @@ before 1.4.0 are documented in the
 
 ### Fixed
 
+- **Training and validation with COCO JSON annotations no longer list every file in the image folder first.**
+  `load_data_config` scanned the image directory of each split even when the split had a COCO JSON under `annotations:`, then the COCO loader ignored that list and took the images from the JSON. On a large image root shared by several splits this added minutes to every run (#1078). A split with a COCO JSON is no longer scanned (a missing image directory still logs a warning), so `{split}_img_files` and `{split}_label_files` are not set for it. LibreLabel still lists the images of such a split, and INT8 calibration still takes the train images when train is a COCO split.
+
 - **D-FINE, DEIM, EC and LoopDVR models no longer stay in training mode after loading a checkpoint with another class count.**
   `LibreYOLO()` builds these families with 80 classes and lets the loader rebuild the head for the checkpoint's own count; the rebuilt module came back in training mode, so `predict()` ran the training-only decoder paths and dropout (on the D-FINE-seg keypoint model it returned fewer detections than upstream). Loading now leaves the model in eval mode, as the shared loader does.
 

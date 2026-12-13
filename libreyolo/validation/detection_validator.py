@@ -256,7 +256,8 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             if img_files_key in data_cfg:
                 img_files = data_cfg[img_files_key]
                 label_files = data_cfg.get(label_files_key)
-            else:
+            elif not explicit_coco_annotation:
+                # A COCO split's JSON lists its images (#1078).
                 split_path_str = data_cfg.get(
                     self.config.split, f"images/{self.config.split}"
                 )
