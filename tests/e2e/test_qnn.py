@@ -1858,6 +1858,14 @@ def test_qnn_w8a8_detector_export(family, size, weight_name, target, tmp_path):
     meta = _read_metadata(artifact)
     if family == "rfdetr":
         assert "output_layout" not in meta
+        # Plain W8A8 moved the dog box to IoU 0.88 on the v79 simulator. With
+        # the 16-bit residual stream, decoder and heads, the confident native
+        # boxes stay at IoU 0.98 or more.
+        native = model.predict(str(image), conf=0.5)
+        _, matched, _ = match_detections(
+            native, runtime.predict(str(image), conf=0.25), iou_threshold=0.93
+        )
+        assert matched == len(native) >= 3
     else:
         layout_family = "yolo9" if family == "yolo9_e2e" else family
         assert meta["output_layout"] == f"{layout_family}_raw_heads_v1"

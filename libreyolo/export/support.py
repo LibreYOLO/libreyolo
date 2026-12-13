@@ -5673,6 +5673,8 @@ QNN_W8A8_SIZES = {
 
 def qnn_w8a8_sizes(family: str, task: str, target) -> tuple[str, ...]:
     """Sizes offered for this chip, shared by export and the formats list."""
+    # The RB3 Gen 2 (qcs6490) failed to allocate the all-8-bit and the
+    # mixed-precision RF-DETRn W8A8 contexts with QNN_COMMON_ERROR_MEM_ALLOC.
     if task != "detect" or (family == "rfdetr" and target.htp_arch == "68"):
         return ()
     return QNN_W8A8_SIZES.get(family, ())

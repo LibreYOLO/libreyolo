@@ -93,7 +93,7 @@ For supported detectors, `quantize="w8a8"` or `quantize=8` selects signed
 8-bit weights and unsigned 8-bit activations. The existing `int8=True`
 shorthand still selects W8A16 when used alone. Start with FP16 or W8A16
 when accuracy matters. Check W8A8 on your own held-out images before
-deploying it, especially for RF-DETRn.
+deploying it.
 
 ```python
 artifact = model.export(
@@ -119,6 +119,13 @@ on the host using the
 [raw-head contract](adr/0034-npu-raw-head-export-contract.md). A single
 8-bit scale for both pixel coordinates and probabilities would erase
 confidence differences. RF-DETRn keeps its separate boxes and logits.
+
+RF-DETRn W8A8 is mixed precision. The DINOv2 patch embedding, the
+residual stream (residual adds, layer scales, LayerNorms and the output
+norms), the decoder and the heads keep 16-bit activations. The backbone
+linears, attention, MLPs, the projector and the query selection use 8-bit
+activations. Convolution, linear and MatMul weights stay 8-bit. See
+[W8A8 detection checks](#w8a8-detection-checks) for the measurements.
 
 ### Verify a detector before deployment
 
@@ -300,7 +307,9 @@ with an actionable error before tracing.
    (falling back gracefully to the already shape-inferred graph if ORT's
    symbolic shape inference fails), and applies QNN QDQ quantization with
    per-channel `QInt8` weights and `QUInt16` or `QUInt8` activations (`per_channel=True` by
-   default). Calibration resizes aspect-preserving depth inputs to the static
+   default). RF-DETRn W8A8 keeps `QUInt16` activations on the nodes listed in
+   [Try 8-bit activations](#try-8-bit-activations) and converts where the
+   two widths meet. Calibration resizes aspect-preserving depth inputs to the static
    canvas. For restoration, it center-crops oversized dimensions and uses the
    runtime padding for smaller images to preserve texture and noise.
    FP16 mode skips this step and sets `enable_htp_fp16_precision="1"`.
@@ -403,10 +412,12 @@ full NPU offload. Use `prepare_aihub()` for testing the compiled context.
 
 The same compiled contexts were run on the simulator and through AI Hub.
 On the Galaxy S25, YOLO9t and YOLO-NASs each matched 4/4 PyTorch detections
-on the fixture. RF-DETRn matched 4/5. On the RB3 Gen 2, both CNNs matched
+on the fixture. The mixed-precision RF-DETRn graph matched 5/5 with mean
+IoU 0.972. On the RB3 Gen 2, both CNNs matched
 4/4. The CLI-exported YOLO9t also matched 4/4 on VENTUNO Q. The RB3 could
-not allocate the RF-DETRn context, so RF-DETRn W8A8 is limited to HTP v69
-and newer. All six successful runs matched the simulator detections after
+not allocate the RF-DETRn context (`QNN_COMMON_ERROR_MEM_ALLOC`) for
+either the all-8-bit or the mixed graph, so RF-DETRn W8A8 is limited to
+HTP v69 and newer. All six successful runs matched the simulator detections after
 `decode_aihub()`. Test the simulator with
 `pytest -m "" tests/e2e/test_qnn.py -k w8a8_detector_export`.
 
@@ -414,13 +425,15 @@ and newer. All six successful runs matched the simulator detections after
 | --- | ---: | ---: |
 | YOLO9t | 2.455 ms | 0.983 ms |
 | YOLO-NASs | 2.023 ms | 0.930 ms |
-| RF-DETRn | 9.488 ms | 6.973 ms |
+| RF-DETRn | 9.488 ms | 8.566 ms |
 
 Times are [AI Hub estimated inference times](https://workbench.aihub.qualcomm.com/docs/hub/howitworks-inference.html)
 for batch one, converted from microseconds. The W8A8 CNN graphs leave
 box decoding to the host. Their timings exclude this work, image preprocessing
 and NMS. The W8A16 CNN graphs include box decoding. These are different
 graph boundaries, so measure end-to-end latency in the application.
+The RF-DETRn W8A8 time is for the mixed-precision graph. An all-8-bit
+RF-DETRn graph profiled at 6.973 ms.
 
 With four COCO8 training images for calibration, the v79 simulator gave
 the following mAP50–95 on the 120 COCO128 images outside COCO8. Batch size
@@ -431,10 +444,25 @@ earlier runs on the same weights and split. These are small-sample results.
 | --- | ---: | ---: | ---: |
 | YOLO9t | 46.39 | 45.07 | 41.10 |
 | YOLO-NASs | 56.94 | 55.89 | 54.82 |
-| RF-DETRn | 57.74 | 57.51 | 39.46 |
+| RF-DETRn | 57.74 | 57.51 | 55.59 |
 
-**Prefer W8A16 or FP16 for RF-DETRn.** W8A8 passed single-image
-verification but scored 18.05 mAP points below W8A16 on this sample.
+**RF-DETRn mixed precision.** With all activations at 8 bits, RF-DETRn
+scored 39.46 on the simulator, 18.05 points below W8A16. The
+RF-DETRn W8A8 graph now keeps the nodes listed in
+[Try 8-bit activations](#try-8-bit-activations) at 16 bits.
+The quantized ONNX graphs gave these
+mAP50–95 values on the CPU execution provider before compilation. The
+second sample is 400 COCO val2017 images.
+
+| RF-DETRn graph | 120 COCO128 images | 400 COCO val2017 images | Galaxy S25 time |
+| --- | ---: | ---: | ---: |
+| All 8-bit activations | 40.33 | 35.14 | 6.973 ms |
+| Mixed precision (W8A8 export) | 55.77 | 50.43 | 8.566 ms |
+| All 16-bit activations (W8A16) | 57.39 | 52.43 | 9.488 ms |
+
+Keeping the twelve backbone attention softmax outputs at 16 bits as well
+raised the CPU score to 56.28 and the simulator score to 55.71, but took
+10.792 ms on the Galaxy S25, slower than W8A16.
 
 YOLO9t reached 41.75 in a second W8A8 run with 64 COCO val2017 calibration
 images. Measure the effect of calibration on your own data.

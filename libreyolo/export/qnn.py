@@ -20,9 +20,10 @@ import importlib.util
 import inspect
 import json
 import logging
+import re
 import sys
 import tempfile
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -361,11 +362,6 @@ def resolve_qnn_precision_for_model(
     )
     if precision == "w8a8":
         _check_w8a8_support(family, task, size, target)
-        if warn and family == "rfdetr":
-            logger.warning(
-                "RF-DETRn W8A8 can substantially reduce detection accuracy. "
-                "Validate on held-out images or use W8A16 or FP16."
-            )
     if calibration and precision == "fp16":
         raise ValueError(
             "QNN FP16 does not use calibration. Remove data and fraction or "
@@ -2551,6 +2547,177 @@ def _shared_concat_range_overrides(
     return overrides
 
 
+# Elementwise operator inputs that ORT quantizes as weights rather than with
+# the activation type. Every other float initializer follows the activation
+# type of the operator that consumes it.
+_QNN_WEIGHT_INPUTS = frozenset(
+    {
+        ("Conv", 1),
+        ("Conv", 2),
+        ("Gemm", 1),
+        ("Gemm", 2),
+        ("MatMul", 1),
+        ("LayerNormalization", 1),
+        ("LayerNormalization", 2),
+    }
+)
+_RFDETR_W8A8_RESIDUAL = re.compile(r"/encoder/layer\.\d+/(Add|Add_1|layer_scale\d/Mul)$")
+
+
+def _rfdetr_w8a8_wide_nodes(onnx_path: str) -> set[str]:
+    """RF-DETR nodes that keep 16-bit activations in a W8A8 export.
+
+    Eight-bit activations erase the DINOv2 patch embedding, the residual
+    stream (residual Adds, layer-scale Muls, LayerNorms and the output norms
+    feeding the projector), the decoder and the detection heads. The decoder
+    sine position encoding divides by constants up to about 8660, which an
+    8-bit constant rounds to zero below about 17. The backbone linears,
+    attention and MLPs, the projector and the query selection stay 8-bit.
+    A 16-bit attention softmax made the Galaxy S25 graph slower than W8A16.
+    """
+    import onnx
+
+    graph = onnx.load(str(onnx_path), load_external_data=False).graph
+    graph_inputs = {i.name for i in graph.input}
+    producer = {o: n for n in graph.node for o in n.output if o}
+    consumers: dict[str, list[Any]] = {}
+    for node in graph.node:
+        for name in node.input:
+            if name:
+                consumers.setdefault(name, []).append(node)
+
+    # ORT fuses some exported nodes into generically named ones (Gemm_12).
+    # They inherit the module scope of an output tensor or of their producer.
+    scope: dict[str, str] = {}
+    for node in graph.node:
+        name = node.name if "/" in node.name else ""
+        name = name or next((o for o in node.output if "/" in o), "")
+        if not name:
+            name = next(
+                (scope[producer[i].name] for i in node.input if i in producer), ""
+            )
+        scope[node.name] = name
+
+    seeds = set()
+    wide = set()
+    for node in graph.node:
+        if any(i in graph_inputs for i in node.input):
+            continue
+        name = node.name
+        if "/encoder/encoder/embeddings/" in name or _RFDETR_W8A8_RESIDUAL.search(name):
+            seeds.add(name)
+        elif node.op_type == "LayerNormalization" and "/encoder/encoder/layernorm" in name:
+            seeds.add(name)
+        elif "/transformer/decoder/" in scope[name] or (
+            scope[name] and "/backbone/" not in scope[name] and "/transformer/" not in scope[name]
+        ):
+            wide.add(name)
+
+    # Keep each seed's output 16-bit up to the next compute operator.
+    by_name = {n.name: n for n in graph.node}
+    stack = list(seeds)
+    wide |= seeds
+    while stack:
+        node = by_name[stack.pop()]
+        for out in node.output:
+            for user in consumers.get(out, []):
+                if user.name not in wide:
+                    wide.add(user.name)
+                    if user.op_type in _QNN_LAYOUT_OPS:
+                        stack.append(user.name)
+    return wide
+
+
+def _clone_shared_constants(onnx_path: str, output_path: str) -> bool:
+    """Give each elementwise consumer its own copy of a shared float constant.
+
+    ORT quantizes such a constant with the activation type of its consumer,
+    so an 8-bit and a 16-bit consumer cannot share one initializer.
+    """
+    import onnx
+
+    model = onnx.load(str(onnx_path))
+    graph = model.graph
+    floats = {
+        i.name: i for i in graph.initializer if i.data_type == onnx.TensorProto.FLOAT
+    }
+    seen: dict[str, int] = {}
+    clones = []
+    for node in graph.node:
+        for idx, name in enumerate(node.input):
+            if name not in floats or (node.op_type, idx) in _QNN_WEIGHT_INPUTS:
+                continue
+            seen[name] = seen.get(name, 0) + 1
+            if seen[name] > 1:
+                clone = onnx.TensorProto()
+                clone.CopyFrom(floats[name])
+                clone.name = f"{name}__copy{seen[name]}"
+                clones.append(clone)
+                node.input[idx] = clone.name
+    if not clones:
+        return False
+    graph.initializer.extend(clones)
+    onnx.save(model, str(output_path))
+    return True
+
+
+def _mixed_activation_overrides(
+    onnx_path: str, wide: set[str]
+) -> dict[str, list[dict[str, Any]]]:
+    """Overrides that run exactly the ``wide`` nodes with 16-bit activations.
+
+    Every activation takes the type of its producer. Consumers of the other
+    width receive a converted copy. Float constants and LayerNorm parameters
+    follow their consumer, so each 16-bit node sees only 16-bit inputs.
+    """
+    import onnx
+    from onnxruntime.quantization import QuantType
+
+    u8, u16 = QuantType.QUInt8, QuantType.QUInt16
+    graph = onnx.load(str(onnx_path), load_external_data=False).graph
+    inits = {i.name: i for i in graph.initializer}
+    producer = {o: n for n in graph.node for o in n.output if o}
+    users: dict[str, list[str]] = {}
+    for node in graph.node:
+        for name in node.input:
+            if name and name not in inits:
+                users.setdefault(name, []).append(node.name)
+    outputs = {o.name for o in graph.output}
+
+    overrides: dict[str, list[dict[str, Any]]] = {}
+    for tensor, src in producer.items():
+        if src.op_type == "Constant":
+            continue
+        produced_wide = src.name in wide
+        other = {u for u in users.get(tensor, []) if (u in wide) != produced_wide}
+        if not produced_wide and not other:
+            continue
+        if tensor not in users and tensor not in outputs:
+            continue
+        entry: dict[str, Any] = {"quant_type": u16 if produced_wide else u8}
+        if other:
+            entry["convert"] = {
+                "quant_type": u8 if produced_wide else u16,
+                "recv_nodes": other,
+            }
+        overrides[tensor] = [entry]
+    for node in graph.node:
+        for idx, name in enumerate(node.input):
+            init = inits.get(name)
+            if init is None or init.data_type != onnx.TensorProto.FLOAT:
+                continue
+            if node.name in wide and (
+                (node.op_type, idx) not in _QNN_WEIGHT_INPUTS
+                or (node.op_type == "LayerNormalization" and idx in (1, 2))
+            ):
+                overrides[name] = [{"quant_type": u16}]
+    return overrides
+
+
+# Families whose W8A8 export keeps selected nodes at 16-bit activations.
+_QNN_W8A8_WIDE_NODES = {"rfdetr": _rfdetr_w8a8_wide_nodes}
+
+
 def _sanitize_nonfinite_constants_for_qnn(
     onnx_path: str,
     output_path: str | None = None,
@@ -2867,8 +3034,13 @@ def _quantize_qnn_int8(
     share_concat_layout_qparams: bool = False,
     balance_kernels: bool = False,
     precision: str = "w8a16",
+    wide_activation_nodes: Callable[[str], set[str]] | None = None,
 ) -> str:
-    """Quantize an FP32 ONNX graph with signed weights and unsigned activations."""
+    """Quantize an FP32 ONNX graph with signed weights and unsigned activations.
+
+    For W8A8, ``wide_activation_nodes`` maps the graph to quantize to the node
+    names that keep 16-bit activations.
+    """
     from onnxruntime.quantization import QuantType, quantize
     from onnxruntime.quantization.execution_providers.qnn import (
         get_qnn_qdq_config,
@@ -2954,6 +3126,31 @@ def _quantize_qnn_int8(
         else str(preprocess_input)
     )
 
+    wide: set[str] = set()
+    if precision == "w8a8" and wide_activation_nodes is not None:
+        cloned = fp32_path.with_name(f"{fp32_path.stem}_w8a8_constants.onnx")
+        if _clone_shared_constants(source_path, str(cloned)):
+            source_path = str(cloned)
+        wide = wide_activation_nodes(source_path)
+    groups = _concat_layout_chain_groups(source_path) if share_concat_layout_qparams else []
+    wide_groups: list[list[str]] = []
+    if wide and groups:
+        # HTP gives a layout-chain Concat group one encoding, so its producers
+        # share one activation width.
+        import onnx
+
+        graph = onnx.load(source_path, load_external_data=False).graph
+        producer = {o: n.name for n in graph.node for o in n.output if o}
+        members = [{producer[t] for t in group if t in producer} for group in groups]
+        changed = True
+        while changed:
+            changed = False
+            for names in members:
+                if names & wide and not names <= wide:
+                    wide |= names
+                    changed = True
+        wide_groups = [g for g, names in zip(groups, members) if names & wide]
+
     input_name = _first_input_name(source_path)
     expected_hw = _first_input_spatial_hw(source_path, nhwc=nhwc)
     excluded_list = list(nodes_to_exclude) if nodes_to_exclude else None
@@ -2963,6 +3160,11 @@ def _quantize_qnn_int8(
         excluded_nodes=set(excluded_list) if excluded_list else None,
         activation_type=activation_type,
     )
+    if wide:
+        logger.info(
+            "Keeping %d of the W8A8 graph's nodes at 16-bit activations", len(wide)
+        )
+        ln_overrides.update(_mixed_activation_overrides(source_path, wide))
     with _QnnCalibrationDataReader(
         calibration_data,
         input_name=input_name,
@@ -2987,25 +3189,29 @@ def _quantize_qnn_int8(
 
         quantize_with(ln_overrides)
 
-        if share_concat_layout_qparams:
-            groups = _concat_layout_chain_groups(source_path)
-            concat_overrides = (
-                _shared_concat_range_overrides(
-                    groups,
-                    _qdq_activation_qparams(quantized_onnx_path),
-                    qmax=255 if precision == "w8a8" else 65535,
-                )
-                if groups
-                else {}
-            )
+        if groups:
+            qparams = _qdq_activation_qparams(quantized_onnx_path)
+            concat_overrides: dict[str, list[dict[str, Any]]] = {}
+            narrow_qmax = 255 if precision == "w8a8" else 65535
+            for subset, qmax in (
+                ([g for g in groups if g not in wide_groups], narrow_qmax),
+                (wide_groups, 65535),
+            ):
+                if subset:
+                    concat_overrides.update(
+                        _shared_concat_range_overrides(subset, qparams, qmax=qmax)
+                    )
             if concat_overrides:
                 logger.info(
                     "Re-quantizing with one shared range for %d layout-chain "
                     "Concat tensor(s) (QNN HTP drops their requantization)",
                     len(concat_overrides),
                 )
+                merged = dict(ln_overrides)
+                for tensor, value in concat_overrides.items():
+                    merged[tensor] = [{**merged.get(tensor, [{}])[0], **value[0]}]
                 reader.rewind()
-                quantize_with({**ln_overrides, **concat_overrides})
+                quantize_with(merged)
 
     if balance_kernels and per_channel:
         count = _balance_qnn_conv_weights(source_path, quantized_onnx_path)
@@ -3405,6 +3611,11 @@ def export_qnn(
                     metadata.get("task"),
                 )
                 in {("yolo9", "t", "detect"), ("dfine", "n", "segment")},
+                wide_activation_nodes=(
+                    _QNN_W8A8_WIDE_NODES.get(metadata.get("model_family"))
+                    if metadata.get("task", "detect") == "detect"
+                    else None
+                ),
             )
         else:
             logger.info("Step 2/3: Skipping quantization (QNN FP16 mode)")

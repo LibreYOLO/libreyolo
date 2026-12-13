@@ -3159,6 +3159,201 @@ def test_shared_concat_range_overrides_unions_mismatched_ranges():
     assert _shared_concat_range_overrides([["y", "r0"]], same) == {}
 
 
+def test_rfdetr_w8a8_wide_nodes_selects_residual_stream_decoder_and_heads(tmp_path):
+    from libreyolo.export.qnn import _rfdetr_w8a8_wide_nodes
+
+    enc = "/model/model/backbone/backbone.0/encoder/encoder"
+    spec = [
+        # (op, name, inputs, output)
+        ("Transpose", "/model/Transpose", ["images"], "/model/Transpose_output_0"),
+        ("Conv", f"{enc}/embeddings/patch_embeddings/projection/Conv", ["/model/Transpose_output_0", "pw"], "e0"),
+        ("Reshape", f"{enc}/embeddings/patch_embeddings/Reshape", ["e0", "shape"], "e1"),
+        ("LayerNormalization", f"{enc}/encoder/layer.0/norm1/LayerNormalization", ["e1", "g", "b"], "n1"),
+        # ORT renames fused nodes. This one inherits the backbone scope.
+        ("MatMul", "MatMul_5", ["n1", "wq"], "q"),
+        ("Mul", f"{enc}/encoder/layer.0/layer_scale1/Mul", ["q", "ls"], "s1"),
+        ("Add", f"{enc}/encoder/layer.0/Add", ["e1", "s1"], "r1"),
+        ("Reshape", f"{enc}/Reshape_1", ["r1", "shape"], "r2"),
+        ("Sigmoid", f"{enc}/act/Sigmoid", ["r2"], "r3"),
+        ("Relu", f"{enc}/act/Relu", ["r3"], "r4"),
+        ("LayerNormalization", f"{enc}/layernorm/LayerNormalization", ["r1", "g", "b"], "f"),
+        ("Concat", "/model/model/backbone/backbone.0/projector/Concat", ["f", "r4"], "pc"),
+        ("Conv", "/model/model/backbone/backbone.0/projector/cv1/conv/Conv", ["pc", "pw"], "p"),
+        ("Gemm", "/model/model/transformer/enc_output.0/Gemm", ["p", "we"], "eo"),
+        ("Div", "/model/model/transformer/decoder/Div_5", ["eo", "dim_t"], "dd"),
+        ("Gemm", "Gemm_9", ["dd", "wc"], "/model/model/class_embed/Gemm_output_0"),
+        ("Sigmoid", "Sigmoid_10", ["/model/model/class_embed/Gemm_output_0"], "labels"),
+    ]
+    graph = helper.make_graph(
+        [helper.make_node(op, ins, [out], name=name) for op, name, ins, out in spec],
+        "rfdetr_like",
+        [helper.make_tensor_value_info("images", TensorProto.FLOAT, [1, 8, 8, 3])],
+        [helper.make_tensor_value_info("labels", TensorProto.FLOAT, None)],
+    )
+    path = tmp_path / "rfdetr_like.onnx"
+    onnx.save(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)]), str(path))
+
+    narrow = {
+        "/model/Transpose",  # reads the uint8 graph input
+        "MatMul_5",
+        f"{enc}/act/Relu",  # past the first compute node after a layout chain
+        "/model/model/backbone/backbone.0/projector/cv1/conv/Conv",
+        "/model/model/transformer/enc_output.0/Gemm",
+    }
+    assert _rfdetr_w8a8_wide_nodes(str(path)) == {name for _, name, _, _ in spec} - narrow
+
+
+def _mixed_width_model(path: Path) -> None:
+    """x -> conv -> relu -> wide_add(k) -> narrow_mul(k) -> head_add(bias) -> y."""
+    from onnx import numpy_helper
+
+    rng = np.random.default_rng(0)
+    nodes = [
+        helper.make_node("Conv", ["x", "w"], ["a"], name="conv"),
+        helper.make_node("Relu", ["a"], ["b"], name="relu"),
+        helper.make_node("Add", ["b", "k"], ["c"], name="wide_add"),
+        helper.make_node("Mul", ["c", "k"], ["d"], name="narrow_mul"),
+        helper.make_node("Add", ["d", "bias"], ["y"], name="head_add"),
+    ]
+    inits = [
+        numpy_helper.from_array(rng.standard_normal((4, 3, 1, 1)).astype(np.float32), "w"),
+        numpy_helper.from_array(np.full((1, 4, 1, 1), 0.01, np.float32), "k"),
+        numpy_helper.from_array(np.full((1, 4, 1, 1), 300.0, np.float32), "bias"),
+    ]
+    graph = helper.make_graph(
+        nodes,
+        "mixed",
+        [helper.make_tensor_value_info("x", TensorProto.FLOAT, [1, 3, 8, 8])],
+        [helper.make_tensor_value_info("y", TensorProto.FLOAT, [1, 4, 8, 8])],
+        initializer=inits,
+    )
+    model = helper.make_model(graph, opset_imports=[helper.make_opsetid("", 17)], ir_version=8)
+    onnx.save(model, str(path))
+
+
+def test_mixed_activation_overrides_convert_at_width_changes(tmp_path):
+    from onnxruntime.quantization import QuantType
+
+    from libreyolo.export.qnn import _clone_shared_constants, _mixed_activation_overrides
+
+    src, cloned = tmp_path / "mixed.onnx", tmp_path / "cloned.onnx"
+    _mixed_width_model(src)
+    assert _clone_shared_constants(str(src), str(cloned))
+    # Elementwise constants are split per consumer; weights stay shared.
+    nodes = {n.name: list(n.input) for n in onnx.load(str(cloned)).graph.node}
+    assert nodes["wide_add"][1] == "k" and nodes["narrow_mul"][1] == "k__copy2"
+    assert nodes["conv"][1] == "w"
+    assert not _clone_shared_constants(str(cloned), str(tmp_path / "again.onnx"))
+
+    u8, u16 = QuantType.QUInt8, QuantType.QUInt16
+    overrides = _mixed_activation_overrides(str(cloned), {"wide_add", "head_add"})
+    assert overrides == {
+        "b": [{"quant_type": u8, "convert": {"quant_type": u16, "recv_nodes": {"wide_add"}}}],
+        "c": [{"quant_type": u16, "convert": {"quant_type": u8, "recv_nodes": {"narrow_mul"}}}],
+        "d": [{"quant_type": u8, "convert": {"quant_type": u16, "recv_nodes": {"head_add"}}}],
+        "y": [{"quant_type": u16}],
+        "k": [{"quant_type": u16}],
+        "bias": [{"quant_type": u16}],
+    }
+
+
+def _qdq_widths(path) -> tuple[dict[str, tuple[int, int]], dict[str, int]]:
+    """Zero-point types around each compute node, and of each quantized initializer."""
+    model = onnx.load(str(path))
+    zp = {i.name: i.data_type for i in model.graph.initializer}
+    dq = {n.output[0]: zp[n.input[2]] for n in model.graph.node if n.op_type == "DequantizeLinear"}
+    q = {n.input[0]: zp[n.input[2]] for n in model.graph.node if n.op_type == "QuantizeLinear"}
+    nodes = {
+        n.name: (dq.get(n.input[0]), q.get(n.output[0]))
+        for n in model.graph.node
+        if n.op_type not in {"QuantizeLinear", "DequantizeLinear"}
+    }
+    consts = {
+        n.input[0].removesuffix("_quantized"): zp[n.input[2]]
+        for n in model.graph.node
+        if n.op_type == "DequantizeLinear" and n.input[0] in zp
+    }
+    return nodes, consts
+
+
+def test_w8a8_quantization_keeps_policy_nodes_at_16_bit(tmp_path):
+    from libreyolo.export.qnn import _quantize_qnn_int8
+
+    src = tmp_path / "mixed.onnx"
+    _mixed_width_model(src)
+    seen = []
+
+    def policy(path):
+        seen.append(Path(path).name)
+        return {"wide_add", "head_add"}
+
+    calib = [np.random.default_rng(i).standard_normal((1, 3, 8, 8)).astype(np.float32) for i in range(4)]
+    out = _quantize_qnn_int8(
+        str(src),
+        str(tmp_path / "w8a8.onnx"),
+        calibration_data=calib,
+        nhwc=False,
+        precision="w8a8",
+        wide_activation_nodes=policy,
+    )
+    # The policy reads the graph with per-consumer constants.
+    assert seen == ["mixed_w8a8_constants.onnx"]
+    u8, u16, s8 = TensorProto.UINT8, TensorProto.UINT16, TensorProto.INT8
+    nodes, consts = _qdq_widths(out)
+    assert nodes == {
+        "conv": (u8, u8),
+        "relu": (u8, u8),
+        "wide_add": (u16, u16),
+        "narrow_mul": (u8, u8),
+        "head_add": (u16, u16),
+    }
+    assert consts == {"w": s8, "k": u16, "k__copy2": u8, "bias": u16}
+
+    # W8A16 ignores the policy.
+    _quantize_qnn_int8(
+        str(src),
+        str(tmp_path / "w8a16.onnx"),
+        calibration_data=calib,
+        nhwc=False,
+        precision="w8a16",
+        wide_activation_nodes=policy,
+    )
+    assert len(seen) == 1
+
+
+def test_w8a8_wide_node_widens_its_layout_concat_group(tmp_path):
+    from libreyolo.export.qnn import _quantize_qnn_int8
+
+    src = tmp_path / "concat.onnx"
+    _layout_concat_model(src)
+    calib = [np.random.default_rng(0).standard_normal((1, 4, 2, 2)).astype(np.float32)]
+
+    def encodings(precision, policy=None):
+        out = _quantize_qnn_int8(
+            str(src),
+            str(tmp_path / f"{precision}.onnx"),
+            calibration_data=calib,
+            nhwc=False,
+            precision=precision,
+            share_concat_layout_qparams=True,
+            wide_activation_nodes=policy,
+        )
+        model = onnx.load(out)
+        init = {i.name: onnx.numpy_helper.to_array(i) for i in model.graph.initializer}
+        return {
+            n.input[0]: (init[n.input[2]].dtype, float(init[n.input[1]]), int(init[n.input[2]]))
+            for n in model.graph.node
+            if n.op_type == "QuantizeLinear" and n.input[0] in {"b", "r0", "r1", "t1", "y_QuantizeLinear_Input"}
+        }
+
+    # Only Relu is requested, but Sigmoid feeds the same Concat encoding, so
+    # the whole group gets the W8A16 encoding.
+    mixed = encodings("w8a8", lambda path: {"relu"})
+    assert len(mixed) == 5
+    assert all(dtype == np.uint16 for dtype, _, _ in mixed.values())
+    assert mixed == encodings("w8a16")
+
+
 def test_cap_onnx_ir_version_lowers_only_newer_models(tmp_path):
     """EPContext models must load on on-device ORT builds that cap IR at 13."""
     import onnx
