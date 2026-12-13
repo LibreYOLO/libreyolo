@@ -105,7 +105,8 @@ class CalibrationDataLoader:
                 and data_config.get(split)
             ):
                 try:
-                    listed = get_img_files(data_config[split], prefix=str(root))
+                    # load_data_config already joined the split onto the root.
+                    listed = get_img_files(data_config[split])
                 except (FileNotFoundError, ValueError):
                     listed = None
             if listed:

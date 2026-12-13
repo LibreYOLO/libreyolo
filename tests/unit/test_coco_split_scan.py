@@ -171,3 +171,26 @@ def test_calibration_keeps_train_images_when_train_is_a_coco_split(tmp_path):
     )
 
     assert sorted(p.name for p in loader.img_files) == ["listed.jpg", "unlisted.jpg"]
+
+
+def test_calibration_finds_coco_train_images_under_a_relative_datasets_dir(
+    tmp_path, monkeypatch
+):
+    """A relative LIBREYOLO_DATASETS_DIR gives relative split paths: no double root."""
+    source = _write_coco_dataset(tmp_path / "datasets" / "mycoco", yolo_val=True)
+    config = yaml.safe_load(source.read_text())
+    config["path"] = "mycoco"
+    yaml_path = tmp_path / "cfg" / "data.yaml"
+    yaml_path.parent.mkdir()
+    yaml_path.write_text(yaml.safe_dump(config))
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(data_utils, "DATASETS_DIR", Path("datasets"))
+
+    loader = CalibrationDataLoader(
+        str(yaml_path),
+        imgsz=32,
+        batch=1,
+        preprocess_fn=lambda img, size: (img, 1.0),
+    )
+
+    assert sorted(p.name for p in loader.img_files) == ["listed.jpg", "unlisted.jpg"]
