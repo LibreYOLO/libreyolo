@@ -25,6 +25,7 @@ from libreyolo.data.utils import (
     parse_nc,
     reject_self_target,
     replace_images_dir,
+    resolve_dataset_nc,
     resolve_default_coco_image_dir,
 )
 
@@ -574,6 +575,87 @@ def test_load_data_config_keeps_normalized_names_for_single_cls(tmp_path):
 
     assert config["names"] == {0: "object"}
     assert config["_original_names"] == {0: "cat", 1: "dog"}
+
+
+@pytest.mark.parametrize(
+    ("config", "expected"),
+    [
+        ({"nc": 3, "names": ["cat", "dog", "bird"]}, 3),
+        ({"nc": 0, "names": []}, 0),
+        ({"nc": 0}, 0),
+        ({"nc": 5}, 5),
+        ({"nc": "3"}, 3),
+        ({"nc": " 2 "}, 2),
+        ({"nc": 2.0}, 2),
+        ({"nc": 2, "names": ["cat", "dog", "bird"]}, 2),
+    ],
+)
+def test_resolve_dataset_nc_reads_an_explicit_nc(config, expected):
+    result = resolve_dataset_nc(config, fallback=80)
+
+    assert result == expected
+    assert type(result) is int
+
+
+@pytest.mark.parametrize(
+    "names",
+    [["cat", "dog", "bird"], ("cat", "dog", "bird"), {0: "cat", 1: "dog", 2: "bird"}],
+)
+@pytest.mark.parametrize("nc", [{}, {"nc": None}], ids=["no-nc", "null-nc"])
+def test_resolve_dataset_nc_counts_names_without_nc(names, nc):
+    assert resolve_dataset_nc({**nc, "names": names}, fallback=80) == 3
+
+
+@pytest.mark.parametrize("names", [[], {}])
+def test_resolve_dataset_nc_counts_empty_names_as_zero(names):
+    assert resolve_dataset_nc({"names": names}, fallback=80) == 0
+
+
+@pytest.mark.parametrize(
+    "config",
+    [{}, {"nc": None}, {"names": None}, {"names": "abc"}, {"names": 3}],
+)
+def test_resolve_dataset_nc_falls_back_without_a_class_count(config):
+    assert resolve_dataset_nc(config, fallback=80) == 80
+
+
+@pytest.mark.parametrize("nc", ["two", True, -1, 2.5, "2.0"])
+def test_resolve_dataset_nc_rejects_nc_with_the_loader_message(tmp_path, nc):
+    yaml_path = tmp_path / "data.yaml"
+    message = (
+        f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
+        "number of classes."
+    )
+    config = {"nc": nc, "yaml_file": str(yaml_path)}
+
+    with pytest.raises(ValueError, match=f"^{re.escape(message)}$"):
+        resolve_dataset_nc(config, fallback=80)
+
+
+@pytest.mark.parametrize(
+    ("names_text", "fields", "expected"),
+    [
+        ("[cat, dog, bird]", {}, 3),
+        ("[cat, dog, bird]", {"nc": None}, 3),
+        ("{'0': cat, '1': dog, '2': bird}", {}, 3),
+        ("[cat, dog, bird]", {"single_cls": True}, 1),
+        ("[cat, dog, bird]", {"classes": [0, 2]}, 3),
+        ("[cat, dog, bird]", {"nc": 3}, 3),
+    ],
+    ids=["names-only", "null-nc", "string-keys", "single-cls", "classes", "nc"],
+)
+def test_resolve_dataset_nc_reads_a_loaded_config(
+    tmp_path, names_text, fields, expected
+):
+    fields = dict(fields)
+    load_kwargs = {
+        key: fields.pop(key) for key in ("single_cls", "classes") if key in fields
+    }
+    yaml_path = _write_names_yaml(tmp_path, names_text, **fields)
+
+    config = load_data_config(str(yaml_path), autodownload=False, **load_kwargs)
+
+    assert resolve_dataset_nc(config, fallback=80) == expected
 
 
 def test_load_data_config_resolves_coco_annotation_paths(tmp_path):

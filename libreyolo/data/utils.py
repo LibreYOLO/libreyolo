@@ -562,6 +562,27 @@ def parse_nc(nc: object, yaml_path: str | os.PathLike) -> int:
     return count
 
 
+def resolve_dataset_nc(config: dict, fallback: int) -> int:
+    """Return a loaded dataset config's class count.
+
+    An explicit ``nc`` wins and is read by ``parse_nc`` (``0`` is a valid
+    count; ``nc: null`` counts as absent). Without it, the number of
+    ``names`` when they are a list, tuple or dict. Otherwise ``fallback``
+    (the model's class count). ``single_cls`` needs nothing here:
+    ``load_data_config`` already sets ``nc: 1`` for it.
+
+    Raises:
+        ValueError: If ``nc`` is not a whole number of classes (see ``parse_nc``).
+    """
+    nc = config.get("nc")
+    if nc is not None:
+        return parse_nc(nc, config.get("yaml_file"))
+    names = config.get("names")
+    if isinstance(names, (list, tuple, dict)):
+        return len(names)
+    return fallback
+
+
 def parse_names_keys(names: dict, yaml_path: str | os.PathLike) -> dict[int, object]:
     """Read a dataset YAML's ``names`` mapping as class ids ``0..N-1``.
 
