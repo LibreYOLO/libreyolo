@@ -2422,8 +2422,9 @@ class BaseModel(ABC):
                 "qnn" compiles an ONNX EPContext for Qualcomm Hexagon.
                 Select the chip with ``name`` (e.g. "sm8750"). The default
                 is FP16 on HTP v69+ without calibration arguments. Pass
-                ``data`` for W8A16 or ``verify=True`` to check a detector
-                before saving (see docs/qnn.md).
+                ``data`` for W8A16, or ``quantize="w8a8"`` with calibration
+                data for 8-bit activations on selected detectors. Use
+                ``verify=True`` to check a detector before saving (see docs/qnn.md).
             **kwargs: Format-specific parameters forwarded to the exporter.
 
         Returns:

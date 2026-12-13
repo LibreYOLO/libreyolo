@@ -6977,7 +6977,7 @@ class QnnExporter(BaseExporter):
             simplify=simplify,
             dynamic=False,
             half=(resolved_precision == "fp16"),
-            int8=(resolved_precision == "w8a16"),
+            int8=(resolved_precision in {"w8a8", "w8a16"}),
             batch=int(batch),
             device=device,
             data=data,
@@ -7028,7 +7028,7 @@ class QnnExporter(BaseExporter):
 
         stem = self._auto_output_stem()
         target = getattr(self, "_qnn_target", None) or resolve_qnn_target()
-        precision = "fp16" if half else "w8a16"
+        precision = getattr(self, "_qnn_precision", "fp16" if half else "w8a16")
         return str(Path("weights") / f"{stem}_{target.name}_{precision}{self.suffix}")
 
     def _calibration_preprocess_numpy(self):

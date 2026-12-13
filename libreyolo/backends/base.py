@@ -5093,12 +5093,16 @@ class BaseBackend(ABC):
         color_format: str = "auto",
         save_stem: Optional[str] = None,
         preprocessed: Optional[tuple] = None,
+        *,
+        inference_outputs: Optional[list] = None,
     ) -> Results:
         """Run inference on a single image.
 
         ``save_stem`` overrides the saved filename stem for in-memory images
         (which have no path to derive one from). ``preprocessed`` is this
         image's ``_preprocess`` result when the caller already computed it.
+        A backend with remote results may supply ``inference_outputs`` in
+        its normal ``_run_inference`` layout to reuse the same postprocessing.
         """
         image_path = image if isinstance(image, (str, Path)) else None
         effective_imgsz = self._resolve_predict_imgsz(imgsz)
@@ -5107,9 +5111,10 @@ class BaseBackend(ABC):
             preprocessed = self._preprocess(image, effective_imgsz, color_format)
         input_tensor, original_img, original_size, ratio = preprocessed
 
-        blob = _to_blob(input_tensor)
-
-        all_outputs = self._run_inference(self._fold_channels(blob))
+        all_outputs = inference_outputs
+        if all_outputs is None:
+            blob = _to_blob(input_tensor)
+            all_outputs = self._run_inference(self._fold_channels(blob))
 
         orig_w, orig_h = original_size
         orig_shape = (orig_h, orig_w)
