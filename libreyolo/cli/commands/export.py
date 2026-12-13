@@ -47,7 +47,7 @@ def export_cmd(
     quantize: Optional[str] = typer.Option(
         None,
         help=(
-            "Precision: 16 (FP16), 8 (INT8) or 32 (FP32). QNN accepts fp16 or "
+            "Precision: 16 (FP16), 8 (INT8) or 32 (FP32). QNN accepts fp16, w8a8 or "
             "w8a16 and defaults to FP16 on HTP v69+ without calibration data."
         ),
     ),
@@ -136,7 +136,7 @@ def export_cmd(
             exit_with_error(out, code, str(exc))
         qnn_explicit = (quantize, half, int8)
         half = qnn_precision == "fp16"
-        int8 = qnn_precision == "w8a16"
+        int8 = qnn_precision in {"w8a8", "w8a16"}
     elif quantize is not None:
         precision = {"16": "fp16", "8": "int8", "32": "fp32"}.get(quantize.strip())
         if precision is None:
@@ -226,7 +226,7 @@ def export_cmd(
         except ValueError as exc:
             exit_with_error(out, "format_precision_unsupported", str(exc))
         half = qnn_precision == "fp16"
-        int8 = qnn_precision == "w8a16"
+        int8 = qnn_precision in {"w8a8", "w8a16"}
 
     # Build export kwargs
     export_kwargs: dict = {

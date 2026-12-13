@@ -526,6 +526,7 @@ def formats_cmd(
             from libreyolo.export.support import (
                 QNN_W8A16_DEVICE_LIMITS,
                 qnn_validated_w8a16,
+                qnn_w8a8_sizes,
             )
 
             level = qnn_validated_w8a16(family, selected_task) if family else "v68"
@@ -537,6 +538,12 @@ def formats_cmd(
                 }
                 for chip in QNN_TARGETS.values()
             }
+            if family is not None:
+                for chip in QNN_TARGETS.values():
+                    sizes = qnn_w8a8_sizes(family, selected_task, chip)
+                    target = info["targets"][chip.name]
+                    target["w8a8_sizes"] = list(sizes)
+                    target["w8a8_size"] = sizes[0] if sizes else None
             for chip, capabilities in info["targets"].items():
                 limits = QNN_W8A16_DEVICE_LIMITS.get((family, selected_task, chip))
                 if limits:
@@ -561,6 +568,20 @@ def formats_cmd(
                         lines.append(
                             f"    {precision.upper()} targets (name=): {', '.join(targets)}"
                         )
+                w8a8: dict[tuple[str, ...], list[str]] = {}
+                for chip, target in f["targets"].items():
+                    if sizes := target.get("w8a8_sizes"):
+                        w8a8.setdefault(tuple(sizes), []).append(chip)
+                for sizes, targets in w8a8.items():
+                    note = (
+                        "prefer W8A16 or FP16 for accuracy"
+                        if family == "rfdetr"
+                        else "opt-in"
+                    )
+                    label = "size" if len(sizes) == 1 else "sizes"
+                    lines.append(
+                        f"    W8A8 ({label} {', '.join(sizes)}, {note}): {', '.join(targets)}"
+                    )
                 for target in f["targets"].values():
                     for reason in target.get("w8a16_limits_by_size", {}).values():
                         lines.append(f"    Device limit: {reason}")
