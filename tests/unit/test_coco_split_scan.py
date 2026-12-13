@@ -14,6 +14,7 @@ from PIL import Image
 import libreyolo.data.utils as data_utils
 from libreyolo.data.dataset import COCODataset
 from libreyolo.data.utils import load_data_config
+from libreyolo.export.calibration import CalibrationDataLoader
 from libreyolo.label.dataset import DatasetSession
 from libreyolo.validation import ValidationConfig
 from libreyolo.validation.detection_validator import DetectionValidator
@@ -159,3 +160,14 @@ def test_librelabel_lists_the_images_of_a_coco_split(tmp_path):
 
     names = sorted({Path(item[0]).name for item in session._items})
     assert names == ["listed.jpg", "unlisted.jpg"]
+
+
+def test_calibration_keeps_train_images_when_train_is_a_coco_split(tmp_path):
+    loader = CalibrationDataLoader(
+        str(_write_coco_dataset(tmp_path, yolo_val=True)),
+        imgsz=32,
+        batch=1,
+        preprocess_fn=lambda img, size: (img, 1.0),
+    )
+
+    assert sorted(p.name for p in loader.img_files) == ["listed.jpg", "unlisted.jpg"]
