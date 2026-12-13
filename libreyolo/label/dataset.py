@@ -20,7 +20,12 @@ from typing import List, Optional, Tuple
 
 import yaml
 
-from libreyolo.data.utils import get_img_files, img2label_paths, load_data_config
+from libreyolo.data.utils import (
+    get_coco_annotation_file,
+    get_img_files,
+    img2label_paths,
+    load_data_config,
+)
 
 from .labelio import (
     format_annotations,
@@ -390,6 +395,12 @@ class DatasetSession:
         label_clash: Optional[Tuple[str, str]] = None   # two DIFFERENT images, one label file
         for split in ("train", "val", "test"):
             imgs = cfg.get(f"{split}_img_files") or []
+            if not imgs and get_coco_annotation_file(cfg, split) and cfg.get(split):
+                # load_data_config does not scan a COCO split's image root.
+                try:
+                    imgs = get_img_files(cfg[split])
+                except (FileNotFoundError, ValueError):
+                    imgs = []
             labels = cfg.get(f"{split}_label_files") or img2label_paths(
                 [Path(i) for i in imgs]
             )
