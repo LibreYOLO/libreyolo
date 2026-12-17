@@ -458,6 +458,15 @@ def run_video_inference(
 
     from .drawing import draw_results
 
+    if show:
+        try:
+            cv2.namedWindow("LibreYOLO", cv2.WINDOW_AUTOSIZE)
+            cv2.destroyWindow("LibreYOLO")
+        except cv2.error as e:
+            raise RuntimeError(
+                'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+            ) from e
+
     if isinstance(source, (str, Path)):
         frame_source = VideoSource(source, vid_stride=vid_stride)
         # VideoSource decodes every frame and this loop sees only the kept ones,
@@ -601,12 +610,7 @@ def run_video_inference(
                             if is_multi and source_label is not None
                             else "LibreYOLO"
                         )
-                        try:
-                            cv2.imshow(window_name, annotated_bgr)
-                        except cv2.error as e:
-                            raise RuntimeError(
-                                'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
-                            ) from e
+                        cv2.imshow(window_name, annotated_bgr)
                         if cv2.waitKey(1) & 0xFF == ord("q"):
                             break
 

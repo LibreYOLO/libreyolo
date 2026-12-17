@@ -1514,6 +1514,13 @@ class InferenceRunner:
         """
         if show:
             import cv2
+            try:
+                cv2.namedWindow("LibreYOLO", cv2.WINDOW_AUTOSIZE)
+                cv2.destroyWindow("LibreYOLO")
+            except cv2.error as e:
+                raise RuntimeError(
+                    'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+                ) from e
 
         try:
             for anchor, result, original_img in self._sequence_steps(
@@ -1539,12 +1546,7 @@ class InferenceRunner:
                     result.flow.save(_flow_file_path(output_path, raw_stem))
                 if show:
                     annotated_bgr = cv2.cvtColor(np.array(rendered), cv2.COLOR_RGB2BGR)
-                    try:
-                        cv2.imshow("LibreYOLO", annotated_bgr)
-                    except cv2.error as e:
-                        raise RuntimeError(
-                            'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
-                        ) from e
+                    cv2.imshow("LibreYOLO", annotated_bgr)
                     if cv2.waitKey(1) & 0xFF == ord("q"):
                         break
                 yield result
@@ -1577,6 +1579,15 @@ class InferenceRunner:
         its own stride; ``stride_divisor`` only scales the saved video's fps.
         """
         import cv2
+
+        if show:
+            try:
+                cv2.namedWindow("LibreYOLO", cv2.WINDOW_AUTOSIZE)
+                cv2.destroyWindow("LibreYOLO")
+            except cv2.error as e:
+                raise RuntimeError(
+                    'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+                ) from e
 
         with frame_source as video_src:
             fps = float(getattr(video_src, "fps", 0.0) or 30.0) / max(1, stride_divisor)
@@ -1632,12 +1643,7 @@ class InferenceRunner:
                                 writer = VideoWriter(out_path, fps, frame_w, frame_h)
                             writer.write_frame(annotated_bgr)
                         if show:
-                            try:
-                                cv2.imshow("LibreYOLO", annotated_bgr)
-                            except cv2.error as e:
-                                raise RuntimeError(
-                                    'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
-                                ) from e
+                            cv2.imshow("LibreYOLO", annotated_bgr)
                             if cv2.waitKey(1) & 0xFF == ord("q"):
                                 break
                     yield result
