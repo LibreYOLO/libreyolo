@@ -1535,7 +1535,12 @@ class InferenceRunner:
                     result.flow.save(_flow_file_path(output_path, raw_stem))
                 if show:
                     annotated_bgr = cv2.cvtColor(np.array(rendered), cv2.COLOR_RGB2BGR)
-                    cv2.imshow("LibreYOLO", annotated_bgr)
+                    try:
+                        cv2.imshow("LibreYOLO", annotated_bgr)
+                    except cv2.error as e:
+                        raise RuntimeError(
+                            'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+                        ) from e
                     if cv2.waitKey(1) & 0xFF == ord("q"):
                         break
                 yield result
@@ -1623,7 +1628,12 @@ class InferenceRunner:
                                 writer = VideoWriter(out_path, fps, frame_w, frame_h)
                             writer.write_frame(annotated_bgr)
                         if show:
-                            cv2.imshow("LibreYOLO", annotated_bgr)
+                            try:
+                                cv2.imshow("LibreYOLO", annotated_bgr)
+                            except cv2.error as e:
+                                raise RuntimeError(
+                                    'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+                                ) from e
                             if cv2.waitKey(1) & 0xFF == ord("q"):
                                 break
                     yield result

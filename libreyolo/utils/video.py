@@ -579,7 +579,12 @@ def run_video_inference(
                             if is_multi and source_label is not None
                             else "LibreYOLO"
                         )
-                        cv2.imshow(window_name, annotated_bgr)
+                        try:
+                            cv2.imshow(window_name, annotated_bgr)
+                        except cv2.error as e:
+                            raise RuntimeError(
+                                'show=True requires the GUI OpenCV build: pip install "libreyolo[gui]"'
+                            ) from e
                         if cv2.waitKey(1) & 0xFF == ord("q"):
                             break
 
