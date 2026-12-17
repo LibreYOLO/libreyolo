@@ -50,7 +50,7 @@ dependencies = [
     "requests>=2.25.0",
     # 5.1.0.95 ships its macOS arm64 wheel for macOS 15+ only, so macOS 14
     # installs build it from source; stay below it until that changes.
-    "opencv-python>=4.11.0.86,<5.1",
+    "opencv-python-headless>=4.11.0.86,<5.1",
     "mss>=9.0.1",
     "tqdm>=4.65.0",
     "pycocotools>=2.0.0",
@@ -84,6 +84,11 @@ dev = [
 ]
 
 [project.optional-dependencies]
+gui = [
+    # GUI display for show=True (imshow/waitKey/destroyAllWindows). Core depends
+    # on opencv-python-headless; install this extra to enable window output.
+    "opencv-python>=4.11.0.86",
+]
 marigold = [
     "diffusers==0.38.0",
     "peft==0.18.1",
@@ -381,11 +386,10 @@ coreml = [
     "coremltools>=8.0; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
 ]
 fiftyone = [
-    # Dataset curation and prediction analysis (Apache-2.0). Deliberately kept
-    # out of `all`: fiftyone depends on opencv-python-headless while LibreYOLO
-    # depends on opencv-python, and both ship the same `cv2` module, so
-    # installing them together leaves whichever landed last in place. See
-    # docs/fiftyone.md.
+    # Dataset curation and prediction analysis (Apache-2.0). Kept out of `all`:
+    # it is a heavyweight integration (ships MongoDB) unlike the other extras.
+    # The previous cv2 conflict (headless vs GUI build) is resolved now that
+    # core depends on opencv-python-headless. See docs/fiftyone.md.
     "fiftyone>=1.0.0",
     # graphql-core 3.3.0 (2026-09-27) removed graphql.execution.ExecutionContext,
     # which strawberry-graphql imports, so `import fiftyone` fails with it.

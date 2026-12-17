@@ -16,14 +16,10 @@ pip install "libreyolo[fiftyone]"
 
 Two things to know before installing into an existing environment:
 
-- FiftyOne depends on `opencv-python-headless` while LibreYOLO depends on
-  `opencv-python`. Both ship the same `cv2` module, so pip leaves whichever
-  landed last in place. Installing FiftyOne second gives a headless `cv2`
-  (`cv2.getBuildInformation()` reports `GUI: NONE`), which breaks the window
-  paths: `predict(show=True)`, video display, and the labeller preview.
-  Reinstall `opencv-python` afterwards if you need those, or keep FiftyOne in
-  its own environment. This is why `libreyolo[fiftyone]` is not part of
-  `libreyolo[all]`.
+- If you use `show=True`, video display, or the labeller preview, you also need
+  the GUI OpenCV build: `pip install "libreyolo[gui]"`. Core depends on
+  `opencv-python-headless`; calling `show=True` without the GUI extra raises a
+  clear error with install instructions.
 - FiftyOne runs a local MongoDB (`fiftyone-db`), started on first use. It needs
   write access to `~/.fiftyone`.
 
