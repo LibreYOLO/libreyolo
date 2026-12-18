@@ -186,11 +186,8 @@ jobs:
           -m "${{ env.PR_GATE_MARKERS }} and not distributed"
           -n auto --dist loadfile --durations=25
 
-  # Optional-dependency job for the FiftyOne integration. Linux only and in its
-  # own job for two reasons: fiftyone starts a local MongoDB, and it pulls
-  # opencv-python-headless, which overwrites the cv2 the rest of the suite
-  # expects to be GUI-capable. The tests here use synthetic data, so nothing is
-  # downloaded.
+  # FiftyOne starts a local MongoDB, so run its synthetic integration tests
+  # in a separate Linux job.
   #
   # Pinned to ubuntu-24.04: fiftyone-db picks its mongod download from a table
   # of Ubuntu releases that stops at 24.04, so on 26.04 it installs without

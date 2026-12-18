@@ -7,6 +7,15 @@ The full list of changes for any release is in
 [CHANGELOG.md](../CHANGELOG.md); this page carries only the parts that require
 you to edit code or re-check numbers.
 
+## Unreleased OpenCV dependency change
+
+LibreYOLO now installs `opencv-python-headless`. When upgrading from a version
+that installed `opencv-python`, use a fresh environment. Both wheels write to
+`cv2`, and removing either can delete files used by the other. Keep applications
+that require the GUI wheel in a separate environment. Direct calls to
+`cv2.imshow` may no longer work. For LibreYOLO's `show=True`, see
+[desktop preview requirements](predict_sources.md#cli).
+
 ## v1.7.0 to v1.7.1
 
 No code changes are required. Three behaviours change:

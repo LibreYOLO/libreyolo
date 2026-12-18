@@ -84,14 +84,6 @@ dev = [
 ]
 
 [project.optional-dependencies]
-gui = [
-    # GUI display for show=True (imshow/waitKey/destroyAllWindows). Core depends
-    # on opencv-python-headless; install this extra to enable window output.
-    # Both packages install into the same cv2 namespace and cannot coexist; if
-    # the headless build was installed first you may need to run:
-    #   pip uninstall opencv-python-headless
-    "opencv-python>=4.11.0.86",
-]
 marigold = [
     "diffusers==0.38.0",
     "peft==0.18.1",

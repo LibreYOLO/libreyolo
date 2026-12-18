@@ -1388,7 +1388,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
         try:
             import cv2  # noqa: PLC0415
         except ImportError:
-            logger.warning("opencv-python not found — skipping image plots")
+            logger.warning("opencv-python-headless not found — skipping image plots")
             return None
         if getattr(self.model, "input_profile", None) is not None:
             from ..utils.event_histogram import visualize_histogram

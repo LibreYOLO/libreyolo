@@ -589,7 +589,7 @@ class PoseValidator(BaseValidator):
             try:
                 import cv2  # noqa: PLC0415
             except ImportError:
-                logger.warning("opencv-python not found — skipping pose sample images")
+                logger.warning("opencv-python-headless not found — skipping pose sample images")
                 return
             samples_dir = plots_dir / "samples"
             for idx, sample in enumerate(self._val_sample_records):
