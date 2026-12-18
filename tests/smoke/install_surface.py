@@ -56,6 +56,23 @@ def _load_json_stdout(result: subprocess.CompletedProcess[str]) -> dict[str, Any
 
 def _check_import_surface(expect_source: str, source_root: Path | None) -> None:
     import cloudpickle
+    import cv2
+
+    # The daily PyPI job may still be testing a release with the GUI wheel.
+    variants = {
+        "opencv-python",
+        "opencv-python-headless",
+        "opencv-contrib-python",
+        "opencv-contrib-python-headless",
+    }
+    installed = {
+        dist.name.lower().replace("_", "-")
+        for dist in importlib.metadata.distributions()
+    }
+    providers = variants & installed
+    if len(providers) != 1 or not callable(getattr(cv2, "imread", None)):
+        raise AssertionError(f"Expected one working OpenCV provider, found {providers}")
+
     import libreyolo
     from libreyolo import (
         EdgeMap,
