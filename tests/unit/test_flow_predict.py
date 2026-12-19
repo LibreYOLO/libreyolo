@@ -386,10 +386,11 @@ def test_show_previews_every_pair_of_a_sequence(monkeypatch):
     import cv2
 
     shown = []
+    monkeypatch.setattr("libreyolo.utils.preview._native_windows", lambda: True)
     monkeypatch.setattr(cv2, "imshow", lambda name, img: shown.append((name, img.shape)))
     monkeypatch.setattr(cv2, "waitKey", lambda delay: 0)
     closed = []
-    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: closed.append(True))
+    monkeypatch.setattr(cv2, "destroyWindow", lambda name: closed.append(True))
     results = InferenceRunner(_StubFlowModel())(_frames(3), show=True)
     assert len(results) == 2
     assert [name for name, _ in shown] == ["LibreYOLO", "LibreYOLO"]
@@ -400,8 +401,9 @@ def test_show_previews_every_pair_of_a_sequence(monkeypatch):
 def test_show_q_stops_the_sequence(monkeypatch):
     import cv2
 
+    monkeypatch.setattr("libreyolo.utils.preview._native_windows", lambda: True)
     monkeypatch.setattr(cv2, "imshow", lambda name, img: None)
     monkeypatch.setattr(cv2, "waitKey", lambda delay: ord("q"))
-    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(cv2, "destroyWindow", lambda name: None)
     results = InferenceRunner(_StubFlowModel())(_frames(4), show=True)
     assert results == []

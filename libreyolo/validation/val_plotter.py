@@ -1063,6 +1063,6 @@ class ValPlotter:
             return cv2
         except ImportError:
             raise ImportError(
-                "opencv-python is required for sample image plots. "
-                "Install with: pip install opencv-python"
+                "opencv-python-headless is required for sample image plots. "
+                "Install with: pip install opencv-python-headless"
             )

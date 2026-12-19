@@ -227,8 +227,12 @@ several packages LibreYOLO also uses, and pip downgrades them:
 | pillow | `<13` | `axelera-runtime2` |
 | torch | `>=2.7,<2.15` | `axelera-qtoolsv2` |
 
-LibreYOLO works with all of these. Installing other LibreYOLO extras after the
-SDK can try to upgrade them again; install the SDK last.
+The SDK's `opencv-python` and LibreYOLO's `opencv-python-headless` both write
+to `cv2`. A successful dependency check does not guarantee a working import.
+Keep the SDK environment separate from training and check `python -c "import
+cv2; print(cv2.__version__)"` after installing the SDK or updating packages.
+Installing other LibreYOLO extras after the SDK can upgrade pinned packages,
+so install the SDK last.
 
 ## 4. Export
 

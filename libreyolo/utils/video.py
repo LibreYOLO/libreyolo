@@ -8,6 +8,7 @@ from typing import Any, Callable, Generator, Iterator, List, Protocol, Tuple, Un
 import numpy as np
 
 from .general import increment_path
+from .preview import Preview
 
 logger = logging.getLogger(__name__)
 
@@ -131,8 +132,8 @@ class VideoSource:
             import cv2
         except ImportError:
             raise ImportError(
-                "Video support requires 'opencv-python'. "
-                "Install it with: pip install opencv-python"
+                "Video support requires 'opencv-python-headless'. "
+                "Install it with: pip install opencv-python-headless"
             )
 
         self._path = str(path)
@@ -235,8 +236,8 @@ class VideoWriter:
             import cv2
         except ImportError:
             raise ImportError(
-                "Video writing requires 'opencv-python'. "
-                "Install it with: pip install opencv-python"
+                "Video writing requires 'opencv-python-headless'. "
+                "Install it with: pip install opencv-python-headless"
             )
 
         self._path = str(path)
@@ -473,6 +474,7 @@ def run_video_inference(
         desc = str(save_name)
 
     with frame_source as video_src:
+        preview = Preview() if show else None
         writers = {}
         out_paths = {}
         out_path = None
@@ -595,14 +597,13 @@ def run_video_inference(
                             out_paths[source_index] = current_out_path
                         writer.write_frame(annotated_bgr)
 
-                    if show:
+                    if preview is not None:
                         window_name = (
                             f"LibreYOLO: {source_label}"
                             if is_multi and source_label is not None
                             else "LibreYOLO"
                         )
-                        cv2.imshow(window_name, annotated_bgr)
-                        if cv2.waitKey(1) & 0xFF == ord("q"):
+                        if preview.show(window_name, annotated_bgr):
                             break
 
                 if pbar is not None:
@@ -618,5 +619,5 @@ def run_video_inference(
             for source_index, writer in writers.items():
                 writer.release()
                 logger.info("Video saved to %s", out_paths[source_index])
-            if show:
-                cv2.destroyAllWindows()
+            if preview is not None:
+                preview.close()
