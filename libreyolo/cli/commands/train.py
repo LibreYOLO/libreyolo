@@ -24,6 +24,7 @@ from ..command_utils import (
 from ..config import (
     apply_family_defaults,
     build_family_train_kwargs,
+    detect_family_from_checkpoint,
     detect_family_from_model_ref,
     get_model_class,
     get_unsupported_train_params,
@@ -401,6 +402,30 @@ def _resolve_resume_load_target(
     return resume_path, resume_path
 
 
+def _exit_if_resume_family_mismatch(
+    out: OutputHandler,
+    *,
+    model: str,
+    resume_path: str | None,
+    requested_family: str | None,
+    loaded_family: str | None,
+    model_provided: bool,
+) -> None:
+    if (
+        resume_path is not None
+        and model_provided
+        and requested_family is not None
+        and loaded_family is not None
+        and loaded_family != requested_family
+    ):
+        exit_with_error(
+            out,
+            "model_family_mismatch",
+            f"Resume checkpoint '{resume_path}' has family '{loaded_family}', "
+            f"which does not match requested model '{model}' ('{requested_family}').",
+        )
+
+
 def train_cmd(
     data: str = typer.Option(
         ..., help="Path to dataset YAML (YOLO format, e.g. coco8.yaml)"
@@ -749,7 +774,12 @@ def train_cmd(
         model_path = resume_path
     else:
         model_path = resolve_model_or_exit(out, model)
-    family = detect_family_from_model_ref(model, model_path, inspect_checkpoint=dry_run)
+    family = detect_family_from_model_ref(
+        model,
+        model_path,
+        inspect_checkpoint=dry_run or bool(single_cls or classes),
+    )
+    requested_family = family
 
     if single_cls or classes:
         # Gate before the model is constructed: building it can fetch weights
@@ -786,6 +816,18 @@ def train_cmd(
 
     loaded_model = None
     train_pretrained = pretrained
+    if (
+        requested_family is None
+        and resume_path is not None
+        and "model" in user_provided
+        and not dry_run
+        and Path(model_path).is_file()
+        and (
+            not Path(resume_path).is_file()
+            or Path(model_path).resolve() != Path(resume_path).resolve()
+        )
+    ):
+        requested_family = detect_family_from_checkpoint(model_path)
     if family is None and not dry_run:
         load_ref, load_path = _resolve_resume_load_target(
             out, model=model, model_path=model_path, resume_path=resume_path
@@ -794,6 +836,14 @@ def train_cmd(
             out=out, model=load_ref, model_path=load_path, device=model_device
         )
         family = get_loaded_model_family(loaded_model)
+        _exit_if_resume_family_mismatch(
+            out,
+            model=model,
+            resume_path=resume_path,
+            requested_family=requested_family,
+            loaded_family=family,
+            model_provided="model" in user_provided,
+        )
     if train_pretrained is False and resume_val:
         from libreyolo.models.registry import group_of
 
@@ -1141,19 +1191,14 @@ def train_cmd(
             load_kwargs["task"] = normalized_task
         loaded_model = load_model_or_exit(**load_kwargs)
     loaded_family = get_loaded_model_family(loaded_model) or family
-    if (
-        resume_path is not None
-        and "model" in user_provided
-        and family is not None
-        and loaded_family is not None
-        and loaded_family != family
-    ):
-        exit_with_error(
-            out,
-            "model_family_mismatch",
-            f"Resume checkpoint '{resume_path}' has family '{loaded_family}', "
-            f"which does not match requested model '{model}' ('{family}').",
-        )
+    _exit_if_resume_family_mismatch(
+        out,
+        model=model,
+        resume_path=resume_path,
+        requested_family=requested_family,
+        loaded_family=loaded_family,
+        model_provided="model" in user_provided,
+    )
 
     # Build training kwargs, with family-specific translation where needed.
     train_task = _resolve_train_task(

@@ -2632,3 +2632,122 @@ def test_train_resume_with_explicit_pretrained_true_still_forwarded(
     assert result.exit_code == 0, result.output
     assert captured["resume"] is True
     assert captured["pretrained"] is True
+
+
+@pytest.mark.parametrize(
+    "class_args,expected_key,expected_value",
+    [
+        (["--single-cls"], "single_cls", True),
+        (["--classes", "0,1"], "classes", "0,1"),
+    ],
+    ids=["single_cls", "classes"],
+)
+def test_train_resume_path_without_model_allows_class_options_for_g0(
+    monkeypatch, tmp_path, class_args, expected_key, expected_value
+):
+    """`--resume <last.pt> --single-cls` / `--classes` must inspect the local
+    checkpoint family before the G0/G1 class-option gate runs."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    captured = {}
+
+    def _fake_train(self, data, **kwargs):
+        captured.update(kwargs)
+        return {"save_dir": str(last.parent.parent)}
+
+    monkeypatch.setattr(LibreYOLO9, "train", _fake_train)
+
+    result = runner.invoke(
+        _make_app(),
+        ["--resume", str(last), *class_args, "--data", "dummy.yaml", "--device", "cpu", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["resume"] == str(last)
+    assert captured[expected_key] == expected_value
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_resume_path_without_model_rejects_single_cls_for_g2(
+    monkeypatch, tmp_path
+):
+    from libreyolo.models.yolox.model import LibreYOLOX
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLOX,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="n",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        ["--resume", str(last), "--single-cls", "--data", "dummy.yaml", "--device", "cpu", "--json"],
+    )
+
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "config_unsupported"
+    assert "yolox" in payload["message"]
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_resume_path_rejects_mismatched_local_model_checkpoint(
+    monkeypatch, tmp_path
+):
+    """`--model custom/best.pt --resume other/last.pt` must still catch family
+    mismatches when `--model` is a local checkpoint with a generic filename."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+    from libreyolo.models.yolox.model import LibreYOLOX
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    best_yolox = _save_stamped_checkpoint(
+        LibreYOLOX,
+        tmp_path / "custom" / "best.pt",
+        size="n",
+        nc=3,
+        fill_value=0.1,
+    )
+    last_yolo9 = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "other" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.2,
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best_yolox),
+            "--resume",
+            str(last_yolo9),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 4, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "model_family_mismatch"
+    assert "yolo9" in payload["message"]
+    assert "yolox" in payload["message"]
+    assert not (tmp_path / "weights").exists()
