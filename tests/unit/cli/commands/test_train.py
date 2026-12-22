@@ -1453,10 +1453,8 @@ def test_new_knobs_appear_in_help_json():
 
 
 @pytest.mark.parametrize('syntax', ['key_value', 'flags'])
-@pytest.mark.parametrize('resume,expected', [
-    ('true', 'LibreGTRs.pt'), ('false', False), ('/tmp/gtr-last.pt', '/tmp/gtr-last.pt'),
-])
-def test_gtr_resume_reaches_training(monkeypatch, tmp_path, syntax, resume, expected):
+@pytest.mark.parametrize('resume_kind', ['true', 'false', 'path'])
+def test_gtr_resume_reaches_training(monkeypatch, tmp_path, syntax, resume_kind):
     captured = {}
 
     class GTRLike:
@@ -1467,6 +1465,18 @@ def test_gtr_resume_reaches_training(monkeypatch, tmp_path, syntax, resume, expe
         def train(self, data, **kwargs):
             captured.update(kwargs)
             return {'save_dir': str(tmp_path)}
+
+    if resume_kind == 'path':
+        ckpt = tmp_path / 'gtr-last.pt'
+        ckpt.write_bytes(b'')
+        resume = str(ckpt)
+        expected: object = str(ckpt)
+    elif resume_kind == 'true':
+        resume = 'true'
+        expected = 'LibreGTRs.pt'
+    else:
+        resume = 'false'
+        expected = False
 
     monkeypatch.setattr('libreyolo.cli.commands.train.load_model_or_exit',
                         lambda **kwargs: GTRLike())
@@ -2115,3 +2125,629 @@ def test_published_rfdetr_detection_filename_has_no_task_suffix():
     assert LibreRFDETR.detect_size_from_filename("LibreRFDETRn.pt") == "n"
     # A run checkpoint carries no family prefix, so it has no size either.
     assert LibreRFDETR.detect_size_from_filename("best.pt") is None
+
+
+# ---------------------------------------------------------------------------
+# Local checkpoints and explicit --resume paths must not download Hub weights (#1117)
+# ---------------------------------------------------------------------------
+
+
+def _save_stamped_checkpoint(model_cls, path, *, size, nc, fill_value):
+    import torch
+
+    model = model_cls._from_scratch(size=size, nb_classes=nc, device="cpu", seed=0)
+    with torch.no_grad():
+        next(model.model.parameters()).fill_(fill_value)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    model.save(str(path))
+    return path
+
+
+def _forbid_downloads(monkeypatch):
+    def _fail(*args, **kwargs):
+        raise AssertionError(f"download_weights must not be called: {args} {kwargs}")
+
+    monkeypatch.setattr("libreyolo.utils.download.download_weights", _fail)
+    monkeypatch.setattr("libreyolo.models.download_weights", _fail)
+
+
+@pytest.mark.parametrize("syntax", ["flags", "key_value"])
+def test_train_resume_path_with_model_alias_skips_default_download(
+    monkeypatch, tmp_path, syntax
+):
+    """`--model yolo9-t --resume <last.pt>` loads <last.pt> directly without
+    downloading weights/LibreYOLO9t.pt from Hugging Face."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.12345,
+    )
+
+    captured = {}
+
+    def _fake_train(self, data, **kwargs):
+        captured["model_path"] = self.model_path
+        captured["nb_classes"] = self.nb_classes
+        captured["data"] = data
+        captured["kwargs"] = kwargs
+        return {"save_dir": str(last.parent.parent)}
+
+    monkeypatch.setattr(LibreYOLO9, "train", _fake_train)
+
+    if syntax == "flags":
+        args = [
+            "--model",
+            "yolo9-t",
+            "--task",
+            "detect",
+            "--resume",
+            str(last),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--json",
+        ]
+    else:
+        args = [
+            "model=yolo9-t",
+            "task=detect",
+            f"resume={last}",
+            "data=dummy.yaml",
+            "device=cpu",
+            "--json",
+        ]
+
+    result = runner.invoke(_make_app(), args)
+
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "weights").exists()
+    assert captured["model_path"] == str(last)
+    assert captured["nb_classes"] == 3
+    assert captured["kwargs"]["resume"] == str(last)
+    assert "pretrained" not in captured["kwargs"]
+
+
+def test_train_resume_path_without_model_uses_checkpoint_family(
+    monkeypatch, tmp_path
+):
+    """Omitting --model with --resume <last.pt> loads the checkpoint's own
+    family instead of defaulting to yolox-s and downloading it."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    captured = {}
+
+    def _fake_train(self, data, **kwargs):
+        captured["model_path"] = self.model_path
+        captured["kwargs"] = kwargs
+        return {"save_dir": str(last.parent.parent)}
+
+    monkeypatch.setattr(LibreYOLO9, "train", _fake_train)
+
+    result = runner.invoke(
+        _make_app(),
+        ["--resume", str(last), "--data", "dummy.yaml", "--device", "cpu", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    payload = json.loads(result.stdout)
+    assert payload["model_family"] == "yolo9"
+    assert payload["model"] == str(last)
+    assert captured["model_path"] == str(last)
+    assert captured["kwargs"]["resume"] == str(last)
+    assert "pretrained" not in captured["kwargs"]
+    assert not (tmp_path / "weights").exists()
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [["--model", "yolo9-t"], []],
+    ids=["with_model_alias", "without_model"],
+)
+def test_train_resume_missing_path_fails_without_downloading(
+    monkeypatch, tmp_path, extra_args
+):
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    missing = tmp_path / "missing" / "last.pt"
+
+    result = runner.invoke(
+        _make_app(),
+        [*extra_args, "--resume", str(missing), "--data", "dummy.yaml", "--json"],
+    )
+
+    assert result.exit_code == 4, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "checkpoint_not_found"
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_resume_path_rejects_mismatched_model_family(monkeypatch, tmp_path):
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            "yolox-s",
+            "--resume",
+            str(last),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 4, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "model_family_mismatch"
+    assert "yolo9" in payload["message"]
+    assert "yolox" in payload["message"]
+    assert not (tmp_path / "weights").exists()
+
+
+@pytest.mark.parametrize(
+    "extra_args",
+    [[], ["--task", "detect"], ["--pretrained"]],
+    ids=["default", "explicit_task_detect", "explicit_pretrained"],
+)
+def test_train_local_yolo9_checkpoint_keeps_weights_without_downloading(
+    monkeypatch, tmp_path, extra_args
+):
+    """Fine-tuning a local YOLO9 checkpoint must neither download stock Hub
+    weights nor overwrite the loaded weights with cached stock weights."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+
+    best = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "custom" / "best.pt",
+        size="t",
+        nc=3,
+        fill_value=0.12345,
+    )
+    # Also place a stock-named checkpoint in weights/ with a different value to
+    # catch silent weight overwrites even when no network download is needed.
+    _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "weights" / "LibreYOLO9t.pt",
+        size="t",
+        nc=80,
+        fill_value=0.99999,
+    )
+
+    seen = {}
+
+    class _SpyTrainer:
+        def __init__(self, model, **kwargs):
+            seen["first_param_mean"] = float(
+                next(model.parameters()).detach().mean().item()
+            )
+            seen["num_classes"] = kwargs["num_classes"]
+
+        def train(self):
+            return {"save_dir": str(tmp_path / "out")}
+
+    monkeypatch.setattr(
+        "libreyolo.data.load_data_config",
+        lambda *args, **kwargs: {"nc": 3, "names": ["a", "b", "c"]},
+    )
+    monkeypatch.setattr(LibreYOLO9, "_trainer_class", lambda self: _SpyTrainer)
+    monkeypatch.setattr(LibreYOLO9, "_restore_after_training", lambda self, res: None)
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--epochs",
+            "1",
+            *extra_args,
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen["num_classes"] == 3
+    assert seen["first_param_mean"] == pytest.approx(0.12345, abs=1e-5)
+
+
+def test_train_local_yolo9_p2_checkpoint_keeps_weights_without_downloading(
+    monkeypatch, tmp_path
+):
+    from libreyolo.models.yolo9_p2.model import LibreYOLO9P2
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    best = _save_stamped_checkpoint(
+        LibreYOLO9P2,
+        tmp_path / "custom" / "best.pt",
+        size="t",
+        nc=3,
+        fill_value=0.23456,
+    )
+
+    seen = {}
+
+    class _SpyTrainer:
+        def __init__(self, model, **kwargs):
+            seen["first_param_mean"] = float(
+                next(model.parameters()).detach().mean().item()
+            )
+
+        def train(self):
+            return {"save_dir": str(tmp_path / "out")}
+
+    monkeypatch.setattr(
+        "libreyolo.data.load_data_config",
+        lambda *args, **kwargs: {"nc": 3, "names": ["a", "b", "c"]},
+    )
+    monkeypatch.setattr(LibreYOLO9P2, "_trainer_class", lambda self: _SpyTrainer)
+    monkeypatch.setattr(LibreYOLO9P2, "_restore_after_training", lambda self, res: None)
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--epochs",
+            "1",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen["first_param_mean"] == pytest.approx(0.23456, abs=1e-5)
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_local_yolo7_checkpoint_keeps_weights_without_downloading(
+    monkeypatch, tmp_path
+):
+    import libreyolo.models.yolo7.trainer as yolo7_trainer_mod
+    from libreyolo.models.yolo7.model import LibreYOLO7
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    best = _save_stamped_checkpoint(
+        LibreYOLO7,
+        tmp_path / "custom" / "best.pt",
+        size="b",
+        nc=3,
+        fill_value=0.34567,
+    )
+    _save_stamped_checkpoint(
+        LibreYOLO7,
+        tmp_path / "weights" / "LibreYOLO7b.pt",
+        size="b",
+        nc=80,
+        fill_value=0.88888,
+    )
+
+    seen = {}
+
+    class _SpyTrainer:
+        def __init__(self, model, **kwargs):
+            seen["first_param_mean"] = float(
+                next(model.parameters()).detach().mean().item()
+            )
+
+        def train(self):
+            return {"save_dir": str(tmp_path / "out")}
+
+    monkeypatch.setattr(
+        "libreyolo.data.load_data_config",
+        lambda *args, **kwargs: {"nc": 3, "names": ["a", "b", "c"]},
+    )
+    monkeypatch.setattr(yolo7_trainer_mod, "YOLOv7Trainer", _SpyTrainer)
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--epochs",
+            "1",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen["first_param_mean"] == pytest.approx(0.34567, abs=1e-5)
+
+
+def test_train_local_checkpoint_with_no_pretrained_still_resets_to_scratch(
+    monkeypatch, tmp_path
+):
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    best = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "custom" / "best.pt",
+        size="t",
+        nc=3,
+        fill_value=0.77777,
+    )
+
+    seen = {}
+
+    class _SpyTrainer:
+        def __init__(self, model, **kwargs):
+            seen["first_param_mean"] = float(
+                next(model.parameters()).detach().mean().item()
+            )
+            seen["from_scratch"] = kwargs["wrapper_model"]._training_from_scratch
+
+        def train(self):
+            return {"save_dir": str(tmp_path / "out")}
+
+    monkeypatch.setattr(
+        "libreyolo.data.load_data_config",
+        lambda *args, **kwargs: {"nc": 3, "names": ["a", "b", "c"]},
+    )
+    monkeypatch.setattr(LibreYOLO9, "_trainer_class", lambda self: _SpyTrainer)
+    monkeypatch.setattr(LibreYOLO9, "_restore_after_training", lambda self, res: None)
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best),
+            "--no-pretrained",
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--epochs",
+            "1",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert seen["from_scratch"] is True
+    assert seen["first_param_mean"] != pytest.approx(0.77777, abs=1e-3)
+
+
+def test_train_yolo9_explicit_task_detect_loads_through_factory(monkeypatch, tmp_path):
+    """`--model yolo9-t --task detect` must load its checkpoint via the factory
+    rather than constructing an uninitialized LibreYOLO9(None) and relying on
+    pretrained=True to reload default weights."""
+    loaded_calls = []
+
+    class _YOLO9Like:
+        FAMILY = "yolo9"
+        task = "detect"
+        device = "cpu"
+
+        def train(self, data, **kwargs):
+            loaded_calls.append(("train", kwargs))
+            return {"save_dir": str(tmp_path)}
+
+    def _spy_load(**kwargs):
+        loaded_calls.append(("load", kwargs))
+        return _YOLO9Like()
+
+    monkeypatch.setattr("libreyolo.cli.commands.train.load_model_or_exit", _spy_load)
+
+    result = runner.invoke(
+        _make_app(),
+        ["model=yolo9-t", "task=detect", "data=dummy.yaml", "epochs=1", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert loaded_calls[0][0] == "load"
+    assert loaded_calls[0][1]["model_path"] == "LibreYOLO9t.pt"
+    assert loaded_calls[0][1]["task"] == "detect"
+    assert "pretrained" not in loaded_calls[1][1]
+
+    # Unsupported YOLO9 tasks must still fail before loading/downloading.
+    loaded_calls.clear()
+    bad = runner.invoke(
+        _make_app(),
+        ["model=yolo9-t", "task=segment", "data=dummy.yaml", "epochs=1", "--json"],
+    )
+    assert bad.exit_code == 2, bad.output
+    assert json.loads(bad.stdout)["error"] == "config_unsupported"
+    assert loaded_calls == []
+
+
+def test_train_resume_with_explicit_pretrained_true_still_forwarded(
+    monkeypatch, tmp_path
+):
+    captured = {}
+    last = tmp_path / "run" / "weights" / "last.pt"
+    last.parent.mkdir(parents=True)
+    last.write_bytes(b"")
+
+    class _YOLO9Like:
+        FAMILY = "yolo9"
+        task = "detect"
+        device = "cpu"
+
+        def train(self, data, **kwargs):
+            captured.update(kwargs)
+            return {"save_dir": str(last.parent.parent)}
+
+    monkeypatch.setattr(
+        "libreyolo.cli.commands.train.load_model_or_exit",
+        lambda **kwargs: _YOLO9Like(),
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            f"model={last}",
+            "resume=true",
+            "pretrained=true",
+            "data=dummy.yaml",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["resume"] is True
+    assert captured["pretrained"] is True
+
+
+@pytest.mark.parametrize(
+    "class_args,expected_key,expected_value",
+    [
+        (["--single-cls"], "single_cls", True),
+        (["--classes", "0,1"], "classes", "0,1"),
+    ],
+    ids=["single_cls", "classes"],
+)
+def test_train_resume_path_without_model_allows_class_options_for_g0(
+    monkeypatch, tmp_path, class_args, expected_key, expected_value
+):
+    """`--resume <last.pt> --single-cls` / `--classes` must inspect the local
+    checkpoint family before the G0/G1 class-option gate runs."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    captured = {}
+
+    def _fake_train(self, data, **kwargs):
+        captured.update(kwargs)
+        return {"save_dir": str(last.parent.parent)}
+
+    monkeypatch.setattr(LibreYOLO9, "train", _fake_train)
+
+    result = runner.invoke(
+        _make_app(),
+        ["--resume", str(last), *class_args, "--data", "dummy.yaml", "--device", "cpu", "--json"],
+    )
+
+    assert result.exit_code == 0, result.output
+    assert captured["resume"] == str(last)
+    assert captured[expected_key] == expected_value
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_resume_path_without_model_rejects_single_cls_for_g2(
+    monkeypatch, tmp_path
+):
+    from libreyolo.models.yolox.model import LibreYOLOX
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    last = _save_stamped_checkpoint(
+        LibreYOLOX,
+        tmp_path / "run1" / "weights" / "last.pt",
+        size="n",
+        nc=3,
+        fill_value=0.25,
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        ["--resume", str(last), "--single-cls", "--data", "dummy.yaml", "--device", "cpu", "--json"],
+    )
+
+    assert result.exit_code == 2, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "config_unsupported"
+    assert "yolox" in payload["message"]
+    assert not (tmp_path / "weights").exists()
+
+
+def test_train_resume_path_rejects_mismatched_local_model_checkpoint(
+    monkeypatch, tmp_path
+):
+    """`--model custom/best.pt --resume other/last.pt` must still catch family
+    mismatches when `--model` is a local checkpoint with a generic filename."""
+    from libreyolo.models.yolo9.model import LibreYOLO9
+    from libreyolo.models.yolox.model import LibreYOLOX
+
+    monkeypatch.chdir(tmp_path)
+    _forbid_downloads(monkeypatch)
+    best_yolox = _save_stamped_checkpoint(
+        LibreYOLOX,
+        tmp_path / "custom" / "best.pt",
+        size="n",
+        nc=3,
+        fill_value=0.1,
+    )
+    last_yolo9 = _save_stamped_checkpoint(
+        LibreYOLO9,
+        tmp_path / "other" / "last.pt",
+        size="t",
+        nc=3,
+        fill_value=0.2,
+    )
+
+    result = runner.invoke(
+        _make_app(),
+        [
+            "--model",
+            str(best_yolox),
+            "--resume",
+            str(last_yolo9),
+            "--data",
+            "dummy.yaml",
+            "--device",
+            "cpu",
+            "--json",
+        ],
+    )
+
+    assert result.exit_code == 4, result.output
+    payload = json.loads(result.stdout)
+    assert payload["error"] == "model_family_mismatch"
+    assert "yolo9" in payload["message"]
+    assert "yolox" in payload["message"]
+    assert not (tmp_path / "weights").exists()

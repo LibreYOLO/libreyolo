@@ -24,6 +24,7 @@ from ..command_utils import (
 from ..config import (
     apply_family_defaults,
     build_family_train_kwargs,
+    detect_family_from_checkpoint,
     detect_family_from_model_ref,
     get_model_class,
     get_unsupported_train_params,
@@ -131,6 +132,8 @@ def _create_explicit_task_train_model(
     filename_task = model_cls.detect_task_from_filename(Path(model_path).name)
     train_task = normalize_task(task) if task is not None else filename_task
     if train_task is None:
+        return None
+    if family == "yolo9" and train_task == "detect":
         return None
     if family == "gtr" and train_task != "segment":
         return None
@@ -337,7 +340,9 @@ def _resolve_train_task(
     if normalized_task is not None:
         return normalized_task
     if loaded_model is not None:
-        return getattr(loaded_model, "task", None)
+        loaded_task = getattr(loaded_model, "task", None)
+        if loaded_task is not None:
+            return loaded_task
     model_cls = get_model_class(family) if family is not None else None
     if model_cls is None:
         return None
@@ -368,6 +373,57 @@ def _should_use_yolo9_path_as_transfer(model_path: str, task: str | None) -> boo
 
     filename_task = LibreYOLO9.detect_task_from_filename(Path(model_path).name)
     return filename_task != task
+
+
+def _resolve_resume_load_target(
+    out: OutputHandler,
+    *,
+    model: str,
+    model_path: str,
+    resume_path: str | None,
+) -> tuple[str, str]:
+    """Return ``(display_model, load_path)`` for loading before training.
+
+    When resuming from an explicit checkpoint path, load that checkpoint
+    directly instead of resolving or downloading ``--model``.
+    """
+    if resume_path is None:
+        return model, model_path
+    if not Path(resume_path).is_file():
+        exit_with_error(
+            out,
+            "checkpoint_not_found",
+            f"Resume checkpoint not found: {resume_path}",
+            suggestion=(
+                "Resume a run from its checkpoint: "
+                "model=<run>/weights/last.pt resume=true."
+            ),
+        )
+    return resume_path, resume_path
+
+
+def _exit_if_resume_family_mismatch(
+    out: OutputHandler,
+    *,
+    model: str,
+    resume_path: str | None,
+    requested_family: str | None,
+    loaded_family: str | None,
+    model_provided: bool,
+) -> None:
+    if (
+        resume_path is not None
+        and model_provided
+        and requested_family is not None
+        and loaded_family is not None
+        and loaded_family != requested_family
+    ):
+        exit_with_error(
+            out,
+            "model_family_mismatch",
+            f"Resume checkpoint '{resume_path}' has family '{loaded_family}', "
+            f"which does not match requested model '{model}' ('{requested_family}').",
+        )
 
 
 def train_cmd(
@@ -702,8 +758,28 @@ def train_cmd(
         else:
             resume_val = resume
 
-    model_path = resolve_model_or_exit(out, model)
-    family = detect_family_from_model_ref(model, model_path, inspect_checkpoint=dry_run)
+    resume_path = resume_val if isinstance(resume_val, str) else None
+    if resume_path is not None and "model" not in user_provided:
+        if not dry_run and not Path(resume_path).is_file():
+            exit_with_error(
+                out,
+                "checkpoint_not_found",
+                f"Resume checkpoint not found: {resume_path}",
+                suggestion=(
+                    "Resume a run from its checkpoint: "
+                    "model=<run>/weights/last.pt resume=true."
+                ),
+            )
+        model = resume_path
+        model_path = resume_path
+    else:
+        model_path = resolve_model_or_exit(out, model)
+    family = detect_family_from_model_ref(
+        model,
+        model_path,
+        inspect_checkpoint=dry_run or bool(single_cls or classes),
+    )
+    requested_family = family
 
     if single_cls or classes:
         # Gate before the model is constructed: building it can fetch weights
@@ -740,11 +816,34 @@ def train_cmd(
 
     loaded_model = None
     train_pretrained = pretrained
+    if (
+        requested_family is None
+        and resume_path is not None
+        and "model" in user_provided
+        and not dry_run
+        and Path(model_path).is_file()
+        and (
+            not Path(resume_path).is_file()
+            or Path(model_path).resolve() != Path(resume_path).resolve()
+        )
+    ):
+        requested_family = detect_family_from_checkpoint(model_path)
     if family is None and not dry_run:
+        load_ref, load_path = _resolve_resume_load_target(
+            out, model=model, model_path=model_path, resume_path=resume_path
+        )
         loaded_model = load_model_or_exit(
-            out, model=model, model_path=model_path, device=model_device
+            out=out, model=load_ref, model_path=load_path, device=model_device
         )
         family = get_loaded_model_family(loaded_model)
+        _exit_if_resume_family_mismatch(
+            out,
+            model=model,
+            resume_path=resume_path,
+            requested_family=requested_family,
+            loaded_family=family,
+            model_provided="model" in user_provided,
+        )
     if train_pretrained is False and resume_val:
         from libreyolo.models.registry import group_of
 
@@ -782,30 +881,31 @@ def train_cmd(
         loaded_task = getattr(loaded_model, "task", "detect")
         if loaded_task != normalized_task:
             replacement = None
-            replacement = _create_yolo9_task_from_loaded_model(
-                loaded_model,
-                normalized_task,
-                device=model_device,
-            )
-            if replacement is None and normalized_task == "obb":
-                replacement = _create_rfdetr_obb_from_loaded_detect_model(
+            if not resume_val:
+                replacement = _create_yolo9_task_from_loaded_model(
                     loaded_model,
-                    model_path=model_path,
+                    normalized_task,
                     device=model_device,
                 )
-            if replacement is None and normalized_task == "pose":
-                replacement = _create_rfdetr_pose_from_loaded_detect_model(
-                    loaded_model,
-                    model_path=model_path,
-                    device=model_device,
-                )
-            if replacement is None and normalized_task in _DFINE_TRANSFER_FLAGS:
-                replacement = _create_dfine_task_from_loaded_model(
-                    loaded_model,
-                    task=normalized_task,
-                    model_path=model_path,
-                    device=model_device,
-                )
+                if replacement is None and normalized_task == "obb":
+                    replacement = _create_rfdetr_obb_from_loaded_detect_model(
+                        loaded_model,
+                        model_path=model_path,
+                        device=model_device,
+                    )
+                if replacement is None and normalized_task == "pose":
+                    replacement = _create_rfdetr_pose_from_loaded_detect_model(
+                        loaded_model,
+                        model_path=model_path,
+                        device=model_device,
+                    )
+                if replacement is None and normalized_task in _DFINE_TRANSFER_FLAGS:
+                    replacement = _create_dfine_task_from_loaded_model(
+                        loaded_model,
+                        task=normalized_task,
+                        model_path=model_path,
+                        device=model_device,
+                    )
             if replacement is None:
                 exit_with_error(
                     out,
@@ -1078,21 +1178,35 @@ def train_cmd(
 
     # Load model
     if loaded_model is None:
+        load_ref, load_path = _resolve_resume_load_target(
+            out, model=model, model_path=model_path, resume_path=resume_path
+        )
         load_kwargs = {
             "out": out,
-            "model": model,
-            "model_path": model_path,
+            "model": load_ref,
+            "model_path": load_path,
             "device": model_device,
         }
         if normalized_task is not None:
             load_kwargs["task"] = normalized_task
         loaded_model = load_model_or_exit(**load_kwargs)
     loaded_family = get_loaded_model_family(loaded_model) or family
+    _exit_if_resume_family_mismatch(
+        out,
+        model=model,
+        resume_path=resume_path,
+        requested_family=requested_family,
+        loaded_family=loaded_family,
+        model_provided="model" in user_provided,
+    )
 
     # Build training kwargs, with family-specific translation where needed.
+    train_task = _resolve_train_task(
+        normalized_task, loaded_model, loaded_family, model_path
+    )
     train_kwargs = build_family_train_kwargs(
         params,
-        family,
+        loaded_family,
         model_path=model_path,
         user_provided=user_provided,
         task=train_task,
@@ -1115,14 +1229,21 @@ def train_cmd(
         train_kwargs["clip_max_norm"] = clip_max_norm
     if histogram_input:
         train_kwargs.update(histogram_recipe_defaults(family))
-    # pretrained picks initial weights for a new run; a resume continues its
-    # checkpoint, so only an explicit pretrained= reaches train() then.
-    if train_pretrained is not None and (
-        not resume_val or "pretrained" in user_provided
-    ):
+    # loaded_model already carries its checkpoint weights (from model_path or
+    # resume_path), so do not forward the default pretrained=True: YOLO9/YOLO7
+    # interpret pretrained=True as a transfer reload from default Hub weights,
+    # which would download and overwrite a local custom checkpoint. Still
+    # forward pretrained=False (scratch reset), explicit transfer paths, or an
+    # explicit pretrained=True combined with resume so train() can reject it.
+    if train_pretrained is False or isinstance(train_pretrained, str):
         train_kwargs["pretrained"] = train_pretrained  # Not in TrainConfig
-    if family == "rfdetr" and train_pretrained is not False:
-        train_kwargs.pop("pretrained", None)
+    elif (
+        train_pretrained is True
+        and resume_val
+        and "pretrained" in user_provided
+        and loaded_family != "rfdetr"
+    ):
+        train_kwargs["pretrained"] = True  # Not in TrainConfig
     if not val:
         train_kwargs["eval_interval"] = 0
     elif resume_val and "val" in user_provided:
