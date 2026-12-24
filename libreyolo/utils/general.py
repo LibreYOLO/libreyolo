@@ -55,7 +55,8 @@ def increment_path(
     def claim(candidate: Path) -> bool:
         """True when ``candidate`` is free; with ``mkdir`` it is reserved too."""
         if not mkdir:
-            return not candidate.exists()
+            # A broken symlink still occupies the name, so it is not free.
+            return not candidate.exists() and not candidate.is_symlink()
         # Creating the directory is the check: two callers racing for the same
         # name cannot both succeed, so each run gets its own directory.
         try:
@@ -66,7 +67,7 @@ def increment_path(
 
     if claim(target):
         return target
-    if target.is_file():
+    if target.is_file() or (target.is_symlink() and not target.is_dir()):
         base, extension = target.stem, target.suffix
     else:
         base, extension = target.name, ""
