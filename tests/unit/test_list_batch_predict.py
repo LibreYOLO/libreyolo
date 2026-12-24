@@ -229,6 +229,18 @@ def test_runner_tiling_list_save_uses_indexed_filenames(tmp_path):
     assert sorted(p.name for p in out_dir.iterdir()) == ["image0.jpg", "image1.jpg"]
 
 
+@pytest.mark.parametrize("size", [16, 64])
+@pytest.mark.parametrize("as_list", [False, True])
+def test_runner_tiling_rejects_pose(size, as_list):
+    """Tile merging keeps only boxes, so keypoints would be lost."""
+    model = _StubModel()
+    model.task = "pose"
+    image = np.zeros((size, size, 3), dtype=np.uint8)
+
+    with pytest.raises(ValueError, match="does not support pose keypoints"):
+        InferenceRunner(model)([image] if as_list else image, tiling=True)
+
+
 @pytest.mark.parametrize("overlap_ratio", [1.0, 1.5, -0.1, float("nan")])
 def test_runner_tiling_rejects_overlap_ratio_outside_unit_interval(overlap_ratio):
     # A 16px image skips slicing; the check must not depend on image size.
