@@ -420,7 +420,7 @@ def test_images_prefixed_split_outside_root_is_writable(tmp_path):
 
 
 def test_nested_images_inside_root_is_read_only(tmp_path):
-    # Two whole "images" components inside the root derive labels/x/labels/train,
+    # Two whole "images" components inside the root derive images/x/labels/train,
     # which stays inside the root; the session is still kept read-only by policy (#1085).
     from PIL import Image
 

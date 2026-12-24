@@ -202,7 +202,8 @@ def img2label_paths(img_paths: List[Path]) -> List[Path]:
     Convert image paths to corresponding label paths.
 
     Convention:
-    - Replace 'images' with 'labels' in path
+    - Replace the last directory named 'images' with 'labels'
+      (see ``replace_images_dir``)
     - Change extension to '.txt'
 
     Args:
@@ -216,37 +217,20 @@ def img2label_paths(img_paths: List[Path]) -> List[Path]:
         >>> label_paths = img2label_paths(img_paths)
         >>> print(label_paths)  # [Path("/data/labels/train/001.txt")]
     """
-    label_paths = []
-    for img_path in img_paths:
-        # Convert path to string for replacement
-        path_str = str(img_path)
-
-        # Replace an 'images' path segment with 'labels'. Anchor on path
-        # separators so only a whole ``images`` directory component is rewritten
-        # (e.g. ``/data/images_old/x`` must NOT become ``/data/labels_old/x``).
-        for sep in (os.sep, "/", "\\"):
-            # Interior segment: /images/ -> /labels/
-            path_str = path_str.replace(f"{sep}images{sep}", f"{sep}labels{sep}")
-            # Trailing segment: .../images -> .../labels (end of string only)
-            suffix = f"{sep}images"
-            if path_str.endswith(suffix):
-                path_str = path_str[: -len(suffix)] + f"{sep}labels"
-
-        # Change extension to .txt
-        label_path = Path(path_str).with_suffix(".txt")
-        label_paths.append(label_path)
-
-    return label_paths
+    return [
+        replace_images_dir(img_path, "labels").with_suffix(".txt")
+        for img_path in img_paths
+    ]
 
 
 def replace_images_dir(path: Union[str, PurePath], target_dir: str) -> PurePath:
     """Replace the last directory named exactly ``images`` with ``target_dir``.
 
-    Dense targets (semantic masks, depth, flow, edge and normal maps) mirror
-    the images tree this way. Only a whole directory component matches, so
-    ``images_v2/`` and a file named ``images_0001.png`` are kept, and an outer
-    ``images`` directory is left alone when a nested one exists. Without an
-    ``images`` directory the path is returned unchanged.
+    Labels and dense targets (semantic masks, depth, flow, edge and normal
+    maps) mirror the images tree this way. Only a whole directory component
+    matches, so ``images_v2/`` and a file named ``images_0001.png`` are kept,
+    and an outer ``images`` directory is left alone when a nested one exists.
+    Without an ``images`` directory the path is returned unchanged.
 
     A ``str`` is returned as a :class:`~pathlib.Path`; any other path keeps
     its type, so a ``PureWindowsPath`` stays one on POSIX.

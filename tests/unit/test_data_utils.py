@@ -9,6 +9,7 @@ import pytest
 import yaml
 from PIL import Image
 
+from libreyolo.data.dataset import YOLODataset
 from libreyolo.data.depth_dataset import img2depth_paths
 from libreyolo.data.edge_dataset import img2edge_mask_paths, img2edge_paths
 from libreyolo.data.flow_dataset import img2flow_path
@@ -737,6 +738,44 @@ def test_img2label_paths_handles_platform_path_styles(image_path, expected_label
     labels = img2label_paths([image_path])
 
     assert str(labels[0]).replace("\\", "/") == expected_label.replace("\\", "/")
+
+
+@pytest.mark.parametrize(
+    ("image_path", "expected_label"),
+    [
+        ("/d/images/ds/images/val/a.png", "/d/images/ds/labels/val/a.txt"),
+        ("/d/images/ds/images/a.png", "/d/images/ds/labels/a.txt"),
+        ("images/train/a.png", "labels/train/a.txt"),
+        ("/d/images_v2/train/a.png", "/d/images_v2/train/a.txt"),
+        ("/d/images/train/images_0001.png", "/d/labels/train/images_0001.txt"),
+    ],
+)
+def test_img2label_paths_replaces_only_the_last_images_directory(
+    image_path, expected_label
+):
+    assert img2label_paths([Path(image_path)]) == [Path(expected_label)]
+
+
+def test_labels_found_when_dataset_is_under_an_images_directory(tmp_path):
+    root = tmp_path / "images" / "ds"
+    for name in ("images", "labels"):
+        (root / name / "train").mkdir(parents=True)
+    Image.new("RGB", (64, 64)).save(root / "images" / "train" / "a.png")
+    (root / "labels" / "train" / "a.txt").write_text("0 0.5 0.5 0.5 0.5\n")
+    yaml_path = root / "data.yaml"
+    yaml_path.write_text(
+        f"path: {root.as_posix()}\ntrain: images/train\nval: images/train\n"
+        "names: [thing]\n"
+    )
+
+    config = load_data_config(str(yaml_path))
+    dataset = YOLODataset(
+        img_files=config["train_img_files"],
+        label_files=config["train_label_files"],
+        img_size=(64, 64),
+    )
+
+    assert len(dataset.annotations[0][0]) == 1
 
 
 @pytest.mark.parametrize(

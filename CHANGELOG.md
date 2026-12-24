@@ -85,6 +85,9 @@ This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 vali
 - **Dense target mappers replace only the last exact `images` directory. (#1082, #1095)**
   Semantic, depth, edge, normal, and flow target mappers no longer rewrite prefix-matched folders like `images_v2/` -> `masks_v2/`. Self-targeting required targets raise `FileNotFoundError`; self-targeting optional validity masks return `None`.
 
+- **YOLO label lookup replaces only the last exact `images` directory. (#1120)**
+  A dataset under another `images` directory, such as `/data/images/ds/images/train/a.jpg`, now finds its labels in `/data/images/ds/labels/train/` instead of being read as background only. Labels kept in a tree where every `images` was renamed to `labels` are no longer found, and a relative path starting with `images/` is now mapped too.
+
 - **D-FINE instance segmentation (`task="segment"`) matches upstream D-FINE-seg. (#1106)**
   Switched from PIL bilinear to OpenCV `INTER_LINEAR` resize and regenerates decoder anchors instead of loading EMA-drifted buffers (scores move by up to 0.15 on downscaled frames; `detect` is unchanged). Non-80-class D-FINE, DEIM, EC, and LoopDVR checkpoints now stay in `.eval()` mode after head rebuild instead of `.train()`.
 
