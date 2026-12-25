@@ -1652,3 +1652,28 @@ libreyolo/models/depthpro2/convert.py, with non-commercial notices on every
 card and before every auto-download). Downstream users are solely responsible
 for complying with apple-amlr. Conversion/upload:
 weights/convert_depthpro2_weights.py, weights/upload_depthpro2_hf.py.
+
+
+D-FINE detection (LibreDFINE{n,s,m,l,x})               Apache-2.0
+Upstream code and weights: https://github.com/Peterande/D-FINE
+Copyright (c) 2024 The D-FINE Authors. Licensed under the Apache License 2.0
+(see licenses/Apache-2.0.txt). Conversion (weights/convert_dfine_weights.py)
+wraps EMA state dicts with LibreYOLO v1.0 metadata without modifying learned
+tensors. Converted checkpoints: LibreYOLO/LibreDFINE{n,s,m,l,x}.
+
+D-FINE-seg instance segmentation, pose, and semantic segmentation
+-----------------------------------------------------------------
+Upstream code:    https://github.com/ArgoHA/D-FINE-seg (commit 87169a0)
+Upstream weights: https://huggingface.co/ArgoSA/D-FINE-seg
+License:          Apache-2.0 (reproduced in licenses/Apache-2.0.txt).
+Copyright (c) 2026 The D-FINE-seg Authors.
+Conversion (weights/convert_dfine_weights.py) wraps EMA tensors with
+LibreYOLO v1.0 metadata and drops EMA-drifted anchor buffers (rebuilt at
+inference) without modifying learned weights.
+- COCO instance segmentation (`LibreYOLO/LibreDFINE{n,s,m,l,x}-seg`): Apache-2.0.
+- COCO person pose (`LibreYOLO/LibreDFINEs-pose`, size s only): Apache-2.0.
+- Cityscapes semantic segmentation (`LibreYOLO/LibreDFINE{n,s,m,l,x}-sem`):
+  Apache-2.0 code/release trained on the Cityscapes dataset; Cityscapes terms
+  restrict dataset-derived weights to non-commercial use. Downstream users are
+  responsible for complying with Cityscapes terms (or training from scratch /
+  on a commercial dataset).

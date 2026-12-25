@@ -190,6 +190,11 @@ class MHRBody(torch.nn.Module):
         W_vert: np.ndarray,
     ) -> MHRBody:
         """Build the body constants from the MHR TorchScript rig and a 70-keypoint readout."""
+        if not hasattr(torch.jit, "load"):
+            raise RuntimeError(
+                "Loading the MHR TorchScript rig requires torch.jit.load, which "
+                "was removed in PyTorch 2.16. Install torch<2.16."
+            )
         rig = torch.jit.load(str(rig_path), map_location="cpu").eval()
         ct = rig.character_torch
         sk, lbs, bs = ct.skeleton, ct.linear_blend_skinning, ct.blend_shape

@@ -3598,6 +3598,14 @@ class TorchScriptExporter(BaseExporter):
     supports_fp16 = True
     apply_model_half = True
 
+    def _preflight(self, *, half: bool, int8: bool, data: Optional[str], **kwargs):
+        super()._preflight(half=half, int8=int8, data=data, **kwargs)
+        if not hasattr(torch.jit, "trace"):
+            raise RuntimeError(
+                "TorchScript export requires torch.jit.trace, which was removed in "
+                "PyTorch 2.16. Install torch<2.16 or export to ONNX instead."
+            )
+
     def _resolve_params(self, output_path, imgsz, device, half, int8):
         if device is None or str(device).lower() == "auto":
             device = torch.device("cpu")
@@ -6861,6 +6869,11 @@ class CoreMLExporter(BaseExporter):
                     "Use ONNX embedded NMS when max_det control is required."
                 )
         super()._preflight(half=half, int8=int8, data=data, **kwargs)
+        if not hasattr(torch.jit, "trace"):
+            raise RuntimeError(
+                "CoreML export requires torch.jit.trace, which was removed in "
+                'PyTorch 2.16. Install torch<2.16 (e.g. `pip install "libreyolo[coreml]"`).'
+            )
 
     def _build_metadata(self, precision, dynamic, onnx_path, imgsz=None):
         # CoreML uses a hard-fixed ct.ImageType(shape=...); the exported graph

@@ -28,6 +28,11 @@ def export_torchscript(
     # even though the recorded fixed-shape graph is correct. Runtime parity
     # tests validate the saved module directly, so avoid this false-negative
     # retrace here.
+    if not hasattr(torch.jit, "trace"):
+        raise RuntimeError(
+            "TorchScript export requires torch.jit.trace, which was removed in "
+            "PyTorch 2.16. Install torch<2.16 or export to ONNX instead."
+        )
     traced = torch.jit.trace(nn_model, dummy, check_trace=False)
     extra_files = {}
     if metadata:

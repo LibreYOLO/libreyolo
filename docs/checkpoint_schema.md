@@ -107,15 +107,18 @@ explicit scratch initialization clears inherited weight provenance.
 Pose checkpoints additionally include:
 
 - `nc` / `names`: pose is usually single-class (`nc: 1`, `person`), but the
-  YOLO-NAS and RF-DETR pose heads also support multi-class pose over one
-  `kpt_shape` skeleton; RF-DETR can give each class fewer of its keypoints
+  YOLO-NAS, RF-DETR, and D-FINE pose heads also support multi-class pose over
+  one `kpt_shape` skeleton; RF-DETR can give each class fewer of its keypoints
   (`num_keypoints_per_class`). `nc` and `names` then describe the classes as
-  in detection. Runtime pose exports emit `scores` with
-  shape `[batch, anchors, nc]`.
+  in detection. Anchor-based pose runtime exports (YOLO-NAS, RF-DETR) emit
+  `scores` with shape `[batch, anchors, nc]`, while D-FINE pose exports emit
+  `pred_logits`, `pred_boxes`, and `pred_keypoints` (decoded `keypoints`
+  carries `x,y,presence` in source pixels).
 - `num_keypoints`: positive integer keypoint count used by the pose head.
 - `keypoint_dim`: pose label dimension from the dataset contract, either `2`
-  for `x,y` labels or `3` for `x,y,visibility` labels. Model outputs always
-  expose keypoints as `x,y,visibility`.
+  for `x,y` labels or `3` for `x,y,visibility` labels. Model outputs expose
+  keypoints as `(N, K, 3)` (third column is visibility, or keypoint presence
+  probability for D-FINE pose).
 - `oks_sigmas`: optional list of per-keypoint OKS sigmas. When omitted, loaders
   and validators use the task default for `num_keypoints`.
 - `num_keypoints_per_class`: optional list of per-class keypoint counts for
@@ -242,7 +245,8 @@ convention. Exporters write `imgsz_h` and `imgsz_w` next to the legacy scalar
 silently treat the scalar as a square runtime contract.
 
 Backend support for rectangular runtime metadata is family- and format-scoped.
-YOLO9-family, HRNet, NAFNet, QuickSRNet, and Real-ESRGAN exports may use non-square
+YOLO9-family, HRNet, NAFNet, QuickSRNet, Real-ESRGAN, PP-LiteSeg, U-Net,
+DDRNet, GTR (`semantic`), and D-FINE (`semantic`) exports may use non-square
 `imgsz_h/imgsz_w` in supported runtime formats; families or formats without
 explicit rectangular support must reject the metadata instead of preprocessing
 those artifacts as square inputs. HRNet exports are fixed, batch-one

@@ -5,8 +5,7 @@ Provenance
 This module was implemented clean-room against LibreYOLO's exporter contract,
 Microsoft ONNX Runtime's public QNN Execution Provider plugin documentation
 (``onnxruntime>=1.24.1`` + ``onnxruntime-qnn>=2.0.0``), and Qualcomm QAIRT
-Hexagon HTP SoC / architecture reference documentation.  No Ultralytics source
-code was inspected or used.
+Hexagon HTP SoC / architecture reference documentation.
 
 ``onnxruntime-qnn`` is installed separately via ``pip install "libreyolo[qnn]"``
 and is governed by its own package and Qualcomm runtime license terms.

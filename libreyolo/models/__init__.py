@@ -989,6 +989,7 @@ __all__ = [
     "LibreDeformableDETR",
     "LibreDINODETR",
     "LibreEC",
+    "LibreLoopDVR",
     "LibreGTR",
     "LibrePICODET",
     "LibreRTMDet",

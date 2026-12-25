@@ -141,7 +141,11 @@ def recurrent_gla(
         return _chunk_parallel_gla(q, k, v, g)
     global _scripted_recurrent_gla
     if _scripted_recurrent_gla is None:
-        _scripted_recurrent_gla = torch.jit.script(_recurrent_gla)
+        _scripted_recurrent_gla = (
+            torch.jit.script(_recurrent_gla)
+            if hasattr(torch.jit, "script")
+            else _recurrent_gla
+        )
     return _scripted_recurrent_gla(q, k, v, g)
 
 

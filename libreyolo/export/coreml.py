@@ -335,6 +335,11 @@ def export_coreml(
             "model is NMS-free (top-k decode, no IoU step). Export with "
             "nms=False; LibreYOLO's CoreML backend decodes it without NMS."
         )
+    if not hasattr(torch.jit, "trace"):
+        raise RuntimeError(
+            "CoreML export requires torch.jit.trace, which was removed in "
+            'PyTorch 2.16. Install torch<2.16 (e.g. `pip install "libreyolo[coreml]"`).'
+        )
 
     yolo9_restore = None
     if family == "rtdetr":

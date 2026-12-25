@@ -31,6 +31,11 @@ from libreyolo.export.coreml import _stringify_metadata, _to_compute_unit  # noq
 
 pytestmark = pytest.mark.unit
 
+_REQUIRES_JIT_TRACE = pytest.mark.skipif(
+    not hasattr(torch.jit, "trace"),
+    reason="CoreML export requires torch.jit.trace (removed in PyTorch 2.16)",
+)
+
 
 class TestToComputeUnit:
     def test_all(self):
@@ -116,6 +121,7 @@ def _patch_ct(monkeypatch):
 
 
 class TestExportCoreML:
+    @_REQUIRES_JIT_TRACE
     def test_fp32_basic_call(self, tmp_path, monkeypatch):
         fake, mlmodel = _patch_ct(monkeypatch)
         from libreyolo.export.coreml import export_coreml
@@ -154,6 +160,7 @@ class TestExportCoreML:
         # Save called
         mlmodel.save.assert_called_once_with(str(out))
 
+    @_REQUIRES_JIT_TRACE
     def test_fp16_uses_float16_precision(self, tmp_path, monkeypatch):
         fake, mlmodel = _patch_ct(monkeypatch)
         from libreyolo.export.coreml import export_coreml
@@ -171,6 +178,7 @@ class TestExportCoreML:
         assert fake.convert.call_args.kwargs["compute_precision"] == "FLOAT16"
         assert mlmodel.compute_unit == "CPU_AND_NE"
 
+    @_REQUIRES_JIT_TRACE
     def test_metadata_names_json_encoded(self, tmp_path, monkeypatch):
         import json
         fake, mlmodel = _patch_ct(monkeypatch)
@@ -262,6 +270,7 @@ class TestNMSWrap:
                 model_family="rtdetr",
             )
 
+    @_REQUIRES_JIT_TRACE
     def test_yolox_calls_pipeline(self, tmp_path, monkeypatch):
         fake, mlmodel = _patch_ct(monkeypatch)
 
@@ -471,6 +480,7 @@ class TestCoreMLBackendModule:
             assert CoreMLBackend(str(pkg)).letterbox_pad == expected
 
 
+@_REQUIRES_JIT_TRACE
 def test_yolo9_export_warm_up_freezes_the_anchor_grid():
     """CoreML export pins the head's anchor grid for the export canvas, so
     the traced graph carries constants instead of shape arithmetic that
@@ -539,6 +549,7 @@ def test_missing_coremltools_message_names_python_314(monkeypatch):
 class TestYolo9SiblingFamilies:
     """YOLO9-P2 and YOLO9-E2E reuse YOLO9's CoreML contract (#1059)."""
 
+    @_REQUIRES_JIT_TRACE
     @pytest.mark.parametrize("family", ["yolo9_p2", "yolo9_e2e"])
     @pytest.mark.parametrize("precision", ["fp32", "fp16"])
     def test_export_accepts_family(self, tmp_path, monkeypatch, family, precision):
@@ -588,6 +599,7 @@ class TestYolo9SiblingFamilies:
         monkeypatch.setattr(
             BaseExporter, "_preflight", lambda self, **kw: calls.append(kw)
         )
+        monkeypatch.setattr(torch.jit, "trace", MagicMock(), raising=False)
         exporter = CoreMLExporter.__new__(CoreMLExporter)
         exporter.model = SimpleNamespace(_get_model_name=lambda: family, task="detect")
 
@@ -764,3 +776,51 @@ def test_val_and_predict_grayscale_feed_coreml_identical_pixels(family):
     assert predict_mode == val_mode == "L"
     assert int(val_px[0, 0]) == 173
     np.testing.assert_array_equal(val_px, predict_px)
+
+
+def test_coreml_export_raises_clear_error_when_jit_trace_missing(
+    tmp_path, monkeypatch
+):
+    from libreyolo.export import coreml as coreml_mod
+
+    _patch_ct(monkeypatch)
+    monkeypatch.delattr(torch.jit, "trace", raising=False)
+    prepare_spy = MagicMock(
+        side_effect=AssertionError("model must not be mutated before jit.trace check")
+    )
+    monkeypatch.setattr(coreml_mod, "_prepare_rtdetr_static_eval", prepare_spy)
+    model = torch.nn.Conv2d(3, 3, 1).eval()
+    dummy = torch.zeros(1, 3, 32, 32)
+    with pytest.raises(RuntimeError, match="torch<2.16"):
+        coreml_mod.export_coreml(
+            model,
+            dummy,
+            output_path=str(tmp_path / "model.mlpackage"),
+            model_family="rtdetr",
+        )
+    prepare_spy.assert_not_called()
+
+
+def test_coreml_public_exporter_rejects_missing_jit_trace_before_lora_merge(
+    tmp_path, monkeypatch
+):
+    from libreyolo.export.exporter import BaseExporter, CoreMLExporter
+    from libreyolo.training import lora as lora_mod
+
+    monkeypatch.delattr(torch.jit, "trace", raising=False)
+    monkeypatch.setattr(BaseExporter, "_preflight", lambda self, **kw: None)
+    merge_spy = MagicMock(
+        side_effect=AssertionError("LoRA adapters must not be merged before jit.trace check")
+    )
+    monkeypatch.setattr(lora_mod, "module_has_lora", lambda _m: True)
+    monkeypatch.setattr(lora_mod, "merge_lora_adapters", merge_spy)
+
+    wrapper = MagicMock()
+    wrapper.model = torch.nn.Conv2d(3, 3, 1).eval()
+    wrapper._get_model_name.return_value = "rfdetr"
+    wrapper.task = "detect"
+    exporter = CoreMLExporter(wrapper)
+
+    with pytest.raises(RuntimeError, match="torch<2.16"):
+        exporter(output_path=str(tmp_path / "model.mlpackage"))
+    merge_spy.assert_not_called()
