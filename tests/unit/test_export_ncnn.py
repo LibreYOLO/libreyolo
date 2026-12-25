@@ -267,6 +267,27 @@ class TestNCNNExportValidation:
                 model, dummy, output_path=str(tmp_path / "model.torchscript")
             )
 
+    def test_torchscript_public_exporter_rejects_missing_jit_trace_before_lora_merge(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.export.exporter import TorchScriptExporter
+        from libreyolo.training import lora as lora_mod
+
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        monkeypatch.setattr(BaseExporter, "_preflight", lambda self, **kw: None)
+        merge_spy = MagicMock(
+            side_effect=AssertionError(
+                "LoRA adapters must not be merged before jit.trace check"
+            )
+        )
+        monkeypatch.setattr(lora_mod, "module_has_lora", lambda _m: True)
+        monkeypatch.setattr(lora_mod, "merge_lora_adapters", merge_spy)
+
+        exporter = TorchScriptExporter(_make_wrapper(model_name="rfdetr"))
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            exporter(output_path=str(tmp_path / "model.torchscript"))
+        merge_spy.assert_not_called()
+
     def test_torchscript_backend_raises_clear_error_when_jit_load_missing(
         self, tmp_path, monkeypatch
     ):

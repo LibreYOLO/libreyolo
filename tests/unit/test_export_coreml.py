@@ -599,6 +599,7 @@ class TestYolo9SiblingFamilies:
         monkeypatch.setattr(
             BaseExporter, "_preflight", lambda self, **kw: calls.append(kw)
         )
+        monkeypatch.setattr(torch.jit, "trace", MagicMock(), raising=False)
         exporter = CoreMLExporter.__new__(CoreMLExporter)
         exporter.model = SimpleNamespace(_get_model_name=lambda: family, task="detect")
 
@@ -798,3 +799,28 @@ def test_coreml_export_raises_clear_error_when_jit_trace_missing(
             model_family="rtdetr",
         )
     prepare_spy.assert_not_called()
+
+
+def test_coreml_public_exporter_rejects_missing_jit_trace_before_lora_merge(
+    tmp_path, monkeypatch
+):
+    from libreyolo.export.exporter import BaseExporter, CoreMLExporter
+    from libreyolo.training import lora as lora_mod
+
+    monkeypatch.delattr(torch.jit, "trace", raising=False)
+    monkeypatch.setattr(BaseExporter, "_preflight", lambda self, **kw: None)
+    merge_spy = MagicMock(
+        side_effect=AssertionError("LoRA adapters must not be merged before jit.trace check")
+    )
+    monkeypatch.setattr(lora_mod, "module_has_lora", lambda _m: True)
+    monkeypatch.setattr(lora_mod, "merge_lora_adapters", merge_spy)
+
+    wrapper = MagicMock()
+    wrapper.model = torch.nn.Conv2d(3, 3, 1).eval()
+    wrapper._get_model_name.return_value = "rfdetr"
+    wrapper.task = "detect"
+    exporter = CoreMLExporter(wrapper)
+
+    with pytest.raises(RuntimeError, match="torch<2.16"):
+        exporter(output_path=str(tmp_path / "model.mlpackage"))
+    merge_spy.assert_not_called()
