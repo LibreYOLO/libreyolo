@@ -2488,6 +2488,11 @@ class InferenceRunner:
                 "Tiled inference does not support oriented boxes yet. "
                 "Use non-tiled inference for OBB models."
             )
+        if getattr(self.model, "task", "detect") == "pose":
+            raise ValueError(
+                "Tiled inference does not support pose keypoints yet. "
+                "Use non-tiled inference for pose models."
+            )
         if getattr(self.model, "task", "detect") == "point":
             raise ValueError(
                 "Tiled inference does not support point results yet. "
