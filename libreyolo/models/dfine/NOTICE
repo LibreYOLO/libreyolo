@@ -1,0 +1,39 @@
+LibreDFINE (D-FINE and D-FINE-seg)
+----------------------------------
+
+This package ports D-FINE object detection from:
+
+  Peterande/D-FINE
+  https://github.com/Peterande/D-FINE
+  Copyright (c) 2024 The D-FINE Authors
+  Licensed under the Apache License, Version 2.0 (see licenses/Apache-2.0.txt).
+
+Instance segmentation (`task="segment"`), semantic segmentation
+(`task="semantic"`), and keypoint pose estimation (`task="pose"`) port the
+D-FINE-seg heads, decoder extensions, losses, matching, and training recipes
+from:
+
+  ArgoHA/D-FINE-seg
+  https://github.com/ArgoHA/D-FINE-seg
+  Pinned commit (semantic and keypoint heads): 87169a0
+  Copyright (c) 2026 The D-FINE-seg Authors
+  Licensed under the Apache License, Version 2.0 (see licenses/Apache-2.0.txt).
+  Upstream maintainer reuse approval: ArgoHA/D-FINE-seg#70.
+  Upstream's mosaic affine warp and box filter are not ported.
+
+The semantic trainer (`sem_trainer.py`, `MuonWithAuxAdam`) also incorporates
+optimizer updates attributed in the root NOTICE and THIRD_PARTY_NOTICES.txt:
+
+  - Muon: https://github.com/KellerJordan/modded-nanogpt
+    Copyright (c) 2024 Keller Jordan, MIT License.
+  - Adan: https://github.com/sail-sg/Adan
+    Copyright 2022 Garena Online Private Limited, Apache License 2.0.
+
+Pretrained checkpoints mirrored on https://huggingface.co/LibreYOLO:
+
+  - Detection (`LibreDFINE{n,s,m,l,x}.pt`): Apache-2.0 (from Peterande/D-FINE).
+  - Instance segmentation (`LibreDFINE{n,s,m,l,x}-seg.pt`) and pose
+    (`LibreDFINEs-pose.pt`): Apache-2.0 (from https://huggingface.co/ArgoSA/D-FINE-seg).
+  - Semantic segmentation (`LibreDFINE{n,s,m,l,x}-sem.pt`): Apache-2.0
+    repository weights trained on Cityscapes (https://huggingface.co/ArgoSA/D-FINE-seg);
+    Cityscapes dataset terms restrict derivatives to non-commercial use.

@@ -268,6 +268,7 @@ ships:
 | `picodet`   | `s`, `m`, `l` (320 / 416 / 640 input) |
 | `ppyoloe`   | `s`, `m`, `l`, `x` (all at 640) |
 | `ec`     | `s`, `m`, `l`, `x` |
+| `loopdvr` | `s`, `m`, `l`, `x` (all at 640; detect, segment, pose) |
 | `l2cs`      | `r18`, `r34`, `r50`, `r101`, `r152` (ResNet backbone depth) |
 | `instanthmr` | `n`, `t`, `s`, `m` (HGNetV2-B0/B1/B2/B4 backbone; all at a fixed 288 person crop) |
 | `fomo`      | `s`, `m`, `l` |
@@ -293,6 +294,7 @@ ships:
 | `depth_anything` | `s`, `b`, `l`, `g` (ViT-S/B/L/G, all at 518) |
 | `depth_anything3` | `l` (DA3MONO-LARGE ViT-L, native upper-bound 504) |
 | `video_depth_anything` | `s`, `b`, `l` (ViT-S/B/L, 518 short side lower-bound, smaller for frames wider than 16:9; `b` and `l` weights are CC BY-NC 4.0) |
+| `depthpro2` | `s`, `b`, `l`, `h` (ViT-S/B/L/H+-16 DINOv3 EVA presets; metric depth + FoV estimator, single image or buffered/unbuffered video; `apple-amlr` non-commercial weights) |
 | `waft` | `t`, `s`, `m`, `l` by parameter count: `t` a2 DINOv3 ViT-S/16 (56.5 M), `s` a2 Depth Anything V2 ViT-S (56.9 M), `m` a1 Depth Anything V2 ViT-S (64.2 M, upstream's recommended checkpoint), `l` a2 Twins-SVT-Large (136.0 M); native resolution by default (`imgsz` caps the long side), the backbone is the weight variant (`-dinov3`, `-dav2`, `-twins`); `m` has no variant suffix |
 | `dpflow`    | `m` (the single published DPFlow graph, 10.0M parameters; runs at the native frame size by default, pyramid depth chosen from the image diagonal; `imgsz` caps the long side) |
 | `zipdepth`  | `b` (base, GPU/CPU convex upsampling), `bnpu` (base capacity with the separately trained unfold-free upsampling head for NPU/edge compilers); both at short-side 384 |
@@ -635,11 +637,13 @@ Detector-factory family support follows:
 | `hrnet`     | `("pose",)`                          | pose   | inference-only top-down COCO-17 pose; `w32` uses 256x192 crops, `w48` uses 384x288; configurable person detector |
 | `dekr`      | `("pose",)`                          | pose   | inference-only bottom-up COCO-17 pose; no person detector; `LibreDEKRw32-pose.pt` at 640; person boxes are derived from decoded keypoints, not predicted |
 | `ec`     | `("detect", "pose", "segment")`     | detect | all three tasks |
+| `loopdvr` | `("detect", "pose", "segment")`    | detect | looped ViT + recurrent decoder (Apache-2.0 code and COCO weights); trainable on all three tasks; ONNX, TorchScript, and QNN export validated |
 | `l2cs`      | `("gaze",)`                         | gaze   | inference-only; two-stage (face detector + gaze head); not trainable in LibreYOLO |
 | `instanthmr` | `("mesh",)`                     | mesh   | best-effort fine-tuning from a pretrained checkpoint on YOLO-pose COCO-17 person keypoints (no from-scratch training, no `val`); two-stage (person detector, RF-DETR by default, + per-crop MHR regression); ONNX export of the crop network with the MHR body; `n`/`t`/`s`/`m` weights CC BY-NC 4.0, `m` `-commercial` variant Apache-2.0 |
 | `fomo`      | `("point",)`                        | point  | point-only localizer model |
 | `depth_anything` | `("depth",)`                   | depth  | Depth Anything V2 (DINOv2 + DPT); sizes `s`/`b`/`l`/`g` all at 518; predict + zero-shot `val`; not trainable in LibreYOLO |
 | `depth_anything3` | `("depth",)`                  | depth  | Depth Anything 3 mono (ViT-L + DPT); size `l` at upper-bound 504; recommended quality default; Apache-2.0 code/weights; predict + zero-shot `val`; not trainable in LibreYOLO |
+| `depthpro2` | `("depth",)`                        | depth  | Apple Depth Pro 2 metric image and video depth + FoV estimator (`s`/`b`/`l`/`h`, `SEQUENCE_INPUT = True`); Apple Sample Code License subtree + `apple-amlr` non-commercial weights; predict + zero-shot `val`; not trainable or exportable in LibreYOLO |
 | `zipdepth`  | `("depth",)`                        | depth  | ZipDepth lightweight CNN (RepVGG encoder + FPN decoder, DA2-L distilled); sizes `b`/`bnpu` at short-side 384; predict + zero-shot `val` + fixed-resolution ONNX/TorchScript export; MIT code and weights; not trainable in LibreYOLO |
 | `midas`     | `("depth",)`                        | depth  | MiDaS relative inverse depth, defined only up to a per-image scale and shift; higher means closer and values have no metric unit. Sizes `s`/`l`; predict + zero-shot `val` + fixed-resolution ONNX/TorchScript/TensorRT/OpenVINO export; inference-only |
 | `flowseek`  | `("flow",)`                         | flow   | FlowSeek (ICCV 2025) optical flow; `FLOW_CONTEXT = (0, 0)`; predict + `val`; Apache-2.0 code; m/l embed the CC BY-NC 4.0 DAv2 Base encoder (non-commercial); not trainable in LibreYOLO |
@@ -825,6 +829,11 @@ LibreLingBotVisionl-sem.pt
 LibreECs.pt             # detect (default)
 LibreECs-pose.pt        # pose
 LibreECs-seg.pt         # segment
+
+# loopdvr — detect + pose + segment (Apache-2.0 weights)
+LibreLoopDVRs.pt        # detect (default)
+LibreLoopDVRs-pose.pt   # pose
+LibreLoopDVRs-seg.pt    # segment
 
 # depth_anything — Depth Anything V2 (depth-only)
 LibreDepthAnythingV2s-depth.pt   # ViT-S (Apache-2.0 weights)

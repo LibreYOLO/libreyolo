@@ -1582,7 +1582,7 @@ _add(
     ("ddrnet",),
     ("semantic",),
     ("onnx",),
-    since="1.8",
+    since="1.9",
     constraint=(
         "FP32 dense logits at a fixed canvas (stride 8; the backend resizes "
         "them bilinearly to the source and takes the argmax, as predict())"
@@ -2992,7 +2992,7 @@ _add(
     ("dfine",),
     ("semantic",),
     ("onnx", "torchscript"),
-    since="1.8",
+    since="1.9",
     constraint=(
         "FP32 dense logits at the fixed 1024x2048 canvas (frames are stretched "
         "to it; the backend resizes the logits bilinearly to the source and "
@@ -3004,7 +3004,7 @@ _add(
     ("dfine",),
     ("pose",),
     ("onnx", "torchscript"),
-    since="1.8",
+    since="1.9",
     constraint=(
         "fixed export canvas; the keypoint-quality rescoring runs inside the "
         "graph, the backend decodes (logits, boxes, keypoints) as predict()"
@@ -4927,7 +4927,7 @@ _add(
         "branch. Faster than the FP32 CPU at 4 host threads (its best run, batch "
         "1): s 3.04 / 7.46 img/s at batch 1 / 8 vs 1.90; m 1.46 / 4.61 vs 0.57."
     ),
-    since="1.8",
+    since="1.9",
     constraint=(
         "supported sizes: s, m (measured fidelity, SIZE_ACCURACY_NOTES); l has "
         "no published Cityscapes checkpoint (UNMEASURED_SIZES). axelera-devkit / "
@@ -5916,7 +5916,7 @@ _add(
         "verified for both W8A16 (QInt8 per-channel weights, QUInt16 "
         "activations, HTP v68+) and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -5931,7 +5931,7 @@ _add(
         "pointwise conv keeps 11 dB weight SQNR at 8 bits) and GTR loses "
         "parity on HTP although CPU QDQ matches 8/9."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -5944,7 +5944,7 @@ _add(
         "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP "
         "in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -5957,7 +5957,7 @@ _add(
         "FP16, but only 7/9 instances match native PyTorch on the parity "
         "image (gate 80%), so instance parity is not validated."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -5971,7 +5971,7 @@ _add(
         "tests/e2e/test_qnn.py. On HTP v68 W8A16 YOLO-NAS reaches a 3.05 px "
         "mean keypoint error (gate 3.0 px)."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -5984,7 +5984,7 @@ _add(
         "parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -5997,7 +5997,7 @@ _add(
         "FP16, but only 5/8 person detections match native PyTorch on the "
         "parity image, so keypoint parity is not validated."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6010,7 +6010,7 @@ _add(
         "test. W8A16 matched only 13/50 boxes on v68 and failed to set up "
         "a graph without inputs on v79."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6024,7 +6024,7 @@ _add(
         "W8A16 pixel agreement was 94.47% on v68 and 94.45% on v79 "
         "(required 95%)."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6039,7 +6039,7 @@ _add(
         "27.9 px keypoint error (quantization reorders the TopK query "
         "selection), and GTR pose loses parity on HTP."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6053,7 +6053,7 @@ _add(
         "allocation error) and the FP16 and W8A16 v79 compiles of the "
         "900-query R50 model did not finish within 4 hours."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6066,7 +6066,7 @@ _add(
         "FP16, but one raw output head drifts (cosine 0.85) on the parity "
         "image, so detection parity is not yet validated."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6079,7 +6079,7 @@ _add(
         "output parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6092,7 +6092,7 @@ _add(
         "on the HTP v79 simulator in tests/e2e/test_qnn.py. W8A16 remains "
         "unvalidated because rotated boxes drift under quantization."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6105,7 +6105,7 @@ _add(
         "after query alignment on the HTP v79 simulator (required 0.99). "
         "Class logits alone pass. W8A16 parity is also unvalidated."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6118,7 +6118,7 @@ _add(
         "assignment on the HTP simulator for FP16 (v79) and W8A16 (v68 and "
         "v79) in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6141,7 +6141,7 @@ _add(
         "probability cosine parity verified for both W8A16 (HTP v68+) and "
         "FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6155,7 +6155,7 @@ _add(
         "parity verified for both W8A16 (HTP v68+) and FP16 on Hexagon HTP in "
         "tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6168,7 +6168,7 @@ _add(
         "ImageNet top-1 + probability cosine parity verified for both W8A16 "
         "(HTP v69+) and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -6183,7 +6183,7 @@ _add(
         "spread over all 47 convs and already flips top-1 on CPU QDQ "
         "(probability cosine 0.94)."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6196,7 +6196,7 @@ _add(
         "image-embedding cosine parity verified for both W8A16 (HTP v69+) "
         "and FP16 on Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -6209,7 +6209,7 @@ _add(
         "mask parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6222,7 +6222,7 @@ _add(
         "mask parity verified for both W8A16 (HTP v69+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -6242,7 +6242,7 @@ _add(
         "reach 49% and 47% pixel agreement (gate 90%), and the DINOv2 / "
         "LingBot-Vision heads stay below the 0.98 raw-logit cosine gate."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6255,7 +6255,7 @@ _add(
         "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6268,7 +6268,7 @@ _add(
         "cosine parity verified on Hexagon HTP FP16 in tests/e2e/test_qnn.py. "
         "W8A16 is not offered: GTR depth cosine drops to 0.85 on HTP v79."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_FP16_CONSTRAINT,
 )
 _add(
@@ -6281,7 +6281,7 @@ _add(
         "PSNR parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6294,7 +6294,7 @@ _add(
         "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6308,7 +6308,7 @@ _add(
         "Hexagon HTP in tests/e2e/test_qnn.py. On HTP v68 W8A16 the edge-map "
         "cosine drops to 0.80."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -6321,7 +6321,7 @@ _add(
         "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6334,7 +6334,7 @@ _add(
         "logit cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6347,7 +6347,7 @@ _add(
         "cosine parity verified for both W8A16 (HTP v68+) and FP16 on "
         "Hexagon HTP in tests/e2e/test_qnn.py."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_FP16_CONSTRAINT,
 )
 _add(
@@ -6362,7 +6362,7 @@ _add(
         "the large model at 420x420 did not finish within 5 hours on the "
         "emulator, so v68 is not validated."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(
@@ -6376,7 +6376,7 @@ _add(
         "HTP in tests/e2e/test_qnn.py at the fixed 1024x1024 canvas. On HTP "
         "v68 the W8A16 context fails to load (QNN memory allocation error)."
     ),
-    since="1.8",
+    since="1.9",
     constraint=_QNN_W8A16_V69_FP16_CONSTRAINT,
 )
 _add(

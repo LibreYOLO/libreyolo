@@ -7,14 +7,117 @@ The full list of changes for any release is in
 [CHANGELOG.md](../CHANGELOG.md); this page carries only the parts that require
 you to edit code or re-check numbers.
 
-## Unreleased OpenCV dependency change
+## v1.8.0 to v1.9.0
 
-LibreYOLO now installs `opencv-python-headless`. When upgrading from a version
-that installed `opencv-python`, use a fresh environment. Both wheels write to
-`cv2`, and removing either can delete files used by the other. Keep applications
-that require the GUI wheel in a separate environment. Direct calls to
-`cv2.imshow` may no longer work. For LibreYOLO's `show=True`, see
-[desktop preview requirements](predict_sources.md#cli).
+Nothing was removed from `libreyolo.__all__` (four names were added:
+`LibreDDRNet`, `LibreDepthPro2`, `LibreLoopDVR`, and `QnnBackend`). One
+internal serialization helper was removed, the core OpenCV wheel switched to
+headless, checkpoint and dataset validation tightened, and several prediction,
+validation, and export defaults move numbers.
+
+### Code and environment changes you may need to make
+
+- **Core OpenCV switched to `opencv-python-headless` (#1113).**
+  LibreYOLO now depends on `opencv-python-headless>=4.11.0.86,<5.1` instead of
+  `opencv-python`. When upgrading from an environment that installed
+  `opencv-python`, upgrade in a fresh virtual environment: both wheels write to
+  `cv2`, and uninstalling one can remove files needed by the other. Direct
+  calls to `cv2.imshow` may stop working. For LibreYOLO's `show=True`, desktop
+  previews run on the main thread via native Cocoa/Win32 OpenCV when available
+  and otherwise fall back to Pillow + Tkinter (`python3-tk` on Debian/Ubuntu);
+  see [desktop preview requirements](predict_sources.md#cli).
+- **Safe `weights_only=True` checkpoint loading and removal of
+  `load_trusted_torch_file` (#1088, #1092).**
+  `libreyolo.utils.serialization.load_trusted_torch_file` has been removed, and
+  every `.pt` load now enforces `weights_only=True`. Legacy training
+  checkpoints whose saved config or metadata holds pickled NumPy scalars or
+  custom Python objects now raise `CheckpointLoadError` (a
+  `pickle.UnpicklingError`). Register trusted types explicitly with
+  `torch.serialization.add_safe_globals([...])` if you need to open an older
+  checkpoint. On PyTorch `< 2.10` or `2.14`, loading emits a once-per-process
+  `RuntimeWarning` referencing PyTorch's `weights_only` CVEs (PyTorch 2.15+ is
+  recommended).
+- **Dataset YAMLs with invalid `nc`, `nc`/`names` mismatches, or non-contiguous
+  `names` keys are rejected (#1083, #1098, #1099).**
+  `load_data_config()` now raises `ValueError` before any download and before
+  `single_cls` or `classes` apply when `nc` disagrees with `len(names)`, when
+  `nc` is not a non-negative whole number, or when `names` dict keys are not
+  contiguous `0..N-1` (valid decimal-digit string keys like `'0'` are accepted
+  and normalized to `int`). `single_cls=True` no longer masks mismatches,
+  resuming runs from mismatched YAMLs fails, and family `train()` wrappers now
+  propagate `ValueError` instead of wrapping it as `FileNotFoundError`.
+  LibreDoctor reports `config.invalid_nc` and `config.names_not_contiguous`.
+- **Dense target paths replace only the last exact `images` directory (#1082).**
+  Semantic masks, depth, edge, normal, and flow target mappers no longer
+  rewrite prefix-matched folders like `images_v2/` -> `masks_v2/`. Use a real
+  `images/` directory. A required target that resolves to the image file itself
+  now raises `FileNotFoundError`; an optional validity mask that does is
+  ignored.
+- **`predict(tiling=True)` on pose models now raises `ValueError` (#1119).**
+  Tile merging keeps only boxes, scores, and classes, so tiled pose inference
+  previously returned `keypoints=None` silently. Use non-tiled inference for
+  pose models.
+- **LibreDoctor rejects COCO JSON datasets (#1060).**
+  `libreyolo doctor` / `diagnose()` now exits with `DoctorError` (exit 3) when
+  any split uses COCO JSON `annotations:`, instead of running YOLO `.txt`
+  checks against it.
+- **COCO JSON splits no longer populate `{split}_img_files` /
+  `{split}_label_files` (#1078).**
+  `load_data_config()` skips scanning the image directory for splits that carry
+  a COCO JSON file. Callers reading those internal keys directly should read
+  the COCO JSON or scan the split explicitly.
+- **PyTorch 2.16+ TorchScript removal (`coreml` / `ncnn` extras and runtime guards).**
+  PyTorch 2.16 removed `torch.jit.trace`, `torch.jit.script`, `torch.jit.load`,
+  and `torch.jit.save`. `libreyolo[coreml]` and `libreyolo[ncnn]` (and
+  therefore `libreyolo[all]`) now bound `torch<2.16` because CoreML and direct
+  PNNX NCNN export rely on `torch.jit.trace` (NCNN falls back to ONNX->PNNX
+  when direct PNNX is unavailable). TorchScript export/loading and CoreML
+  export raise a `RuntimeError` naming `torch<2.16` when those APIs are absent,
+  and RF-DETR / GTR loss and recurrence helpers fall back to eager execution
+  when `torch.jit.script` is missing.
+
+### Numbers and defaults that change
+
+- **D-FINE instance segmentation (`task="segment"`) matches upstream
+  D-FINE-seg (#1106).**
+  D-FINE `-seg` switched from PIL bilinear resize to OpenCV `INTER_LINEAR` and
+  rebuilds decoder anchors instead of loading EMA-drifted buffers. Scores and
+  detection counts move on downscaled frames (scores by up to 0.15);
+  `task="detect"` is unchanged.
+- **Non-80-class D-FINE, DEIM, EC, and LoopDVR checkpoints load in eval mode
+  (#1106).**
+  Rebuilding the head for another class count previously left these models in
+  `.train()` mode; predictions now run in `.eval()` mode.
+- **Validation class count when YAML omits `nc` (#1100).**
+  `DetectionValidator` and `PointValidator` now take `len(names)` when `nc` is
+  omitted instead of falling back to the model's class count, changing
+  confusion matrix dimensions and `results.box.maps` length. `FOMOValidator`
+  and `FOMOYOLODataset` now filter out-of-range/malformed labels via the shared
+  YOLO parser and ignore out-of-head classes in loss (`-100`) instead of
+  raising `IndexError`.
+- **CoreML `val()` and `predict()` preprocessing (#1059, #1067).**
+  CoreML validation now rescales `[0, 1]` / BGR / ImageNet-normalized tensors
+  back to RGB `[0, 255]` for YOLO9, YOLO9-P2, YOLO9-E2E, RT-DETR, YOLOX, and
+  RF-DETR, and CoreML `predict()` uses OpenCV `INTER_LINEAR` for RT-DETR and
+  RF-DETR.
+- **Axelera Metis defaults (#1077).**
+  `AxeleraBackend.predict()` now defaults to `batch=8` (`batch=None` resolves
+  via `default_predict_batch`; pass `batch=1` to opt out, and `batch < 1` now
+  raises `ValueError`). `export(format="axelera")` without `fraction=` now uses
+  each size's measured `calibration_fraction` instead of `1.0`, and 7 existing
+  sizes (`quicksrnet-m2`, `realesrgan-x4t`, `mobilenetv4-s`, `rtmdet-s`,
+  `rtmdet-ins-s`, `ppyoloe-m`, `ppyoloe-x`) use improved quantization/rounding
+  recipes by default.
+- **Video files in source lists and live `vid_stride` FPS (#1084).**
+  Saved videos from live sources with `vid_stride > 1` now write at
+  `fps / vid_stride`, and local/countable HTTP(S) video files in a source list
+  or `.streams` file now backpressure to keep every selected frame instead of
+  dropping frames.
+- **CLI `libreyolo train` multi-task defaults and local weights (#1106, #1118).**
+  Multi-task CLI runs now apply the active task's `TrainConfig` defaults and
+  print the actual selection metric (`best_metric_name`). Passing local custom
+  weights or explicit `resume=<path>` no longer overwrites local checkpoints
+  with default Hub weights.
 
 ## v1.7.0 to v1.7.1
 
