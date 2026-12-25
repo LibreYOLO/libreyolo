@@ -316,6 +316,8 @@ mnn = [
 ncnn = [
     "pnnx",
     "ncnn",
+    # PyTorch 2.16 removed torch.jit.trace, which direct PNNX export relies on.
+    "torch<2.16",
 ]
 tflite = [
     "libreyolo[onnx]",
@@ -378,7 +380,9 @@ coreml = [
     # coremltools ships wheels for macOS and Linux x86_64 only (no Windows
     # support); CoreML models run on macOS. No release publishes Python 3.14
     # wheels yet, and its C++ source build fails without the right toolchain.
+    # PyTorch 2.16 removed torch.jit.trace, which CoreML export relies on.
     "coremltools>=8.0; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
+    "torch<2.16; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
 ]
 fiftyone = [
     # Dataset curation and prediction analysis (Apache-2.0). Deliberately kept
@@ -551,6 +555,12 @@ conflicts = [
     [{ extra = "executorch" }, { extra = "tflite" }],
     [{ extra = "executorch" }, { extra = "litert" }],
     [{ extra = "executorch" }, { extra = "all" }],
+
+    # coreai-torch depends on coreai-core (numpy>=2.3); onnx2tf
+    # (tflite, litert, in all) pins numpy 1.26.4 / 2.2.6.
+    [{ extra = "coreai" }, { extra = "tflite" }],
+    [{ extra = "coreai" }, { extra = "litert" }],
+    [{ extra = "coreai" }, { extra = "all" }],
 ]
 
 [tool.uv.sources]

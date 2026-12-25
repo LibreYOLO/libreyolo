@@ -230,6 +230,11 @@ def export_torchscript(
     frames: int = 8,
 ) -> str:
     """Export one PE graph to TorchScript via tracing."""
+    if not hasattr(torch.jit, "trace"):
+        raise RuntimeError(
+            "TorchScript export requires torch.jit.trace, which was removed in "
+            "PyTorch 2.16. Install torch<2.16 or export to ONNX instead."
+        )
     module, dummy, _, _, device = build_export_module(model, kind, frames=frames)
     suffix = {"embed": "embed", "classify": "cls", "video": "vembed"}[kind]
     output = str(output or _default_name(model, suffix, "torchscript"))

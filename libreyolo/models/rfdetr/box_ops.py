@@ -157,7 +157,11 @@ def batch_dice_loss(inputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor
     return loss
 
 
-batch_dice_loss_jit = torch.jit.script(batch_dice_loss)
+batch_dice_loss_jit = (
+    torch.jit.script(batch_dice_loss)
+    if hasattr(torch.jit, "script")
+    else batch_dice_loss
+)
 
 
 def batch_sigmoid_ce_loss(inputs: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
@@ -182,4 +186,8 @@ def batch_sigmoid_ce_loss(inputs: torch.Tensor, targets: torch.Tensor) -> torch.
     return loss / hw
 
 
-batch_sigmoid_ce_loss_jit = torch.jit.script(batch_sigmoid_ce_loss)
+batch_sigmoid_ce_loss_jit = (
+    torch.jit.script(batch_sigmoid_ce_loss)
+    if hasattr(torch.jit, "script")
+    else batch_sigmoid_ce_loss
+)

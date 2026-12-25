@@ -105,7 +105,13 @@ def _export_pnnx_direct(nn_model, dummy, output_dir: Path, half: bool):
 
         # pnnx.export writes files relative to the torchscript path
         temp_pt = tmpdir / "model.pt"
-        traced = __import__("torch").jit.trace(nn_model, dummy)
+        torch = __import__("torch")
+        if not hasattr(torch.jit, "trace"):
+            raise RuntimeError(
+                "Direct PNNX export requires torch.jit.trace, which was removed in "
+                'PyTorch 2.16. Install torch<2.16 (e.g. `pip install "libreyolo[ncnn]"`).'
+            )
+        traced = torch.jit.trace(nn_model, dummy)
         traced.save(str(temp_pt))
 
         fp16_flag = 1 if half else 0
