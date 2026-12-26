@@ -9,6 +9,7 @@ LibreYOLO 是一个采用 MIT 许可证的计算机视觉库，用于训练、�
 [![PyPI](https://img.shields.io/pypi/v/libreyolo)](https://pypi.org/project/libreyolo/)
 [![PyPI Downloads](https://static.pepy.tech/badge/libreyolo)](https://pepy.tech/projects/libreyolo)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21534797-blue)](https://doi.org/10.5281/zenodo.21534797)
 [![中文文档](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87%E6%96%87%E6%A1%A3-blue)](https://www.libreyolo.com/zh/docs)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-LibreYOLO-yellow)](https://huggingface.co/LibreYOLO)
 [![Greptile: The War on Bugs](https://www.greptile.com/badge.svg)](https://www.greptile.com/?utm_source=oss_badge&utm_medium=readme&utm_campaign=greptile_for_open_source)
@@ -309,6 +310,20 @@ LibreYOLO 赞助计划。详情见[这篇文章](https://www.libreyolo.com/zh/sp
 **支持者。** 感谢所有捐助过的朋友：
 
 <a href="https://github.com/picjul" title="Mattia Di Giusto"><img src="docs/readme/supporters/picjul.png" width="48" height="48" alt="Mattia Di Giusto"></a> <a href="https://github.com/Magellol" title="Thomas Lefebvre (ma.ge)"><img src="docs/readme/supporters/Magellol.png" width="48" height="48" alt="Thomas Lefebvre"></a> <a href="https://opencollective.com/guest-7130697f" title="Lucas Mello"><img src="docs/readme/supporters/lucas-mello.png" width="48" height="48" alt="Lucas Mello"></a>
+
+## 引用
+
+如果 LibreYOLO 对您的工作有帮助，请引用它。该 DOI 适用于所有版本。
+同时请引用您所用模型的作者，信息见其[文档页面](https://www.libreyolo.com/zh/docs/models)。
+
+```bibtex
+@software{libreyolo,
+  title  = {LibreYOLO},
+  author = {Ceccon, Xuban and {The LibreYOLO contributors}},
+  doi    = {10.5281/zenodo.21534797},
+  url    = {https://github.com/LibreYOLO/libreyolo}
+}
+```
 
 ## 许可证
 
