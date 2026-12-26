@@ -7,6 +7,8 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-12-26
+
 This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 validated `(family, task)` pairs across 14 tasks), three new model families (`LibreDDRNet`, `LibreDepthPro2`, `LibreLoopDVR`), D-FINE semantic segmentation and pose (`D-FINE-seg`), 33 additional Axelera Metis sizes with multi-part chains and learned INT8 rounding, custom pixel augmentations (`train(augmentations=[...])`), safe `weights_only=True` checkpoint loading everywhere, and a switch to `opencv-python-headless` with Tkinter desktop preview fallback. Several changes break old scripts or move numbers: `opencv-python-headless` replaces `opencv-python`, `load_trusted_torch_file` is removed, dataset YAML `nc`/`names` validation is strict, `predict(tiling=True)` raises on pose models, D-FINE `-seg` preprocessing/anchors match upstream, CoreML `val()` fixes pixel scaling, and Axelera defaults to `batch=8` and per-size `calibration_fraction`. Read **Changed** and `docs/upgrading.md` before upgrading.
 
 ### Highlights
@@ -73,7 +75,7 @@ This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 vali
 - **All `.pt` checkpoint loads enforce `weights_only=True`. (#1088, #1092)**
   Legacy checkpoints containing pickled NumPy scalars or custom Python objects now raise `CheckpointLoadError` (a `pickle.UnpicklingError`) unless trusted types are registered with `torch.serialization.add_safe_globals([...])`. Loading emits a once-per-process `RuntimeWarning` on PyTorch `< 2.10` or `2.14` (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83). `TrainConfig` now serializes configs as plain Python primitives.
 
-- **PyTorch 2.16+ compatibility (`coreml` / `ncnn` extras, RF-DETR/GTR eager fallback, and TorchScript guards).**
+- **PyTorch 2.16+ compatibility (`coreml` / `ncnn` extras, RF-DETR/GTR eager fallback, and TorchScript guards). (#1122)**
   PyTorch 2.16 removed `torch.jit.trace`, `torch.jit.script`, `torch.jit.load`, and `torch.jit.save`. `libreyolo[coreml]` and `libreyolo[ncnn]` (and therefore `libreyolo[all]`) pin `torch<2.16` while core `libreyolo` stays unpinned; RF-DETR and GTR fall back to eager execution when `torch.jit.script` is absent; TorchScript, CoreML, direct PNNX NCNN, PE TorchScript, and MHR rig helpers raise a clear `RuntimeError` naming `torch<2.16` when tracing/loading APIs are missing.
 
 - **Dataset YAML `nc` and `names` validation is strict. (#1083, #1096, #1098, #1099, #1101, #1102)**
@@ -85,7 +87,7 @@ This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 vali
 - **Dense target mappers replace only the last exact `images` directory. (#1082, #1095)**
   Semantic, depth, edge, normal, and flow target mappers no longer rewrite prefix-matched folders like `images_v2/` -> `masks_v2/`. Self-targeting required targets raise `FileNotFoundError`; self-targeting optional validity masks return `None`.
 
-- **YOLO label lookup replaces only the last exact `images` directory. (#1120)**
+- **YOLO label lookup replaces only the last exact `images` directory. (#1120, #1124)**
   A dataset under another `images` directory, such as `/data/images/ds/images/train/a.jpg`, now finds its labels in `/data/images/ds/labels/train/` instead of being read as background only. Labels kept in a tree where every `images` was renamed to `labels` are no longer found, and a relative path starting with `images/` is now mapped too.
 
 - **D-FINE instance segmentation (`task="segment"`) matches upstream D-FINE-seg. (#1106)**
@@ -125,11 +127,29 @@ This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 vali
 - **`libreyolo formats --family rfdetr` works without `transformers` installed. (#1104)**
 - **`increment_path(..., mkdir=False)` treats broken symlinks as occupied paths and preserves file extensions on non-directory symlinks. (#1121)**
 - **D-FINE pose `model.save()` preserves `num_keypoints`, `keypoint_dim`, and `oks_sigmas` metadata. (#1106)**
+- **Silenced Hugging Face Hub progress bar output during `ms_deform_attn` kernel snapshot resolution (keeping CLI `--json` stdout parseable) and stopped spurious unsupported-device warnings on `OnnxBackend(device="cpu")`. (#1123)**
 
 ### Removed
 
 - **`libreyolo.utils.serialization.load_trusted_torch_file` removed. (#1088, #1092)**
   All checkpoint loading now runs through `weights_only=True` (`load_untrusted_torch_file`).
+
+### Contributors
+
+- **DJSaunders1997**: headless OpenCV core dependency switch (#1068).
+- **massimiliano1991**: PyPI README rendering build hook (#1064).
+- **noxvix**: `increment_path` broken symlink fix (#1121).
+- **Panyapat Wongdee**: reject tiled pose inference (#1119) and last-`images`-directory YOLO label path lookup (#1124).
+- **picjul**: LibreDoctor guards, strict dataset YAML and validator checks, dense target and LibreLabel path fixes, and video stream backpressure.
+- **Xuban Ceccon**: DDRNet, Depth Pro 2, LoopDVR, D-FINE-seg semantic/pose, Qualcomm QNN export/runtime, Axelera Metis wave 2, custom augmentations, safe checkpointing, CoreML/Core AI, CI sharding, CLI train fixes, and PyTorch 2.16+ compatibility.
+
+### Stats
+
+326 commits, 462 files changed, 35 merged pull requests (#1058-#1124), 23 new test modules (22 unit, 1 e2e; 48 small unit test files consolidated in #1105).
+
+```
+pip install --upgrade libreyolo
+```
 
 ## [1.8.0] - 2026-11-15
 
