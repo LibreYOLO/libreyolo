@@ -2522,7 +2522,9 @@ class InferenceRunner:
                 "Use non-tiled inference for these dense models."
             )
 
-        if getattr(self.model, "_is_segmentation", False):
+        if getattr(self.model, "task", "detect") == "segment" or getattr(
+            self.model, "_is_segmentation", False
+        ):
             raise ValueError(
                 "Tiled inference does not support segmentation masks. "
                 "Use non-tiled inference for instance segmentation."

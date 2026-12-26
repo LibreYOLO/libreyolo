@@ -79,7 +79,9 @@ def test_tiled_video_is_saved_as_one_video(model, video, tmp_path, monkeypatch):
     assert [p.name for p in tmp_path.iterdir()] == ["out.mp4"]
 
 
-@pytest.mark.parametrize("task", ["pose", "panoptic", "restore", "matte", "ocr"])
+@pytest.mark.parametrize(
+    "task", ["segment", "pose", "panoptic", "restore", "matte", "ocr"]
+)
 def test_task_without_tiling_raises(model, video, frames, monkeypatch, task):
     monkeypatch.setattr(model, "task", task)
     for source in (video, frames[0]):

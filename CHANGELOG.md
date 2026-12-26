@@ -14,8 +14,9 @@ before 1.4.0 are documented in the
   and `track()` ignored `augment`. They now run as they do for images, so these
   calls take more forward passes per frame, and models whose task does not
   support the option raise the same error as for images.
-  `tiling=True` on panoptic, restore, matte, and OCR models now raises
-  `ValueError` instead of failing while merging tiles.
+  `tiling=True` now also raises `ValueError` for panoptic, restore, matte, and
+  OCR models, which failed while merging tiles, and for every segmentation
+  family; some, such as EC and LoopDVR, returned boxes without masks.
 
 ## [1.9.0] - 2026-12-26
 
