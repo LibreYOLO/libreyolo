@@ -64,6 +64,9 @@ class OnnxBackend(BaseBackend):
             else:
                 providers = ["CPUExecutionProvider"]
                 resolved_device = "cpu"
+        elif device == "cpu":
+            providers = ["CPUExecutionProvider"]
+            resolved_device = "cpu"
         elif device in ("cuda", "gpu") or device.startswith("cuda:"):
             if "CUDAExecutionProvider" in available_providers:
                 providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
