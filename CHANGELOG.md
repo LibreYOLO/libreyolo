@@ -5,6 +5,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
+## [Unreleased]
+
 ## [1.9.0] - 2026-12-26
 
 This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 validated `(family, task)` pairs across 14 tasks), three new model families (`LibreDDRNet`, `LibreDepthPro2`, `LibreLoopDVR`), D-FINE semantic segmentation and pose (`D-FINE-seg`), 33 additional Axelera Metis sizes with multi-part chains and learned INT8 rounding, custom pixel augmentations (`train(augmentations=[...])`), safe `weights_only=True` checkpoint loading everywhere, and a switch to `opencv-python-headless` with Tkinter desktop preview fallback. Several changes break old scripts or move numbers: `opencv-python-headless` replaces `opencv-python`, `load_trusted_torch_file` is removed, dataset YAML `nc`/`names` validation is strict, `predict(tiling=True)` raises on pose models, D-FINE `-seg` preprocessing/anchors match upstream, CoreML `val()` fixes pixel scaling, and Axelera defaults to `batch=8` and per-size `calibration_fraction`. Read **Changed** and `docs/upgrading.md` before upgrading.
