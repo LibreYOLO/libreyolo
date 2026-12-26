@@ -463,14 +463,15 @@ class DatasetSession:
 
     # -- safety ------------------------------------------------------------
     def _check_writable(self) -> Tuple[bool, str]:
-        """Guard against label paths that ``img2label_paths`` mis-derives.
+        """Guard against label paths that may not be where the user expects.
 
-        ``img2label_paths`` rewrites every whole ``images`` directory component
-        to ``labels``, so a root that itself sits under ``images`` (e.g.
-        ``my/images/proj/images/train``) derives a wrong label path and would
-        silently corrupt the dataset. Detect that up front and make the session
-        read-only. Components that only start with ``images`` (``images_v2``,
-        ``images_0001.jpg``) are left alone by the rewrite and are safe.
+        ``img2label_paths`` replaces the last whole ``images`` directory
+        component with ``labels``. With more than one (e.g.
+        ``my/images/proj/images/train``) the layout is ambiguous, and an
+        ``images`` folder above the root sends labels out of the dataset.
+        Detect both up front and make the session read-only. Components that
+        only start with ``images`` (``images_v2``, ``images_0001.jpg``) are left
+        alone by the rewrite and are safe.
         """
         if self.linked:
             return True, ""   # labels live in the managed dir; no derivation traps apply
@@ -481,7 +482,7 @@ class DatasetSession:
             except Exception:  # noqa: BLE001
                 root = None
         for ip, lp, _ in self._items:
-            # img2label_paths rewrites only whole "images" directory components
+            # img2label_paths replaces only a whole "images" directory component
             # (e.g. "images_2026" or "images_0001.jpg" stay as they are). More than
             # one is kept read-only as a conservative policy, even inside the root:
             # it is the only guard for splits outside the root.
@@ -490,9 +491,8 @@ class DatasetSession:
                 return (
                     False,
                     "Ambiguous dataset layout: the image path has more than one 'images' "
-                    "folder, and every one of them is rewritten to 'labels', so saving "
-                    "could write labels to the wrong place. Rename the outer 'images' "
-                    "folder (e.g. to 'imgs/') and reopen.",
+                    "folder, so saving could write labels to the wrong place. Rename "
+                    "the outer 'images' folder (e.g. to 'imgs/') and reopen.",
                 )
             if lp == ip:
                 return False, f"Could not derive a label path for {ip}."

@@ -44,6 +44,9 @@ or lists of those values. Label paths follow:
 images/.../image.jpg -> labels/.../image.txt
 ```
 
+Only the last directory named exactly `images` is replaced, so a dataset may
+itself sit under another `images/` directory.
+
 For native COCO JSON detection/instance-segmentation/OBB datasets, `annotations`
 maps a split to the JSON file and the split path gives the image root:
 
