@@ -105,6 +105,22 @@ class ImageCacheMixin:
                 "Image cache enabled (mode=%s) for %d images", self.cache, self.num_imgs
             )
 
+    # User pixel augmentations (``train(augmentations=[...])``). The trainer
+    # sets this on the train dataset only; it runs after the cache read so a
+    # random augmentation is drawn again every time the image is loaded.
+    custom_augmentations: tuple = ()
+
+    def _apply_custom_augmentations(self, img: np.ndarray) -> np.ndarray:
+        if not self.custom_augmentations:
+            return img
+        from .augment.custom import apply_augmentations
+
+        return apply_augmentations(
+            img,
+            self.custom_augmentations,
+            single_channel=getattr(self, "input_channels", 3) == 1,
+        )
+
     def load_image(self, index: int) -> np.ndarray:
         return self._to_input_channels(self._load_image_cached(index))
 

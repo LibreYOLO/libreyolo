@@ -336,6 +336,18 @@ def test_official_raw_import_keeps_license_names_and_rectangle(
     from libreyolo import LibreYOLO
     from libreyolo.models.unet import model as unet_module
 
+    monkeypatch.setitem(
+        SIZE_CONFIGS, "s", {**SIZE_CONFIGS["s"], "base_channels": 4}
+    )
+    monkeypatch.setattr(
+        LibreUNet,
+        "detect_size",
+        classmethod(
+            lambda cls, wd: "s"
+            if int(cls._strip_module_prefix(wd)["backbone.encoder.0.0.convs.0.conv.weight"].shape[0]) == 4
+            else None
+        ),
+    )
     source = tmp_path / "renamed-upstream.pth"
     torch.save({"state_dict": _tiny_net(nc=19).state_dict()}, source)
     # Stand in for the externally staged official bytes without downloading
@@ -378,6 +390,9 @@ def test_ddp_spawn_preserves_restricted_terms_and_custom_names(tmp_path, monkeyp
     from libreyolo.models.unet.trainer import UNetTrainer
     from libreyolo.training.ddp_spawn import spawn_for_model
 
+    monkeypatch.setitem(
+        SIZE_CONFIGS, "s", {**SIZE_CONFIGS["s"], "base_channels": 4}
+    )
     parent = LibreUNet(nb_classes=3, device="cpu")
     parent.names = {0: "one", 1: "two", 2: "three"}
     parent.weight_license = "inherited non-commercial terms"
@@ -413,6 +428,9 @@ def test_ddp_spawn_preserves_restricted_terms_and_custom_names(tmp_path, monkeyp
 def test_pretrained_false_clears_inherited_weight_terms(monkeypatch):
     from libreyolo.models.unet.trainer import UNetTrainer
 
+    monkeypatch.setitem(
+        SIZE_CONFIGS, "s", {**SIZE_CONFIGS["s"], "base_channels": 4}
+    )
     model = LibreUNet(device="cpu")
     model.weight_license = "non-commercial"
     model.weight_license_url = "https://example.org/terms"

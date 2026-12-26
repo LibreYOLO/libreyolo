@@ -109,10 +109,15 @@ def test_converter_filenames(converter):
         converter.output_filename("things")
 
 
-def test_converted_checkpoint_loads_through_factory(tmp_path, converter, upstream_state_dict):
+def test_converted_checkpoint_loads_through_factory(tmp_path, monkeypatch, converter):
     from libreyolo import LibreYOLO
+    from libreyolo.models.memfof import model as memfof_model
 
-    ckpt = converter.convert_state_dict(upstream_state_dict, variant="spring")
+    def _tiny_memfof():
+        return MEMFOF(backbone="resnet18", dim=64, num_blocks=1)
+
+    monkeypatch.setattr(memfof_model, "MEMFOF", _tiny_memfof)
+    ckpt = converter.convert_state_dict(_tiny_memfof().state_dict(), variant="spring")
     path = tmp_path / "LibreMEMFOFm-flow-spring.pt"
     torch.save(ckpt, path)
     model = LibreYOLO(str(path), device="cpu")

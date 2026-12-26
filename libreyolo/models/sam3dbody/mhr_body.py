@@ -126,6 +126,11 @@ class MHRBodyModel(torch.nn.Module):
                 "libreyolo.models.sam3dbody.mhr_body.ensure_mhr_model()."
             )
         require_unlinked_directory(path.parent, label="MHR model directory")
+        if not hasattr(torch.jit, "load"):
+            raise RuntimeError(
+                "Loading the MHR TorchScript body model requires torch.jit.load, "
+                "which was removed in PyTorch 2.16. Install torch<2.16."
+            )
         try:
             # torch.jit.load accepts a file object.  Passing the descriptor that
             # was hashed avoids reopening a mutable pathname after verification.

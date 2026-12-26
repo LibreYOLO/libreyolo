@@ -88,6 +88,7 @@ class TestConversion:
         torch.save(tiny_state_dict, src)
         out = tmp_path / "LibreFlowSeeks-flow.pt"
         conv.convert_weights(str(src), str(out), size="s")
+        src.unlink()
         ckpt = load_untrusted_torch_file(str(out), map_location="cpu")
         assert ckpt["model_family"] == "flowseek"
         assert ckpt["size"] == "s"
@@ -98,6 +99,7 @@ class TestConversion:
         assert len(ckpt["model"]) == len(tiny_state_dict)
 
         model = LibreYOLO(str(out), device="cpu")
+        out.unlink()
         assert isinstance(model, LibreFlowSeek)
         assert (model.size, model.task, model.iterations) == ("s", "flow", 12)
         for key, value in tiny_state_dict.items():
@@ -123,8 +125,9 @@ def model():
 
 
 class TestPredict:
-    def test_pair_gives_one_flow_on_original_canvas(self, model):
+    def test_pair_gives_one_flow_on_original_canvas(self, model, monkeypatch):
         model.model.eval()
+        monkeypatch.setitem(model.ITERATIONS, model.size, 1)
         results = model(_frames(124, 165))
         assert len(results) == 1
         flow = results[0].flow
@@ -142,8 +145,9 @@ class TestPredict:
         assert torch.allclose(flow[..., 0], torch.full((128, 160), 2.0))
         assert torch.allclose(flow[..., 1], torch.full((128, 160), 2.0))
 
-    def test_imgsz_caps_the_long_side(self, model):
+    def test_imgsz_caps_the_long_side(self, model, monkeypatch):
         model.model.eval()
+        monkeypatch.setitem(model.ITERATIONS, model.size, 1)
         frames = _frames(248, 330)
         # The cap must leave a padded canvas of at least 128 px per side:
         # 330 -> 200 gives 150x200, padded to 152x200.
@@ -159,13 +163,10 @@ class TestPredict:
             seen.append(tuple(window.shape))
             return forward_flow(window)
 
-        model._forward_flow = record
+        monkeypatch.setattr(model, "_forward_flow", record)
         # Cap a 248x330 pair onto the 124x165 canvas the pair test above runs at.
         big = _frames(248, 330)
-        try:
-            results = model(big, imgsz=165)
-        finally:
-            del model._forward_flow
+        results = model(big, imgsz=165)
         assert seen == [(2, 3, 124, 165)]
         assert tuple(results[0].flow.data.shape) == (248, 330, 2)
         with pytest.raises(ValueError, match="single int"):

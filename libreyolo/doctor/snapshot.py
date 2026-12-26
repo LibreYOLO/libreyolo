@@ -26,6 +26,7 @@ from tqdm import tqdm
 from ..data.utils import (
     img2label_paths,
     load_data_config,
+    parse_nc,
     polygon_to_cxcywh,
     resolve_dataset_yaml,
 )
@@ -90,7 +91,7 @@ class ImageRecord:
     boxes: np.ndarray  # (n, 5) float32: cls, cx, cy, w, h (normalized)
     label_issues: list[LabelIssue] = field(default_factory=list)
     label_digest: Optional[str] = None  # sha1 of label bytes, None when empty
-    polygon_lines: int = 0  # >5-field rows consumed as polygons (like training)
+    polygon_lines: int = 0  # valid polygon rows consumed like training
     image_exists: bool = True  # txt-list splits can reference deleted files
     scan: Optional[ImageScan] = None  # filled by scan_images()
 
@@ -176,15 +177,39 @@ def normalize_names(raw: Any) -> dict[int, str]:
     return {}
 
 
+def _class_count(
+    raw_nc: Any, names: dict[int, str], yaml_path: Path
+) -> Optional[int]:
+    """Number of classes the label checks range over.
+
+    The declared ``nc``, read as training reads it (``parse_nc``). When ``nc``
+    is missing or invalid (``config.invalid_nc`` reports the latter), the
+    number of ``names``, so the class-range checks keep running; None when
+    neither gives a count.
+    """
+    if raw_nc is not None:
+        try:
+            return parse_nc(raw_nc, yaml_path)
+        except ValueError:
+            pass
+    return len(names) if names else None
+
+
 def parse_label_file(
     path: Path, field_counts: Counter
 ) -> tuple[np.ndarray, list[LabelIssue], Optional[str], int]:
     """Parse one detection label file, mirroring what training accepts.
 
-    ``YOLODataset._load_label`` takes any line with >= 5 fields: exactly 5 is
-    a box, more is a polygon whose extent becomes the box. Doctor does the
-    same so a dataset that trains never gets false syntax errors; polygon
-    rows are counted separately (``labels.polygon_line`` reports them).
+    Training and validation read lines with ``parse_yolo_label_line``: 5
+    numeric, finite fields are a box; more are a polygon whose extent becomes
+    the box, but only with an even coordinate count and at least 3 x,y pairs.
+    Every line training drops for its format is returned as a ``LabelIssue``
+    (``labels.syntax``) instead of a box, so a dataset that trains never gets
+    false syntax errors and no such line is counted as an instance. Class
+    and geometry problems are left to their own checks. Valid polygon rows
+    are counted separately (``labels.polygon_line`` reports them).
+    ``field_counts`` tallies every numeric, finite line, malformed polygons
+    included, so the format guard still sees pose rows (e.g. 56 fields).
     """
     boxes: list[list[float]] = []
     issues: list[LabelIssue] = []
@@ -216,6 +241,15 @@ def parse_label_file(
         # task shape, not by how garbage happens to split into fields.
         field_counts[len(parts)] += 1
         if len(parts) > 5:
+            if len(vals) < 6 or len(vals) % 2:
+                issues.append(
+                    LabelIssue(
+                        line_no,
+                        f"{len(parts)} fields: neither a box (5 fields) nor a "
+                        "polygon (even coordinate count, at least 3 x,y pairs)",
+                    )
+                )
+                continue
             polygon_lines += 1
             cx, cy, w, h = polygon_to_cxcywh(vals)
             boxes.append([float(cls_id), cx, cy, w, h])
@@ -253,8 +287,13 @@ def build_snapshot(data: str, autodownload: bool = False) -> DatasetSnapshot:
         raise DoctorError(f"Dataset YAML {yaml_path} is not a mapping.")
 
     try:
+        # The names/nc checks would stop here; the config.names_not_contiguous,
+        # config.invalid_nc and config.nc_names_mismatch findings report them.
         config = load_data_config(
-            str(yaml_path), autodownload=autodownload, allow_scripts=False
+            str(yaml_path),
+            autodownload=autodownload,
+            allow_scripts=False,
+            validate_classes=False,
         )
     except Exception as exc:  # load_data_config raises a mixed bag
         raise DoctorError(f"Cannot load dataset config {yaml_path}: {exc}") from exc
@@ -292,19 +331,14 @@ def build_snapshot(data: str, autodownload: bool = False) -> DatasetSnapshot:
             )
         splits.append(SplitSnapshot(name=split_name, records=records))
 
-    nc = raw_config.get("nc")
     names = normalize_names(raw_config.get("names"))
-    if nc is None and names:
-        nc = len(names)
 
     return DatasetSnapshot(
         yaml_path=yaml_path,
         root=Path(config.get("path", yaml_path.parent)),
         raw_config=raw_config,
         config=config,
-        nc=int(nc)
-        if isinstance(nc, (int, float)) and not isinstance(nc, bool)
-        else None,
+        nc=_class_count(raw_config.get("nc"), names, yaml_path),
         names=names,
         splits=splits,
         line_field_counts=field_counts,

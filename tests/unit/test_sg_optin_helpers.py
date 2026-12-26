@@ -729,6 +729,9 @@ def test_precise_bn_improvement_cancels_early_stop():
     trainer._best_metric_value = lambda metrics: BaseTrainer._best_metric_value(
         trainer, metrics
     )
+    trainer._best_metric_name = lambda metrics: BaseTrainer._best_metric_name(
+        trainer, metrics
+    )
     trainer._as_float = BaseTrainer._as_float
     trainer._update_best_state = lambda epoch, metrics: BaseTrainer._update_best_state(
         trainer, epoch, metrics

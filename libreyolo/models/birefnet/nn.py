@@ -41,15 +41,26 @@ from ...kernels.attention.sdpa import manual_attention_required
 def window_partition(x: torch.Tensor, window_size: int) -> torch.Tensor:
     """(B, H, W, C) -> (num_windows*B, window_size, window_size, C)."""
     B, H, W, C = x.shape
-    x = x.view(B, H // window_size, window_size, W // window_size, window_size, C)
-    return x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, window_size, window_size, C)
+    nh, nw = H // window_size, W // window_size
+    # Pure-4D transpose swapping only (window_size, nw) while merging (B, nh) and (window_size, C).
+    return (
+        x.reshape(B * nh, window_size, nw, window_size * C)
+        .permute(0, 2, 1, 3)
+        .contiguous()
+        .reshape(-1, window_size, window_size, C)
+    )
 
 
 def window_reverse(windows: torch.Tensor, window_size: int, H: int, W: int) -> torch.Tensor:
     """(num_windows*B, window_size, window_size, C) -> (B, H, W, C)."""
     C = int(windows.shape[-1])
-    x = windows.view(-1, H // window_size, W // window_size, window_size, window_size, C)
-    return x.permute(0, 1, 3, 2, 4, 5).contiguous().view(-1, H, W, C)
+    nw = W // window_size
+    return (
+        windows.reshape(-1, nw, window_size, window_size * C)
+        .permute(0, 2, 1, 3)
+        .contiguous()
+        .reshape(-1, H, W, C)
+    )
 
 
 class Mlp(nn.Module):
@@ -111,8 +122,11 @@ class WindowAttention(nn.Module):
 
     def forward(self, x: torch.Tensor, mask: torch.Tensor | None = None) -> torch.Tensor:
         B_, N, C = x.shape
-        qkv = self.qkv(x).reshape(B_, N, 3, self.num_heads, C // self.num_heads).permute(2, 0, 3, 1, 4)
-        q, k, v = qkv.unbind(0)
+        head_dim = C // self.num_heads
+        q, k, v = self.qkv(x).chunk(3, dim=-1)
+        q = q.reshape(B_, N, self.num_heads, head_dim).permute(0, 2, 1, 3)
+        k = k.reshape(B_, N, self.num_heads, head_dim).permute(0, 2, 1, 3)
+        v = v.reshape(B_, N, self.num_heads, head_dim).permute(0, 2, 1, 3)
         relative_position_bias = (
             self.relative_position_bias_table[self.relative_position_index.view(-1)]
             .view(N, N, -1)
@@ -141,8 +155,10 @@ class WindowAttention(nn.Module):
         if mask is not None:
             mask = mask.to(dtype=q.dtype)
             nW = mask.shape[0]
-            attn = attn.view(B_ // nW, nW, self.num_heads, N, N) + mask.unsqueeze(1).unsqueeze(0)
-            attn = attn.view(-1, self.num_heads, N, N)
+            attn = (
+                attn.reshape(B_ // nW, nW, self.num_heads, N * N)
+                + mask.reshape(1, nW, 1, N * N)
+            ).reshape(-1, self.num_heads, N, N)
         attn = self.softmax(attn)
         attn = self.attn_drop(attn)
         x = (attn @ v).transpose(1, 2).reshape(B_, N, C)

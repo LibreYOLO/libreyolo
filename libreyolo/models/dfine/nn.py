@@ -13,7 +13,7 @@ import torch
 import torch.nn as nn
 
 from .backbone import HGNetv2
-from .decoder import DFINETransformer
+from .decoder import DFINETransformer, SemSegDecoder
 from .encoder import HybridEncoder
 
 
@@ -152,8 +152,32 @@ SIZE_CONFIGS: Dict[str, Dict] = {
 }
 
 
+# D-FINE-seg keypoint head settings, identical for every size
+# (dfine_seg/model/configs.py at commit 87169a0). ``kpt_dn_noise`` and
+# ``kpt_dn_groups`` only act in training; ``kpt_rescore`` only in eval.
+KPT_DECODER_DEFAULTS: Dict[str, float] = {
+    "num_kpt_layers": 2,
+    "num_kpt_queries": 50,
+    "kpt_dn_noise": 0.1,
+    "kpt_dn_groups": 1,
+    "kpt_rescore": 0.5,
+    "kpt_ref_scale": 0.25,
+}
+
+
 class LibreDFINEModel(nn.Module):
-    """Backbone + hybrid encoder + D-FINE decoder, wired for inference."""
+    """Backbone + hybrid encoder + D-FINE decoder, wired for inference.
+
+    ``enable_mask_head`` adds the D-FINE-seg instance mask head,
+    ``semantic=True`` replaces the DETR decoder with the dense D-FINE-seg
+    ``SemSegDecoder`` and ``num_kpts > 0`` adds the D-FINE-seg keypoint head
+    (``kpt_config`` overrides ``KPT_DECODER_DEFAULTS``). The semantic and
+    keypoint variants use the row-major encoder position embedding they were
+    trained with.
+    """
+
+    # Semantic label value excluded from losses and metrics (Cityscapes 255).
+    IGNORE_INDEX = 255
 
     def __init__(
         self,
@@ -163,16 +187,25 @@ class LibreDFINEModel(nn.Module):
         activation: str = "relu",
         enable_mask_head: bool = False,
         train_from_scratch: bool = False,
+        semantic: bool = False,
+        num_kpts: int = 0,
+        kpt_config: Dict | None = None,
     ):
         super().__init__()
         if config not in SIZE_CONFIGS:
             raise ValueError(f"Unknown D-FINE size: {config!r}")
+        if sum((bool(enable_mask_head), bool(semantic), int(num_kpts) > 0)) > 1:
+            raise ValueError(
+                "LibreDFINEModel takes one head: enable_mask_head, semantic or num_kpts"
+            )
         cfg = SIZE_CONFIGS[config]
         self.config = config
+        self.semantic = bool(semantic)
+        self.num_kpts = int(num_kpts)
 
         return_idx = tuple(cfg["return_idx"])
         mask_low_level_ch = None
-        if enable_mask_head and 8 not in cfg["enc_feat_strides"]:
+        if (enable_mask_head or semantic) and 8 not in cfg["enc_feat_strides"]:
             if 1 not in return_idx:
                 return_idx = (1, *return_idx)
             mask_low_level_ch = HGNetv2.arch_configs[cfg["backbone"]]["stage_config"][
@@ -197,7 +230,19 @@ class LibreDFINEModel(nn.Module):
             depth_mult=cfg["enc_depth_mult"],
             use_encoder_idx=cfg["enc_use_encoder_idx"],
             eval_spatial_size=eval_spatial_size,
+            row_major_pos_embed=self.semantic or self.num_kpts > 0,
         )
+        if self.semantic:
+            self.decoder = SemSegDecoder(
+                num_classes=nb_classes,
+                feat_channels=cfg["dec_feat_channels"],
+                mask_dim=cfg["mask_dim"],
+                mask_low_level_ch=mask_low_level_ch,
+            )
+            return
+        kpt_kwargs = {}
+        if self.num_kpts:
+            kpt_kwargs = {**KPT_DECODER_DEFAULTS, **(kpt_config or {}), "num_kpts": self.num_kpts}
         self.decoder = DFINETransformer(
             num_classes=nb_classes,
             hidden_dim=cfg["dec_hidden_dim"],
@@ -214,6 +259,7 @@ class LibreDFINEModel(nn.Module):
             enable_mask_head=enable_mask_head,
             mask_dim=cfg["mask_dim"],
             mask_low_level_ch=mask_low_level_ch,
+            **kpt_kwargs,
         )
 
     def forward(self, x: torch.Tensor, targets: List[dict] | None = None):
@@ -251,6 +297,10 @@ class DFINEExportWrapper(nn.Module):
 
     def forward(self, x):
         out = self.model(x)
+        if "semantic_logits" in out:
+            return out["semantic_logits"]
         if "pred_masks" in out:
             return out["pred_logits"], out["pred_boxes"], out["pred_masks"]
+        if "pred_kpts" in out:
+            return out["pred_logits"], out["pred_boxes"], out["pred_kpts"]
         return out["pred_logits"], out["pred_boxes"]

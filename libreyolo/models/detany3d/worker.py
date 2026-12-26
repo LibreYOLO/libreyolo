@@ -132,10 +132,10 @@ def _build(config):
     cfg.dino_path = None
     cfg.device = str(device)
     model = WrapModel(cfg)
-    load_options = {"map_location": "cpu", "weights_only": True}
+    load_options = {"map_location": "cpu"}
     if "mmap" in inspect.signature(torch.load).parameters:
         load_options["mmap"] = True
-    checkpoint = torch.load(config["checkpoint"], **load_options)
+    checkpoint = torch.load(config["checkpoint"], weights_only=True, **load_options)
     model.load_state_dict(checkpoint["state_dict"], strict=True)
     del checkpoint
     return {

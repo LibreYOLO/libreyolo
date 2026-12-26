@@ -166,8 +166,13 @@ class FOMOValidator(PointValidator):
                 gy = min(max(gy, 0), self.grid_size - 1)
                 grid_targets[b, gy, gx] = int(cls) + 1
 
-        with torch.no_grad():
-            loss_out = self.val_loss_fn(logits, grid_targets)
+        # A dataset class past the model's head has no logit: leave its cells
+        # out of the loss (cross_entropy's default ignore_index=-100). The grid
+        # stats below still read grid_targets and count those points as missed.
+        loss_targets = grid_targets.masked_fill(grid_targets >= logits.shape[1], -100)
+        if (loss_targets != -100).any():  # all-ignored cross_entropy is nan
+            with torch.no_grad():
+                loss_out = self.val_loss_fn(logits, loss_targets)
             self.val_loss_total += float(loss_out["total_loss"].item())
             self.batch_count += 1
 

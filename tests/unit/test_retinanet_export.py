@@ -103,10 +103,11 @@ def test_export_support_is_explicit_for_every_format():
     assert entries["onnx"].tier == "validated"
     # Axelera compiles a fixed square canvas (supported, measured drop).
     assert entries["axelera"].tier == "available"
+    assert entries["qnn"].tier == "validated"
     assert all(
         entry.tier == "blocked"
         for fmt, entry in entries.items()
-        if fmt not in {"onnx", "axelera"}
+        if fmt not in {"onnx", "axelera", "qnn"}
     )
 
 

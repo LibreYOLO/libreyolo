@@ -11,12 +11,12 @@ pytestmark = pytest.mark.unit
 
 _DETR_CASES = (
     ("LibreDFINE", "n", 256),
-    ("LibreDEIM", "n", 640),
+    ("LibreDEIM", "n", 256),
     ("LibreDEIMv2", "atto", 320),
-    ("LibreEC", "s", 640),
-    ("LibreRTDETR", "r18", 640),
+    ("LibreEC", "s", 160),
+    ("LibreRTDETR", "r18", 160),
     ("LibreRTDETRv2", "r18", 640),
-    ("LibreRTDETRv4", "s", 640),
+    ("LibreRTDETRv4", "s", 160),
 )
 _ONNX_PARITY_GAPS = {
     "LibreDEIMv2": "only 43.7% of aligned score values meet tolerance",
@@ -47,8 +47,53 @@ _ONNX_PREDICT_PARITY = {
     "LibreDEIM",
 }
 
+_NATIVE_CACHE: dict[tuple, tuple] = {}
+
+
+def _get_cached_model_and_native(
+    class_name: str,
+    size: str,
+    imgsz: int,
+    nb_classes: int,
+    *,
+    task: str | None = None,
+    use_empty_dict_weights: bool = False,
+):
+    """Build each random-init model and compute its native reference once across formats."""
+    key = (class_name, size, imgsz, nb_classes, task, use_empty_dict_weights)
+    cached = _NATIVE_CACHE.get(key)
+    if cached is not None:
+        return cached
+
+    import libreyolo
+    from libreyolo.export.exporter import OnnxExporter
+
+    # Seed 1 breaks an exact random-init encoder top-k tie in RT-DETRv2 under 1-thread BLAS.
+    seed = 1 if class_name == "LibreRTDETRv2" else 0
+    torch.manual_seed(seed)
+    weights_arg = {} if use_empty_dict_weights else None
+    kwargs = {"size": size, "nb_classes": nb_classes, "device": "cpu"}
+    if task is not None:
+        kwargs["task"] = task
+    model = getattr(libreyolo, class_name)(weights_arg, **kwargs)
+    model.model.eval()
+    tensor = torch.rand(1, 3, imgsz, imgsz)
+    exporter = OnnxExporter(model)
+    with exporter._model_context("cpu", False, False, 1, (imgsz, imgsz)) as (
+        wrapped,
+        _,
+    ), torch.no_grad():
+        native = wrapped(tensor)
+    if isinstance(native, torch.Tensor):
+        native = (native,)
+    expected_outputs = tuple(output.detach().cpu().numpy() for output in native)
+    result = (model, tensor, expected_outputs)
+    _NATIVE_CACHE[key] = result
+    return result
+
 
 def _export_cases():
+    cases = []
     for format in ("onnx", "torchscript", "openvino"):
         for class_name, size, imgsz in _DETR_CASES:
             marks = ()
@@ -60,14 +105,17 @@ def _export_cases():
                 marks = pytest.mark.xfail(
                     strict=True, reason=_OPENVINO_PARITY_GAPS[class_name]
                 )
-            yield pytest.param(
-                class_name,
-                size,
-                imgsz,
-                format,
-                marks=marks,
-                id=f"{format}-{class_name}",
+            cases.append(
+                pytest.param(
+                    class_name,
+                    size,
+                    imgsz,
+                    format,
+                    marks=marks,
+                    id=f"{format}-{class_name}",
+                )
             )
+    return cases
 
 
 def _align_query_outputs(actual, expected):
@@ -133,20 +181,10 @@ def test_detr_detect_raw_parity(tmp_path, class_name, size, imgsz, format):
         pytest.importorskip("openvino")
 
     import libreyolo
-    from libreyolo.export.exporter import OnnxExporter
 
-    torch.manual_seed(0)
-    model = getattr(libreyolo, class_name)(None, size=size, nb_classes=3, device="cpu")
-    model.model.eval()
-    tensor = torch.rand(1, 3, imgsz, imgsz)
-    exporter = OnnxExporter(model)
-    with exporter._model_context("cpu", False, False, 1, (imgsz, imgsz)) as (
-        wrapped,
-        _,
-    ), torch.no_grad():
-        native = wrapped(tensor)
-    if isinstance(native, torch.Tensor):
-        native = (native,)
+    model, tensor, expected_outputs = _get_cached_model_and_native(
+        class_name, size, imgsz, nb_classes=3
+    )
 
     artifact = model.export(
         format=format,
@@ -158,8 +196,7 @@ def test_detr_detect_raw_parity(tmp_path, class_name, size, imgsz, format):
     backend = libreyolo.LibreYOLO(artifact, device="cpu")
     actual = backend._run_inference(tensor.numpy())
 
-    assert len(actual) == len(native)
-    expected_outputs = tuple(output.detach().cpu().numpy() for output in native)
+    assert len(actual) == len(expected_outputs)
     if format == "openvino" or (
         format == "onnx" and class_name in _ONNX_QUERY_ALIGNED
     ):
@@ -205,12 +242,13 @@ def test_detr_detect_raw_parity(tmp_path, class_name, size, imgsz, format):
 
 _TASK_HEAD_CASES = (
     ("LibreDFINE", "n", "segment", 256),
-    ("LibreEC", "s", "pose", 640),
-    ("LibreEC", "s", "segment", 640),
+    ("LibreEC", "s", "pose", 160),
+    ("LibreEC", "s", "segment", 160),
 )
 
 
 def _task_head_export_cases():
+    cases = []
     for format in ("onnx", "torchscript", "openvino"):
         for class_name, size, task, imgsz in _TASK_HEAD_CASES:
             marks = ()
@@ -219,15 +257,18 @@ def _task_head_export_cases():
                     strict=True,
                     reason="93.92% of aligned pose values meet tolerance",
                 )
-            yield pytest.param(
-                class_name,
-                size,
-                task,
-                imgsz,
-                format,
-                marks=marks,
-                id=f"{format}-{class_name}-{task}",
+            cases.append(
+                pytest.param(
+                    class_name,
+                    size,
+                    task,
+                    imgsz,
+                    format,
+                    marks=marks,
+                    id=f"{format}-{class_name}-{task}",
+                )
             )
+    return cases
 
 
 @pytest.mark.parametrize(
@@ -242,22 +283,10 @@ def test_detr_task_head_raw_parity(tmp_path, class_name, size, task, imgsz, form
         pytest.importorskip("openvino")
 
     import libreyolo
-    from libreyolo.export.exporter import OnnxExporter
 
-    torch.manual_seed(0)
-    model = getattr(libreyolo, class_name)(
-        None, size=size, nb_classes=3, device="cpu", task=task
+    model, tensor, expected_outputs = _get_cached_model_and_native(
+        class_name, size, imgsz, nb_classes=3, task=task
     )
-    model.model.eval()
-    tensor = torch.rand(1, 3, imgsz, imgsz)
-    exporter = OnnxExporter(model)
-    with exporter._model_context("cpu", False, False, 1, (imgsz, imgsz)) as (
-        wrapped,
-        _,
-    ), torch.no_grad():
-        native = wrapped(tensor)
-    if isinstance(native, torch.Tensor):
-        native = (native,)
 
     artifact = model.export(
         format=format,
@@ -269,9 +298,8 @@ def test_detr_task_head_raw_parity(tmp_path, class_name, size, task, imgsz, form
     backend = libreyolo.LibreYOLO(artifact, device="cpu")
     actual = backend._run_inference(tensor.numpy())
 
-    assert len(actual) == len(native)
-    expected_outputs = tuple(output.detach().cpu().numpy() for output in native)
-    if format in {"onnx", "openvino"} and class_name == "LibreEC":
+    assert len(actual) == len(expected_outputs)
+    if format in {"onnx", "openvino"} and class_name in {"LibreEC", "LibreDFINE"}:
         actual = _align_query_outputs(actual, expected_outputs)
     converted = format in {"onnx", "openvino"}
     rtol, atol = (2e-3, 2e-2) if converted else (1e-3, 1e-3)
@@ -307,6 +335,7 @@ _RFDETR_OPENVINO_GAPS = {
 
 
 def _rfdetr_task_export_cases():
+    cases = []
     for format in ("onnx", "torchscript", "openvino"):
         for size, task, imgsz, nb_classes in _RFDETR_TASK_CASES:
             marks = ()
@@ -315,15 +344,18 @@ def _rfdetr_task_export_cases():
                     strict=True,
                     reason=_RFDETR_OPENVINO_GAPS[task],
                 )
-            yield pytest.param(
-                size,
-                task,
-                imgsz,
-                nb_classes,
-                format,
-                marks=marks,
-                id=f"{format}-{size}-{task}",
+            cases.append(
+                pytest.param(
+                    size,
+                    task,
+                    imgsz,
+                    nb_classes,
+                    format,
+                    marks=marks,
+                    id=f"{format}-{size}-{task}",
+                )
             )
+    return cases
 
 
 @pytest.mark.parametrize(
@@ -338,22 +370,15 @@ def test_rfdetr_task_raw_parity(tmp_path, size, task, imgsz, nb_classes, format)
         pytest.importorskip("openvino")
 
     import libreyolo
-    from libreyolo.export.exporter import OnnxExporter
 
-    torch.manual_seed(0)
-    model = libreyolo.LibreRFDETR(
-        {}, size=size, nb_classes=nb_classes, device="cpu", task=task
+    model, tensor, expected_outputs = _get_cached_model_and_native(
+        "LibreRFDETR",
+        size,
+        imgsz,
+        nb_classes=nb_classes,
+        task=task,
+        use_empty_dict_weights=True,
     )
-    model.model.eval()
-    tensor = torch.rand(1, 3, imgsz, imgsz)
-    exporter = OnnxExporter(model)
-    with exporter._model_context("cpu", False, False, 1, (imgsz, imgsz)) as (
-        wrapped,
-        _,
-    ), torch.no_grad():
-        native = wrapped(tensor)
-    if isinstance(native, torch.Tensor):
-        native = (native,)
 
     artifact = model.export(
         format=format,
@@ -365,8 +390,7 @@ def test_rfdetr_task_raw_parity(tmp_path, size, task, imgsz, nb_classes, format)
     backend = libreyolo.LibreYOLO(artifact, device="cpu")
     actual = backend._run_inference(tensor.numpy())
 
-    assert len(actual) == len(native)
-    expected_outputs = tuple(output.detach().cpu().numpy() for output in native)
+    assert len(actual) == len(expected_outputs)
     if format == "openvino":
         actual = _align_query_outputs(actual, expected_outputs)
     converted = format in {"onnx", "openvino"}

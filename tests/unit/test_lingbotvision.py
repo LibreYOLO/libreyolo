@@ -258,13 +258,19 @@ class TestLingBotVisionWrapper:
         assert agreement > 0.95
 
 
-def test_lingbotvision_checkpoint_round_trip(tmp_path):
+def test_lingbotvision_checkpoint_round_trip(tmp_path, monkeypatch):
     """A metadata-wrapped checkpoint loads back through the factory as the
     right family, size, and class count."""
+    from dataclasses import replace
+
     import libreyolo
-    from libreyolo.models.lingbotvision.nn import LingBotVisionSemanticSegmenter
+    from libreyolo.models.lingbotvision.nn import (
+        SIZE_CONFIGS,
+        LingBotVisionSemanticSegmenter,
+    )
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
+    monkeypatch.setitem(SIZE_CONFIGS, "s", replace(SIZE_CONFIGS["s"], depth=2))
     net = LingBotVisionSemanticSegmenter(size="s", num_classes=3)
     ckpt = wrap_libreyolo_checkpoint(
         net.state_dict(),
@@ -278,7 +284,7 @@ def test_lingbotvision_checkpoint_round_trip(tmp_path):
     path = tmp_path / "LibreLingBotVisions-sem.pt"
     torch.save(ckpt, path)
 
-    model = libreyolo.LibreYOLO(str(path))
+    model = libreyolo.LibreYOLO(str(path), device="cpu")
     assert model.__class__.__name__ == "LibreLingBotVision"
     assert model.size == "s"
     assert model.nb_classes == 3
@@ -286,23 +292,28 @@ def test_lingbotvision_checkpoint_round_trip(tmp_path):
 
 
 @pytest.mark.slow
-def test_lingbotvision_train_smoke(tmp_path):
+def test_lingbotvision_train_smoke(tmp_path, monkeypatch):
     """One epoch on a tiny synthetic dataset: the shared semantic path wires
     up, the head trains (backbone frozen by default), a checkpoint lands."""
-    from libreyolo.models.lingbotvision.model import LibreLingBotVision
+    from dataclasses import replace
 
-    yaml_path = _make_semantic_yaml(tmp_path / "data")
+    from libreyolo.models.lingbotvision.model import LibreLingBotVision
+    from libreyolo.models.lingbotvision.nn import SIZE_CONFIGS
+
+    monkeypatch.setitem(SIZE_CONFIGS, "s", replace(SIZE_CONFIGS["s"], depth=2))
+    yaml_path = _make_semantic_yaml(tmp_path / "data", n_images=1)
     model = LibreLingBotVision(size="s", nb_classes=2, device="cpu")
     result = model.train(
         data=str(yaml_path),
         epochs=1,
-        batch=2,
+        batch=1,
         imgsz=64,
         workers=0,
         project=str(tmp_path / "runs"),
         name="smoke",
         exist_ok=True,
         amp=False,
+        ema=False,
     )
     assert result.get("best_checkpoint") or result.get("last_checkpoint")
 

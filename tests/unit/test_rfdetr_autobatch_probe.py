@@ -19,11 +19,19 @@ def _write_yaml(tmp_path, body="nc: 2\nnames: [a, b]\n"):
     return path
 
 
-def _trainer(tmp_path, task="detect", size="n", body="nc: 2\nnames: [a, b]\n", **overrides):
+@pytest.fixture(scope="module")
+def _rfdetr_detect_n():
+    from libreyolo.models.rfdetr.model import LibreRFDETR
+
+    return LibreRFDETR(size="n", task="detect", device="cpu", _scratch_init=True)
+
+
+def _trainer(tmp_path, task="detect", size="n", body="nc: 2\nnames: [a, b]\n", model=None, **overrides):
     from libreyolo.models.rfdetr.model import LibreRFDETR
     from libreyolo.models.rfdetr.trainer import RFDETRTrainer
 
-    model = LibreRFDETR(size=size, task=task, device="cpu", _scratch_init=True)
+    if model is None:
+        model = LibreRFDETR(size=size, task=task, device="cpu", _scratch_init=True)
     trainer = RFDETRTrainer(
         model.model,
         wrapper_model=model,
@@ -38,8 +46,8 @@ def _trainer(tmp_path, task="detect", size="n", body="nc: 2\nnames: [a, b]\n", *
     return trainer
 
 
-def test_probe_uses_the_largest_multi_scale_canvas(tmp_path):
-    trainer = _trainer(tmp_path)
+def test_probe_uses_the_largest_multi_scale_canvas(tmp_path, _rfdetr_detect_n):
+    trainer = _trainer(tmp_path, model=_rfdetr_detect_n)
 
     probe = trainer.autobatch_probe()
 
@@ -50,8 +58,8 @@ def test_probe_uses_the_largest_multi_scale_canvas(tmp_path):
     assert probe["step"] is not None
 
 
-def test_probe_keeps_imgsz_without_multi_scale(tmp_path):
-    trainer = _trainer(tmp_path, multi_scale=False)
+def test_probe_keeps_imgsz_without_multi_scale(tmp_path, _rfdetr_detect_n):
+    trainer = _trainer(tmp_path, multi_scale=False, model=_rfdetr_detect_n)
 
     assert trainer.autobatch_probe()["imgsz"] == 384
 
@@ -65,12 +73,31 @@ def test_probe_keeps_imgsz_without_multi_scale(tmp_path):
         ("pose", "x", "nc: 1\nnames: [person]\nkpt_shape: [17, 3]\n", 48),
     ],
 )
-def test_probe_step_backpropagates_the_training_loss(tmp_path, task, size, body, side):
-    trainer = _trainer(tmp_path, task=task, size=size, body=body)
+def test_probe_step_backpropagates_the_training_loss(
+    tmp_path, monkeypatch, _rfdetr_detect_n, task, size, body, side
+):
+    if task == "pose":
+        from dataclasses import replace
+
+        from libreyolo.models.rfdetr.nn import RFDETR_POSE_CONFIGS
+
+        monkeypatch.setitem(
+            RFDETR_POSE_CONFIGS,
+            size,
+            replace(
+                RFDETR_POSE_CONFIGS[size],
+                dec_layers=1,
+                num_queries=10,
+            ),
+        )
+    shared = _rfdetr_detect_n if task == "detect" else None
+    if shared is not None:
+        shared.model.zero_grad(set_to_none=True)
+    trainer = _trainer(tmp_path, task=task, size=size, body=body, model=shared)
     trainer.criterion.distributed_normalize = True
     inner = trainer.model.model
 
-    loss = trainer.autobatch_probe()["step"](torch.zeros(2, 3, side, side))
+    loss = trainer.autobatch_probe()["step"](torch.zeros(1, 3, side, side))
     loss.backward()
 
     assert loss.ndim == 0 and math.isfinite(float(loss))
@@ -78,10 +105,12 @@ def test_probe_step_backpropagates_the_training_loss(tmp_path, task, size, body,
     assert inner.class_embed.weight.grad is not None
     assert inner.bbox_embed.layers[-1].weight.grad is not None
     assert trainer.criterion.distributed_normalize is True
+    if shared is not None:
+        shared.model.zero_grad(set_to_none=True)
 
 
-def test_probe_follows_the_dataset_label_density(tmp_path):
-    trainer = _trainer(tmp_path)
+def test_probe_follows_the_dataset_label_density(tmp_path, _rfdetr_detect_n):
+    trainer = _trainer(tmp_path, model=_rfdetr_detect_n)
     for i in range(20):
         (tmp_path / "train" / "images" / f"{i}.jpg").touch()
         (tmp_path / "train" / "labels" / f"{i}.txt").write_text("0 0.5 0.5 0.1 0.1\n" * (i + 1))
@@ -108,13 +137,13 @@ def test_paired_iou_matches_the_pairwise_diagonal():
     assert torch.equal(paired_grad, reference_grad)
 
 
-def test_losses_never_build_pairwise_iou_over_matched_pairs(monkeypatch):
+def test_losses_never_build_pairwise_iou_over_matched_pairs(monkeypatch, _rfdetr_detect_n):
     """Matched-pair IoU/GIoU must be O(pairs): with 13 query groups, an NxN
     matrix over every matched pair grows with (13 * batch * targets)^2."""
     from libreyolo.models.rfdetr import box_ops
-    from libreyolo.models.rfdetr.model import LibreRFDETR
 
-    net = LibreRFDETR(size="n", nb_classes=2, device="cpu", _scratch_init=True).model
+    net = _rfdetr_detect_n.model
+    net.zero_grad(set_to_none=True)
     net.train()
     criterion, _ = net.build_criterion_and_postprocess()
     targets = [
@@ -133,6 +162,7 @@ def test_losses_never_build_pairwise_iou_over_matched_pairs(monkeypatch):
 
     losses = criterion(net(torch.zeros(2, 3, 64, 64), targets=targets), targets)
     sum(v for k, v in losses.items() if k in criterion.weight_dict).backward()
+    net.zero_grad(set_to_none=True)
 
     # The matcher legitimately compares every query with every target
     # (queries x targets); the losses compare matched pairs (pairs x pairs).

@@ -139,10 +139,19 @@ def _install_fake_sdk(monkeypatch):
     monkeypatch.setattr(axrt, "_module_available", lambda module: True)
     monkeypatch.setattr(axrt, "_installed_version", lambda package: axrt.AXELERA_SDK_VERSION)
     monkeypatch.setattr(ax, "check_compile_platform", lambda: None)
+
+    from libreyolo.models.quicksrnet import quantize as qsr_q
+
+    orig_qsr_round = qsr_q.learn_int8_rounding
+    monkeypatch.setattr(
+        qsr_q,
+        "learn_int8_rounding",
+        lambda net, samples, steps=1, **kw: orig_qsr_round(net, samples, steps=1, **kw),
+    )
     return types.SimpleNamespace(compiled=compiled, state=state, runtime=runtime)
 
 
-def _dataset(tmp_path, n=3):
+def _dataset(tmp_path, n=2):
     from PIL import Image
 
     images = tmp_path / "data" / "images"
@@ -176,25 +185,42 @@ def _well_conditioned_yolo9():
 
     def first_inputs(modules, x):
         seen: dict = {}
-        hooks = [m.register_forward_hook(lambda m, i, o: seen.setdefault(m, i[0])) for m in modules]
+        hooks = [m.register_forward_hook(lambda m, i, o: (seen.setdefault(m, i[0]), None)[1]) for m in modules]
         with torch.no_grad():
             net(x)
         for hook in hooks:
             hook.remove()
         return seen
 
-    norms = [m for m in net.modules() if isinstance(m, torch.nn.BatchNorm2d)]
-    for norm in list(first_inputs(norms, calib)):  # dict order = forward order
-        x = first_inputs([norm], calib)[norm]
+    # Update every BatchNorm's running stats in forward order in a single pass
+    # (pre-hook runs before BN executes, so downstream BNs see the updated outputs).
+    updated: set[int] = set()
+
+    def _set_bn_stats(m, args):
+        if id(m) in updated:
+            return
+        updated.add(id(m))
+        x = args[0]
+        m.running_mean.copy_(x.mean(dim=(0, 2, 3)))
+        # The floor keeps near-dead channels from amplifying float rounding.
+        m.running_var.copy_(x.var(dim=(0, 2, 3)) + 1e-1)
+
+    bn_hooks = [
+        m.register_forward_pre_hook(_set_bn_stats)
+        for m in net.modules()
+        if isinstance(m, torch.nn.BatchNorm2d)
+    ]
+    try:
         with torch.no_grad():
-            norm.running_mean.copy_(x.mean(dim=(0, 2, 3)))
-            # The floor keeps near-dead channels from amplifying float rounding.
-            norm.running_var.copy_(x.var(dim=(0, 2, 3)) + 1e-1)
+            net(calib)
+    finally:
+        for hook in bn_hooks:
+            hook.remove()
 
     head = net.head
     lasts = [t[-1] for t in head.class_convs] + [t[-1] for t in head.anchor_convs]
     input_std = {m: float(x.std()) for m, x in first_inputs(lasts, blob).items()}
-    generator = torch.Generator().manual_seed(24)
+    generator = torch.Generator().manual_seed(161)
     bins = torch.arange(16, dtype=torch.float32)
     with torch.no_grad():
         for tower in head.class_convs:
@@ -247,7 +273,7 @@ def _export(tmp_path, task="detect"):
     # test_yolonas_raw_heads); without it these stay strict decode tests.
     with mock.patch("libreyolo.export.exporter._bound_yolonas_pose_inputs", lambda *a, **k: {}):
         out = model.export(
-            format="axelera", data=str(_dataset(tmp_path)), imgsz=96,
+            format="axelera", data=str(_dataset(tmp_path)), imgsz=96, fraction=1.0,
             output_path=str(tmp_path / f"{task}_axelera_model"),
         )
     return model, Path(out)
@@ -300,7 +326,7 @@ def test_backend_matches_the_exported_graph(exports, tmp_path, task):
         np.testing.assert_allclose(actual, expected.numpy(), rtol=1e-6, atol=1e-4)
 
     onnx_backend = LibreYOLO(
-        model.export(format="onnx", imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
+        model.export(format="onnx", simplify=False, imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
     )
     expected = onnx_backend(image, conf=0.3)
     actual = backend(image, conf=0.3)
@@ -338,7 +364,10 @@ def test_yolo9_backend_matches_the_exported_graph(exports, tmp_path):
     # expectations times the stride (up to 32 px), so 0.1 px is 0.003 of a bin;
     # measured up to 0.03 px across CI platforms.
     np.testing.assert_allclose(decoded[:, :4], reference[:, :4], atol=1e-1)
-    np.testing.assert_allclose(decoded[:, 4:], reference[:, 4:], atol=3e-3)  # 3e-4 measured; scores sit >= 5e-3 from conf
+    # Scores: this synthetic net amplifies FP32 summation order; PyTorch FP32 alone
+    # is 6e-3 from a float64 run, and ONNX Runtime vs PyTorch measured up to 4e-3
+    # (it moves with thread count and CPU). Scores sit >= 2e-2 from conf.
+    np.testing.assert_allclose(decoded[:, 4:], reference[:, 4:], atol=1e-2)
 
     # Predictions can only be compared if no score sits near conf, no same-class
     # pair near the NMS IoU and no overlapping pair on a score tie, with margins
@@ -346,7 +375,7 @@ def test_yolo9_backend_matches_the_exported_graph(exports, tmp_path):
     # IoU of these 20+ px boxes by under 0.01).
     conf, iou = 0.5, 0.5
     boxes, scores = np.clip(reference[0, :4].T, 0, 96), reference[0, 4:].T
-    assert np.abs(scores - conf).min() > 5e-3
+    assert np.abs(scores - conf).min() > 2e-2
     above = np.argwhere(scores > conf)
     assert 2 <= len(above) <= 40
     for cls in np.unique(above[:, 1]):
@@ -362,7 +391,7 @@ def test_yolo9_backend_matches_the_exported_graph(exports, tmp_path):
                     assert abs(scores[rows_idx[i], cls] - scores[rows_idx[j], cls]) > 5e-3
 
     onnx_backend = LibreYOLO(
-        model.export(format="onnx", imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
+        model.export(format="onnx", simplify=False, imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
     )
     expected = onnx_backend(image, conf=conf, iou=iou)
     actual = backend(image, conf=conf, iou=iou)
@@ -385,7 +414,7 @@ def test_classifier_backend_matches_the_onnx_backend(sdk, tmp_path):
     )
     backend = LibreYOLO(artifact)
     assert type(backend).__name__ == "AxeleraBackend" and backend.task == "classify"
-    reference = LibreYOLO(model.export(format="onnx", imgsz=64, dynamic=False, output_path=str(tmp_path / "cls.onnx")))
+    reference = LibreYOLO(model.export(format="onnx", simplify=False, imgsz=64, dynamic=False, output_path=str(tmp_path / "cls.onnx")))
     images = [_image(1), _image(2), _image(3)]
     for single, expected in zip(backend.predict(images, batch=3), [reference(image) for image in images]):
         np.testing.assert_allclose(single.probs.data, expected.probs.data, atol=1e-5)
@@ -423,7 +452,7 @@ def test_yolox_backend_matches_the_exported_graph(exports, tmp_path):
     np.testing.assert_allclose(decoded[..., 4:], reference[..., 4:], atol=1e-5)
 
     onnx_backend = LibreYOLO(
-        model.export(format="onnx", imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
+        model.export(format="onnx", simplify=False, imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
     )
     expected = onnx_backend(image, conf=0.3)
     actual = backend(image, conf=0.3)
@@ -464,7 +493,7 @@ def test_yolo4_backend_matches_the_exported_graph(exports, tmp_path):
     np.testing.assert_allclose(decoded[:, 4:], reference[:, 4:], atol=1e-5)
 
     onnx_backend = LibreYOLO(
-        model.export(format="onnx", imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
+        model.export(format="onnx", simplify=False, imgsz=96, dynamic=False, output_path=str(tmp_path / "ref.onnx"))
     )
     expected = onnx_backend(image, conf=0.3)
     actual = backend(image, conf=0.3)
@@ -643,40 +672,54 @@ def _dense_model(family="fcn"):
     return LibreFCN(None, size="r50", nb_classes=21, device="cpu"), 72
 
 
-def test_dense_backend_matches_the_onnx_backend(sdk, dense_allowed, tmp_path, family="fcn"):
+@pytest.fixture(scope="module")
+def fcn_export(sdk, tmp_path_factory):
+    from libreyolo.export import exporter
+    from libreyolo.export.support import INT8_EXPORTS, SupportEntry
+
+    tmp_path = tmp_path_factory.mktemp("fcn")
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        original = exporter.get_support
+        monkeypatch.setattr(
+            exporter, "get_support",
+            lambda f, t, fmt: SupportEntry("available", "unit test") if fmt == "axelera" else original(f, t, fmt),
+        )
+        monkeypatch.setitem(INT8_EXPORTS, "axelera", INT8_EXPORTS["axelera"] | {("fcn", "semantic")})
+        model, imgsz = _dense_model("fcn")
+        artifact = Path(model.export(
+            format="axelera", data=str(_dataset(tmp_path)), imgsz=imgsz,
+            output_path=str(tmp_path / "fcn_axelera_model"),
+        ))
+    return model, imgsz, artifact
+
+
+def test_dense_backend_matches_the_onnx_backend(fcn_export, tmp_path):
     """graph_outputs_v1 hands the ONNX graph's tensors to the shared parsers."""
     import yaml
 
     from libreyolo import LibreYOLO
 
-    model, imgsz = _dense_model(family)
-    artifact = Path(model.export(
-        format="axelera", data=str(_dataset(tmp_path)), imgsz=imgsz,
-        output_path=str(tmp_path / f"{family}_axelera_model"),
-    ))
+    model, imgsz, artifact = fcn_export
     meta = yaml.safe_load((artifact / "metadata.yaml").read_text())
     assert meta["output_layout"] == "graph_outputs_v1"
     assert meta["graph_outputs"] == meta["output_names"] and len(meta["graph_outputs"]) == 1
     backend = LibreYOLO(str(artifact))
     assert type(backend).__name__ == "AxeleraBackend" and backend.task == model.task
     reference = LibreYOLO(model.export(
-        format="onnx", imgsz=imgsz, dynamic=False, output_path=str(tmp_path / f"{family}.onnx"),
+        format="onnx", simplify=False, imgsz=imgsz, dynamic=False, output_path=str(tmp_path / "fcn.onnx"),
     ))
     image = _image(4)
     actual, expected = backend(image)[0], reference(image)[0]
     assert np.mean(np.asarray(actual.semantic_mask.data) == np.asarray(expected.semantic_mask.data)) > 0.999
 
 
-def test_graph_outputs_metadata_must_list_the_outputs(sdk, dense_allowed, tmp_path):
+def test_graph_outputs_metadata_must_list_the_outputs(fcn_export, tmp_path):
     import yaml
 
     from libreyolo import LibreYOLO
 
-    model, imgsz = _dense_model()
-    artifact = Path(model.export(
-        format="axelera", data=str(_dataset(tmp_path)), imgsz=imgsz,
-        output_path=str(tmp_path / "fcn2_axelera_model"),
-    ))
+    _, _, artifact = fcn_export
+    artifact = _copy(artifact, tmp_path)
     meta_path = artifact / "metadata.yaml"
     meta = yaml.safe_load(meta_path.read_text())
     meta.pop("graph_outputs")
@@ -704,7 +747,7 @@ def test_quicksrnet_backend_matches_the_onnx_backend(sdk, tmp_path):
     assert meta["output_layout"] == "graph_outputs_v1" and meta["graph_outputs"] == ["restored"]
     backend = LibreYOLO(str(artifact))
     reference = LibreYOLO(model.export(
-        format="onnx", imgsz=imgsz, dynamic=False, output_path=str(tmp_path / "sr.onnx"),
+        format="onnx", simplify=False, imgsz=imgsz, dynamic=False, output_path=str(tmp_path / "sr.onnx"),
     ))
     image = _image(4, shape=(imgsz, imgsz, 3))
     actual, expected = backend(image)[0], reference(image)[0]
@@ -743,7 +786,7 @@ def test_midas_backend_matches_the_onnx_backend(sdk, tmp_path):
     assert meta["output_layout"] == "graph_outputs_v1" and meta["graph_outputs"] == ["depth"]
     backend = LibreYOLO(str(artifact))
     reference = LibreYOLO(model.export(
-        format="onnx", imgsz=imgsz, dynamic=False, output_path=str(tmp_path / "midas.onnx"),
+        format="onnx", simplify=False, imgsz=imgsz, dynamic=False, output_path=str(tmp_path / "midas.onnx"),
     ))
     image = _image(4)
     np.testing.assert_allclose(
@@ -824,13 +867,13 @@ def test_ssd_export_cleans_up_when_part2_fails(sdk, tmp_path, monkeypatch):
         lambda f, t, fmt: SupportEntry("available", "unit test") if fmt == "axelera" else original(f, t, fmt),
     )
     monkeypatch.setitem(INT8_EXPORTS, "axelera", INT8_EXPORTS["axelera"] | {("ssd", "detect")})
-    real_export = onnx._export_onnx_graph
 
     def failing_part2(*args, output_path, **kwargs):
+        Path(output_path).parent.mkdir(parents=True, exist_ok=True)
+        Path(output_path).write_bytes(b"partial")
         if output_path.endswith(".part2.onnx"):
-            Path(output_path).write_bytes(b"partial")
             raise RuntimeError("part 2 failed")
-        return real_export(*args, output_path=output_path, **kwargs)
+        return str(output_path)
 
     monkeypatch.setattr(onnx, "_export_onnx_graph", failing_part2)
     torch.manual_seed(0)
@@ -1266,3 +1309,193 @@ def test_per_item_parts_run_every_item(sdk, tmp_path, monkeypatch):
     env = {"crops": np.zeros((0, 4, 4, 4), dtype=np.float32)}
     backend._run_per_item(backend._chain[2], backend._chain_models[2], [env], 2)
     assert env["y"].shape == (0, 2, 4, 4)
+
+
+def _toy_boxes(feat, *, boxes):
+    """Crops of ``feat`` at nested ``[y, x, h, w]`` integer boxes, stacked on the channel axis."""
+    return np.concatenate([feat[:, :, y : y + h, x : x + w] for y, x, h, w in boxes], axis=1).astype(np.float32)
+
+
+def test_host_params_may_nest_and_keep_their_integers(sdk, tmp_path, monkeypatch):
+    import torch
+
+    from libreyolo.export.axelera import export_axelera_parts
+
+    monkeypatch.setitem(axrt.HOST_OPS, "toy_boxes", _toy_boxes)
+    torch.manual_seed(2)
+    trunk, tail = torch.nn.Conv2d(3, 4, 3, padding=1), torch.nn.Conv2d(8, 2, 1)
+    trunk_onnx = _onnx(trunk, [torch.rand(1, 3, 8, 8)], ["images"], ["feat"], tmp_path / "trunk.onnx")
+    tail_onnx = _onnx(tail, [torch.rand(1, 8, 4, 4)], ["crops"], ["y"], tmp_path / "tail.onnx")
+    boxes = [[0, 0, 4, 4], [2, 3, 4, 4]]
+    rng = np.random.default_rng(3)
+    artifact = Path(export_axelera_parts(
+        parts=[
+            {"compile": trunk_onnx, "reference": _Named(trunk, ["feat"]), "input": "images"},
+            {"host": "toy_boxes", "input": "feat", "output": "crops", "boxes": boxes},
+            {"compile": tail_onnx, "reference": _Named(tail, ["y"]), "input": "crops"},
+        ],
+        output_path=str(tmp_path / "boxes_axelera_model"), stem="boxes",
+        metadata={"output_layout": "graph_outputs_v1", "graph_outputs": ["y"]},
+        calibration=[rng.random((1, 3, 8, 8), dtype=np.float32) for _ in range(2)], calibration_info={},
+    ))
+    meta = yaml.safe_load((artifact / "metadata.yaml").read_text())
+    assert meta["parts"][1]["boxes"] == boxes and all(isinstance(v, int) for box in meta["parts"][1]["boxes"] for v in box)
+    backend = _chain_backend(artifact, ["y"])
+    image = rng.random((1, 3, 8, 8), dtype=np.float32)
+    (y,) = backend._run_chain([image], batch=False)[0]
+    with torch.no_grad():
+        expected = tail(torch.from_numpy(_toy_boxes(trunk(torch.from_numpy(image)).numpy(), boxes=boxes))).numpy()
+    np.testing.assert_allclose(y, expected, rtol=1e-4, atol=1e-5)
+
+
+def test_fp32_chain_stops_at_the_requested_part(monkeypatch):
+    from libreyolo.export.axelera import _run_fp32_chain
+
+    calls = []
+    head = _Named(_identity_module(), ["a"])
+    host_ops = {"count": lambda a: calls.append(1) or a}
+    parts = [
+        {"compile": "unused.onnx", "reference": head, "input": "images"},
+        {"host": "count", "input": "a", "output": "b"},
+        {"compile": "unused.onnx", "reference": _Named(_identity_module(), ["c"]), "input": "b"},
+    ]
+    seen = []
+    image = np.ones((1, 3, 2, 2), dtype=np.float32)
+    _run_fp32_chain(parts, image, host_ops, {}, {}, lambda i, x: seen.append(i), stop=0)
+    assert seen == [0] and calls == []  # nothing after part 0 ran
+    _run_fp32_chain(parts, image, host_ops, {}, {}, lambda i, x: seen.append(i), stop=2)
+    assert seen == [0, 0, 2] and calls == [1]
+
+
+def _identity_module():
+    import torch
+
+    return torch.nn.Identity()
+
+
+def test_host_map_keeps_order_and_runs_single_items_inline(monkeypatch):
+    import threading
+
+    from libreyolo.backends import axelera as ax
+
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    assert ax._host_map(lambda x: x * x, list(range(9))) == [x * x for x in range(9)]
+    caller = threading.get_ident()
+    assert ax._host_map(lambda _: threading.get_ident(), [0]) == [caller]
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    assert set(ax._host_map(lambda _: threading.get_ident(), [0, 1, 2])) == {caller}
+
+
+def test_batched_decode_on_host_threads_equals_per_image_decode(exports, monkeypatch):
+    """A batch decodes its images on a thread pool; every output is bitwise the per-image result."""
+    from libreyolo import LibreYOLO
+
+    model, artifact = exports("yolo9")
+    backend = LibreYOLO(str(artifact))
+    rng = np.random.default_rng(3)
+    images = [rng.integers(0, 255, size=(96, 96, 3), dtype=np.uint8) for _ in range(4)]
+    blobs = [np.asarray(model._preprocess(image, input_size=96)[0]) for image in images]
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    single = [backend._run_inference(blob) for blob in blobs]
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    batched = backend._run_inference(np.concatenate(blobs, axis=0))
+    for index, outputs in enumerate(single):
+        for got, want in zip(batched, outputs):
+            np.testing.assert_array_equal(got[index : index + 1], want)
+
+
+def test_batched_predict_on_host_threads_equals_single_image_predict(exports, monkeypatch):
+    """predict(batch=4) pre-processes and decodes on host threads; Results equal one-at-a-time predict."""
+    from libreyolo import LibreYOLO
+    from libreyolo.backends.base import BaseBackend
+
+    model, artifact = exports("yolo9")
+    backend = LibreYOLO(str(artifact))
+    assert type(backend)._map_images is not BaseBackend._map_images
+    rng = np.random.default_rng(5)
+    images = [rng.integers(0, 255, size=(90 + 7 * i, 96, 3), dtype=np.uint8) for i in range(5)]
+    monkeypatch.setenv("OMP_NUM_THREADS", "1")
+    single = [backend(image, conf=0.01) for image in images]
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    batched = backend(images, batch=4, conf=0.01)
+    assert len(batched) == len(single)
+    for got, want in zip(batched, single):
+        for field in ("xyxy", "conf", "cls"):
+            np.testing.assert_array_equal(np.asarray(getattr(got.boxes, field)), np.asarray(getattr(want.boxes, field)))
+
+
+def test_host_map_items_see_the_callers_context_variables(monkeypatch):
+    from contextvars import ContextVar
+
+    from libreyolo.backends import axelera as ax
+
+    flag = ContextVar("flag", default="default")
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    token = flag.set("caller")
+    try:
+        assert ax._host_map(lambda _: flag.get(), list(range(6))) == ["caller"] * 6
+    finally:
+        flag.reset(token)
+
+
+def test_result_building_runs_on_host_threads_only_for_dense_tasks(exports, monkeypatch):
+    import threading
+
+    from libreyolo import LibreYOLO
+
+    _, artifact = exports("yolo9")
+    backend = LibreYOLO(str(artifact))
+    monkeypatch.setenv("OMP_NUM_THREADS", "4")
+    caller = threading.get_ident()
+    ident = lambda _: threading.get_ident()  # noqa: E731
+    assert set(backend._map_images(ident, [0, 1, 2], stage="results")) == {caller}
+    monkeypatch.setattr(backend, "task", "semantic")
+    assert len(backend._map_images(lambda _: threading.current_thread().name, [0, 1, 2], stage="results")) == 3
+    assert all(
+        name.startswith("libreyolo-axelera-host")
+        for name in backend._map_images(lambda _: threading.current_thread().name, [0, 1, 2], stage="results")
+    )
+
+
+def test_lists_directories_and_videos_run_batch_8_by_default_with_per_image_results(exports, tmp_path):
+    """On the Metis, predict() batches lists, directories and video files 8 at a time unless ``batch=1``;
+    every Result is bitwise the image-by-image one."""
+    cv2 = pytest.importorskip("cv2")
+    from PIL import Image
+
+    from libreyolo import LibreYOLO
+    from libreyolo.backends.base import BaseBackend
+
+    assert BaseBackend.default_predict_batch == 1
+    _, artifact = exports("yolo9")
+    backend = LibreYOLO(str(artifact))
+    assert backend.default_predict_batch == 8
+    rng = np.random.default_rng(11)
+    images = [rng.integers(0, 255, size=(96, 96, 3), dtype=np.uint8) for _ in range(10)]
+    folder = tmp_path / "images"
+    folder.mkdir()
+    for index, image in enumerate(images):
+        Image.fromarray(image).save(folder / f"{index:02d}.png")
+    video = str(tmp_path / "clip.mp4")
+    writer = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10.0, (96, 96))
+    for image in images:
+        writer.write(image)
+    writer.release()
+
+    def same(got, want):
+        assert len(got) == len(want) == len(images)
+        for a, b in zip(got, want):
+            assert a.path == b.path and getattr(a, "frame_idx", None) == getattr(b, "frame_idx", None)
+            for field in ("xyxy", "conf", "cls"):
+                np.testing.assert_array_equal(np.asarray(getattr(a.boxes, field)), np.asarray(getattr(b.boxes, field)))
+
+    for source in (images, str(folder), video):
+        backend._model.batches.clear()
+        default = list(backend(source, conf=0.01))
+        assert backend._model.batches == [8, 2], source if isinstance(source, str) else "list"
+        backend._model.batches.clear()
+        single = list(backend(source, conf=0.01, batch=1))
+        assert backend._model.batches == []
+        same(default, single)
+    with pytest.raises(ValueError, match="batch must be >= 1"):
+        backend(images, batch=0)

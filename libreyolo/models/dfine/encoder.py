@@ -8,6 +8,13 @@ Copyright (c) 2023 lyuwenyu. All Rights Reserved.
 Differences from upstream:
 - ``@register()`` + ``__share__`` stripped.
 - No behavioral changes to the forward / parameter shapes.
+- ``row_major_pos_embed=True`` selects D-FINE-seg's sin-cos position embedding
+  (https://github.com/ArgoHA/D-FINE-seg, Apache-2.0, commit 4bb029c), which
+  lays the grid out row-major like the flattened tokens. Upstream D-FINE
+  meshgrids (w, h), which equals the row-major grid for square inputs but
+  scrambles positions when h != w. The D-FINE-seg semantic and keypoint
+  weights were trained with the row-major layout; detect and instance
+  segment keep the original layout (identical for square inputs).
 """
 
 import copy
@@ -350,8 +357,10 @@ class HybridEncoder(nn.Module):
         depth_mult=1.0,
         act="silu",
         eval_spatial_size=None,
+        row_major_pos_embed=False,
     ):
         super().__init__()
+        self.row_major_pos_embed = bool(row_major_pos_embed)
         self.in_channels = list(in_channels)
         self.feat_strides = list(feat_strides)
         self.hidden_dim = hidden_dim
@@ -440,6 +449,7 @@ class HybridEncoder(nn.Module):
                     self.eval_spatial_size[0] // stride,
                     self.hidden_dim,
                     self.pe_temperature,
+                    row_major=self.row_major_pos_embed,
                 )
                 setattr(self, f"pos_embed{idx}", pos_embed)
                 self._cache_pos_embed(
@@ -455,11 +465,21 @@ class HybridEncoder(nn.Module):
 
     @staticmethod
     def build_2d_sincos_position_embedding(
-        w, h, embed_dim=256, temperature=10000.0, device=None
+        w, h, embed_dim=256, temperature=10000.0, device=None, row_major=False
     ):
-        grid_w = torch.arange(int(w), dtype=torch.float32, device=device)
-        grid_h = torch.arange(int(h), dtype=torch.float32, device=device)
-        grid_w, grid_h = torch.meshgrid(grid_w, grid_h, indexing="ij")
+        if row_major:
+            # D-FINE-seg layout: tokens are flattened row-major (y * w + x), so
+            # the grid is (h, w) "ij" and the row comes first. Equal to the
+            # upstream D-FINE branch below for square grids.
+            grid_h, grid_w = torch.meshgrid(
+                torch.arange(int(h), dtype=torch.float32, device=device),
+                torch.arange(int(w), dtype=torch.float32, device=device),
+                indexing="ij",
+            )
+        else:
+            grid_w = torch.arange(int(w), dtype=torch.float32, device=device)
+            grid_h = torch.arange(int(h), dtype=torch.float32, device=device)
+            grid_w, grid_h = torch.meshgrid(grid_w, grid_h, indexing="ij")
         assert embed_dim % 4 == 0, (
             "Embed dimension must be divisible by 4 for 2D sin-cos position embedding"
         )
@@ -470,6 +490,10 @@ class HybridEncoder(nn.Module):
         out_w = grid_w.flatten()[..., None] @ omega[None]
         out_h = grid_h.flatten()[..., None] @ omega[None]
 
+        if row_major:
+            return torch.concat(
+                [out_h.sin(), out_h.cos(), out_w.sin(), out_w.cos()], dim=1
+            )[None, :, :]
         return torch.concat(
             [out_w.sin(), out_w.cos(), out_h.sin(), out_h.cos()], dim=1
         )[None, :, :]
@@ -499,7 +523,11 @@ class HybridEncoder(nn.Module):
             )
             if base is None or (h, w) != base_hw:
                 base = self.build_2d_sincos_position_embedding(
-                    w, h, self.hidden_dim, self.pe_temperature
+                    w,
+                    h,
+                    self.hidden_dim,
+                    self.pe_temperature,
+                    row_major=self.row_major_pos_embed,
                 )
             pos_embed = base.to(device=src_flatten.device, dtype=src_flatten.dtype)
             self._cache_pos_embed(key, pos_embed)
@@ -517,7 +545,12 @@ class HybridEncoder(nn.Module):
                 src_flatten = proj_feats[enc_ind].flatten(2).permute(0, 2, 1)
                 if self.training or self.eval_spatial_size is None:
                     pos_embed = self.build_2d_sincos_position_embedding(
-                        w, h, self.hidden_dim, self.pe_temperature, device=src_flatten.device
+                        w,
+                        h,
+                        self.hidden_dim,
+                        self.pe_temperature,
+                        device=src_flatten.device,
+                        row_major=self.row_major_pos_embed,
                     ).to(device=src_flatten.device, dtype=src_flatten.dtype)
                 else:
                     pos_embed = self._get_pos_embed(enc_ind, h, w, src_flatten)

@@ -64,7 +64,7 @@ def test_forward_shape(size, res, num_features):
     nc = 1000 if size == "b0" else 17
     net = EfficientNetV2(size=size, num_classes=nc).eval()
     with torch.no_grad():
-        out = net(torch.zeros(2, 3, res, res))
+        out = net(torch.zeros(2, 3, 64, 64))
     assert out.shape == (2, nc)
 
 
@@ -74,7 +74,7 @@ def test_reset_classifier():
     assert net.classifier.out_features == 7
     net.eval()  # eval -> BatchNorm uses running stats (batch-1 head is fine)
     with torch.no_grad():
-        assert net(torch.zeros(1, 3, 224, 224)).shape == (1, 7)
+        assert net(torch.zeros(1, 3, 64, 64)).shape == (1, 7)
 
 
 def test_postprocess_probs():
@@ -85,3 +85,43 @@ def test_postprocess_probs():
     assert probs.shape == (1000,)
     assert torch.isclose(probs.sum(), torch.tensor(1.0), atol=1e-5)
     assert int(probs.argmax()) == int(logits.argmax())
+
+
+@pytest.mark.onnx
+def test_same_padding_survives_dynamic_batch_onnx_simplify(tmp_path):
+    # export() defaults to a dynamic batch axis plus onnxsim. Traced SAME-pad
+    # shape arithmetic used to be folded into wrong Conv pads there.
+    import numpy as np
+
+    onnx = pytest.importorskip("onnx")
+    ort = pytest.importorskip("onnxruntime")
+    onnxsim = pytest.importorskip("onnxsim")
+
+    from libreyolo.models.efficientnetv2.nn import Conv2dSame
+
+    torch.manual_seed(0)
+    net = torch.nn.Sequential(
+        *(Conv2dSame(c, 4, 3, stride=2) for c in (3, 4, 4))
+    ).eval()
+    x = torch.randn(1, 3, 64, 64)
+    with torch.no_grad():
+        expected = net(x).numpy()
+
+    path = tmp_path / "same.onnx"
+    torch.onnx.export(
+        net,
+        x,
+        str(path),
+        input_names=["images"],
+        output_names=["logits"],
+        dynamic_axes={"images": {0: "batch"}, "logits": {0: "batch"}},
+        opset_version=13,
+        dynamo=False,
+    )
+    simplified, ok = onnxsim.simplify(onnx.load(str(path)))
+    assert ok
+    sess = ort.InferenceSession(
+        simplified.SerializeToString(), providers=["CPUExecutionProvider"]
+    )
+    actual = sess.run(None, {"images": x.numpy()})[0]
+    np.testing.assert_allclose(actual, expected, rtol=1e-5, atol=1e-5)

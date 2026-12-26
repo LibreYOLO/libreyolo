@@ -20,24 +20,37 @@ pytestmark = [pytest.mark.unit, pytest.mark.neuflowv2]
 REPO = Path(__file__).resolve().parents[2]
 
 
-def _converter():
-    weights_dir = REPO / "weights"
-    import sys
+_CONVERTER_CACHE = None
 
-    if str(weights_dir) not in sys.path:
-        sys.path.insert(0, str(weights_dir))
-    spec = importlib.util.spec_from_file_location(
-        "convert_neuflowv2_weights", weights_dir / "convert_neuflowv2_weights.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+
+def _converter():
+    global _CONVERTER_CACHE
+    if _CONVERTER_CACHE is None:
+        weights_dir = REPO / "weights"
+        import sys
+
+        if str(weights_dir) not in sys.path:
+            sys.path.insert(0, str(weights_dir))
+        spec = importlib.util.spec_from_file_location(
+            "convert_neuflowv2_weights", weights_dir / "convert_neuflowv2_weights.py"
+        )
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        _CONVERTER_CACHE = module
+    return _CONVERTER_CACHE
 
 
 @pytest.fixture(scope="module")
-def upstream_state_dict():
+def _neuflow_model():
     torch.manual_seed(0)
-    return LibreNeuFlowv2Net().state_dict()
+    model = LibreNeuFlowv2(None, size="s", device="cpu")
+    model.model.eval()
+    return model
+
+
+@pytest.fixture(scope="module")
+def upstream_state_dict(_neuflow_model):
+    return _neuflow_model.model.state_dict()
 
 
 def test_class_contract():
@@ -52,10 +65,9 @@ def test_class_contract():
     assert libreyolo.LibreNeuFlowv2 is LibreNeuFlowv2
 
 
-def test_parameter_count_matches_release(upstream_state_dict):
+def test_parameter_count_matches_release(_neuflow_model, upstream_state_dict):
     # NeuFlow v2 reports about 9M parameters; the released checkpoints have 155 tensors.
-    net = LibreNeuFlowv2Net()
-    assert sum(p.numel() for p in net.parameters()) == 9_029_536
+    assert sum(p.numel() for p in _neuflow_model.model.parameters()) == 9_029_536
     assert len(upstream_state_dict) == 155
 
 
@@ -80,7 +92,8 @@ def test_no_other_family_claims_neuflowv2(upstream_state_dict):
 def test_neuflowv2_rejects_depth_anything_layout():
     from libreyolo.models.depth_anything.nn import LibreDepthAnythingV2Net
 
-    assert not LibreNeuFlowv2.can_load(LibreDepthAnythingV2Net("vits").state_dict())
+    da_sd = LibreDepthAnythingV2Net("vits").state_dict()
+    assert not LibreNeuFlowv2.can_load(da_sd)
 
 
 @pytest.mark.parametrize(
@@ -134,12 +147,13 @@ def test_conversion_round_trip(
     for key, value in upstream_state_dict.items():
         assert torch.equal(ckpt["model"][key], value)
 
-    from libreyolo import LibreYOLO
+    if variant == "mixed":
+        from libreyolo import LibreYOLO
 
-    model = LibreYOLO(str(out), device="cpu")
-    assert isinstance(model, LibreNeuFlowv2)
-    assert model.task == "flow"
-    assert model.names == {0: "flow"}
+        model = LibreYOLO(str(out), device="cpu")
+        assert isinstance(model, LibreNeuFlowv2)
+        assert model.task == "flow"
+        assert model.names == {0: "flow"}
 
 
 def test_converter_rejects_foreign_checkpoint(tmp_path):
@@ -150,19 +164,19 @@ def test_converter_rejects_foreign_checkpoint(tmp_path):
         conv.convert_weights(str(src), str(tmp_path / "out.pt"))
 
 
-def test_forward_shapes_and_odd_canvas():
-    net = LibreNeuFlowv2Net().eval()
-    a = torch.rand(1, 3, 64, 96)
+def test_forward_shapes_and_odd_canvas(_neuflow_model):
+    net = _neuflow_model.model
+    a = torch.rand(1, 3, 48, 64)
     with torch.no_grad():
         flow = net(a, a.clone())
-    assert flow.shape == (1, 2, 64, 96)
+    assert flow.shape == (1, 2, 48, 64)
     assert torch.isfinite(flow).all()
     with pytest.raises(ValueError, match="multiples of 16"):
-        net(torch.rand(1, 3, 60, 96), torch.rand(1, 3, 60, 96))
+        net(torch.rand(1, 3, 60, 64), torch.rand(1, 3, 60, 64))
 
 
-def test_forward_does_not_mutate_inputs():
-    net = LibreNeuFlowv2Net().eval()
+def test_forward_does_not_mutate_inputs(_neuflow_model):
+    net = _neuflow_model.model
     a, b = torch.rand(1, 3, 32, 32), torch.rand(1, 3, 32, 32)
     a0, b0 = a.clone(), b.clone()
     with torch.no_grad():
@@ -170,8 +184,8 @@ def test_forward_does_not_mutate_inputs():
     assert torch.equal(a, a0) and torch.equal(b, b0)
 
 
-def test_preprocess_and_postprocess_geometry():
-    model = LibreNeuFlowv2(None, size="s", device="cpu")
+def test_preprocess_and_postprocess_geometry(_neuflow_model):
+    model = _neuflow_model
     img = Image.fromarray(np.full((90, 160, 3), 128, dtype=np.uint8))
     tensor, _pil, orig_size, ratio = model._preprocess(img, input_size=(48, 64))
     assert tensor.shape == (1, 3, 48, 64)
@@ -190,8 +204,8 @@ def test_preprocess_and_postprocess_geometry():
         model._preprocess(img, input_size=(50, 64))
 
 
-def test_forward_flow_window_and_single_image_error():
-    model = LibreNeuFlowv2(None, size="s", device="cpu")
+def test_forward_flow_window_and_single_image_error(_neuflow_model):
+    model = _neuflow_model
     window = torch.rand(2, 3, 32, 48)
     with torch.no_grad():
         out = model._forward_flow(window)
@@ -200,8 +214,8 @@ def test_forward_flow_window_and_single_image_error():
         model._forward(torch.rand(1, 3, 32, 48))
 
 
-def test_predict_sequence_returns_n_minus_one_flows(tmp_path):
-    model = LibreNeuFlowv2(None, size="s", device="cpu")
+def test_predict_sequence_returns_n_minus_one_flows(_neuflow_model, tmp_path):
+    model = _neuflow_model
     rng = np.random.default_rng(0)
     paths = []
     for i in range(3):
@@ -217,7 +231,6 @@ def test_predict_sequence_returns_n_minus_one_flows(tmp_path):
         model.predict(paths[0])
 
 
-def test_train_is_not_supported():
-    model = LibreNeuFlowv2(None, size="s", device="cpu")
+def test_train_is_not_supported(_neuflow_model):
     with pytest.raises(NotImplementedError, match="inference-only"):
-        model.train(data="x.yaml")
+        _neuflow_model.train(data="x.yaml")

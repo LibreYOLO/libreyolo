@@ -18,6 +18,7 @@ _DETR_TUPLE_OUTPUT_FAMILIES = {
     "deimv2",
     "tinyformer",
     "ec",
+    "loopdvr",
     "lwdetr",
     "rfdetr",
     "rtdetr",
@@ -266,8 +267,10 @@ def export_onnx(
     is_hrnet_pose = model_family == "hrnet" and task == "pose"
     is_dekr_pose = model_family == "dekr" and task == "pose"
     is_rfdetr_pose = model_family == "rfdetr" and task == "pose"
-    # GTR pose reuses the ECPose decoder and its (logits, keypoints) outputs.
-    is_ec_pose = model_family in ("ec", "gtr") and task == "pose"
+    # GTR and LoopDVR pose reuse the ECPose decoder and its (logits, keypoints) outputs.
+    is_ec_pose = model_family in ("ec", "gtr", "loopdvr") and task == "pose"
+    # D-FINE-seg pose keeps the box head: (logits, boxes, keypoints).
+    is_dfine_pose = model_family == "dfine" and task == "pose"
     is_yolonas_pose = model_family == "yolonas" and task == "pose"
     is_obb = task == "obb"
     is_yolonas_obb = model_family == "yolonas" and is_obb
@@ -475,6 +478,18 @@ def export_onnx(
             if dynamic
             else None
         )
+    elif is_dfine_pose:
+        output_names = ["pred_logits", "pred_boxes", "pred_keypoints"]
+        dynamic_axes = (
+            {
+                "images": {0: "batch"},
+                "pred_logits": {0: "batch", 1: "queries"},
+                "pred_boxes": {0: "batch", 1: "queries"},
+                "pred_keypoints": {0: "batch", 1: "queries", 2: "keypoints"},
+            }
+            if dynamic
+            else None
+        )
     elif is_ec_pose:
         output_names = ["pred_logits", "pred_keypoints"]
         dynamic_axes = (
@@ -522,7 +537,7 @@ def export_onnx(
             ["dets", "labels", "masks"]
             if model_family == "rfdetr"
             else ["pred_logits", "pred_boxes", "pred_masks"]
-            if model_family in {"dfine", "ec", "gtr"}
+            if model_family in {"dfine", "ec", "gtr", "loopdvr"}
             else ["boxes", "scores", "masks"]
         )
         input_name = "input" if model_family == "rfdetr" else "images"

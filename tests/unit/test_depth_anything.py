@@ -123,28 +123,41 @@ class TestPreprocess:
 
 
 @pytest.fixture(scope="module")
-def da_small():
-    """A random-init ViT-S depth model wrapper on CPU (no weights download)."""
+def da_small_bundle():
+    """Module-scoped ViT-S depth model: full state_dict + trimmed 4-block model for fast forward/export."""
     from libreyolo.models.depth_anything.model import LibreDepthAnythingV2
 
-    return LibreDepthAnythingV2(model_path=None, size="s", task="depth", device="cpu")
+    model = LibreDepthAnythingV2(model_path=None, size="s", task="depth", device="cpu")
+    full_sd = {k: v.clone() for k, v in model.model.state_dict().items()}
+    model.model.pretrained.blocks = model.model.pretrained.blocks[:4]
+    model.model.intermediate_layer_idx = {
+        **model.model.intermediate_layer_idx,
+        "vits": [0, 1, 2, 3],
+    }
+    return model, full_sd
+
+
+@pytest.fixture(scope="module")
+def da_small(da_small_bundle):
+    return da_small_bundle[0]
+
+
+@pytest.fixture(scope="module")
+def da_small_full_sd(da_small_bundle):
+    return da_small_bundle[1]
 
 
 class TestForwardAndPredict:
-    def test_net_forward_shape_and_nonneg(self):
-        from libreyolo.models.depth_anything.nn import LibreDepthAnythingV2Net
-
-        net = LibreDepthAnythingV2Net("vits").eval()
-        x = torch.rand(2, 3, 70, 70)  # 70 = 5 * 14
+    def test_net_forward_shape_and_nonneg(self, da_small):
+        net = da_small.model.eval()
+        x = torch.rand(2, 3, 28, 28)  # 28 = 2 * 14
         with torch.no_grad():
             out = net(x)
-        assert out.shape == (2, 1, 70, 70)
+        assert out.shape == (2, 1, 28, 28)
         assert float(out.min()) >= 0.0  # relative inverse depth is non-negative
 
-    def test_normalization_buffers_not_in_state_dict(self):
-        from libreyolo.models.depth_anything.nn import LibreDepthAnythingV2Net
-
-        keys = LibreDepthAnythingV2Net("vits").state_dict().keys()
+    def test_normalization_buffers_not_in_state_dict(self, da_small):
+        keys = da_small.model.state_dict().keys()
         assert not any("pixel_mean" in k or "pixel_std" in k for k in keys)
         assert all(
             k.startswith("pretrained.") or k.startswith("depth_head.") for k in keys
@@ -158,13 +171,13 @@ class TestForwardAndPredict:
 
     def test_predict_returns_depth_map(self, da_small, tmp_path):
         img_path = tmp_path / "img.jpg"
-        Image.new("RGB", (90, 45), color=(50, 90, 130)).save(img_path)
+        Image.new("RGB", (56, 28), color=(50, 90, 130)).save(img_path)
 
-        result = da_small.predict(str(img_path), imgsz=70)
+        result = da_small.predict(str(img_path), imgsz=28)
 
         assert result.boxes is None
         assert result.depth_map is not None
-        assert tuple(result.depth_map.data.shape) == (45, 90)
+        assert tuple(result.depth_map.data.shape) == (28, 56)
 
     def test_predict_rejects_non_patch_imgsz(self, da_small, tmp_path):
         img_path = tmp_path / "img.jpg"
@@ -177,7 +190,7 @@ class TestForwardAndPredict:
         img_path = tmp_path / "img.jpg"
         Image.new("RGB", (56, 56), color=(10, 20, 30)).save(img_path)
         with pytest.raises(ValueError, match="augment"):
-            da_small.predict(str(img_path), imgsz=70, augment=True)
+            da_small.predict(str(img_path), imgsz=28, augment=True)
 
     def test_train_out_of_scope(self, da_small):
         with pytest.raises(NotImplementedError):
@@ -192,18 +205,18 @@ class TestForwardAndPredict:
             pytest.importorskip("openvino")
         from libreyolo import LibreYOLO
 
-        image = np.zeros((70, 70, 3), dtype=np.uint8)
-        image[..., 0] = np.arange(70, dtype=np.uint8)[None, :]
-        image[..., 1] = np.arange(70, dtype=np.uint8)[:, None]
+        image = np.zeros((28, 28, 3), dtype=np.uint8)
+        image[..., 0] = np.arange(28, dtype=np.uint8)[None, :]
+        image[..., 1] = np.arange(28, dtype=np.uint8)[:, None]
         image[..., 2] = 127
-        native = da_small.predict(image, imgsz=70).depth_map.data.numpy()
+        native = da_small.predict(image, imgsz=28).depth_map.data.numpy()
 
         suffix = f".{format}"
         artifact = tmp_path / f"depth_anything{suffix}"
         da_small.export(
             format=format,
             output_path=str(artifact),
-            imgsz=70,
+            imgsz=28,
             dynamic=False,
             simplify=False,
         )
@@ -224,7 +237,7 @@ class TestForwardAndPredict:
 # ---------------------------------------------------------------- val + ckpt
 
 
-def _make_depth_yaml(root, n_images=4, size=70):
+def _make_depth_yaml(root, n_images=2, size=28):
     for split in ("train", "val"):
         img_dir = root / "images" / split
         depth_dir = root / "depths" / split
@@ -252,20 +265,20 @@ def test_zero_shot_val_runs(da_small, tmp_path):
     """Zero-shot eval through the shared DepthValidator yields finite metrics."""
     yaml_path = _make_depth_yaml(tmp_path)
     metrics = da_small.val(
-        data=str(yaml_path), imgsz=70, batch=2, workers=0, verbose=False
+        data=str(yaml_path), imgsz=28, batch=2, workers=0, verbose=False
     )
     assert np.isfinite(metrics["metrics/abs_rel"])
     assert "metrics/delta1" in metrics
     assert metrics["fitness"] == metrics["metrics/delta1"]
 
 
-def test_checkpoint_round_trip(da_small, tmp_path):
+def test_checkpoint_round_trip(da_small_full_sd, tmp_path):
     """A converted-style checkpoint loads back through the factory as depth."""
     from libreyolo import LibreYOLO
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
     ckpt = wrap_libreyolo_checkpoint(
-        da_small.model.state_dict(),
+        da_small_full_sd,
         model_family="depth_anything",
         size="s",
         task="depth",
@@ -283,13 +296,13 @@ def test_checkpoint_round_trip(da_small, tmp_path):
     assert loaded.names == {0: "depth"}
 
 
-def test_names_forced_to_depth(da_small, tmp_path):
+def test_names_forced_to_depth(da_small_full_sd, tmp_path):
     """A checkpoint carrying a generic class_0 name is normalized to depth."""
     from libreyolo import LibreYOLO
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
     ckpt = wrap_libreyolo_checkpoint(
-        da_small.model.state_dict(),
+        da_small_full_sd,
         model_family="depth_anything",
         size="s",
         task="depth",

@@ -19,7 +19,6 @@ contributes to validation metrics.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Dict, List, Tuple
 
@@ -29,23 +28,15 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-from .utils import get_img_files, load_data_config
+from .utils import (
+    get_img_files,
+    is_same_file,
+    load_data_config,
+    reject_self_target,
+    replace_images_dir,
+)
 
 _PAD_COLOR = 114
-
-
-def _replace_images_dir(path: Path, target_dir: str) -> Path:
-    path_str = str(path)
-    for separator in (os.sep, "/", "\\"):
-        path_str = path_str.replace(
-            f"{separator}images{separator}",
-            f"{separator}{target_dir}{separator}",
-        )
-        path_str = path_str.replace(
-            f"{separator}images",
-            f"{separator}{target_dir}",
-        )
-    return Path(path_str)
 
 
 def img2edge_paths(
@@ -55,12 +46,23 @@ def img2edge_paths(
     suffix: str = "",
     extension: str = ".png",
 ) -> List[Path]:
-    """Map image paths to same-stem edge maps under ``edges_dir``."""
+    """Map image paths to same-stem edge maps under ``edges_dir``.
+
+    The last directory named ``images`` becomes ``edges_dir`` (see
+    ``replace_images_dir``).
+
+    Raises:
+        FileNotFoundError: If an edge map path resolves to the image itself.
+    """
     if extension and not extension.startswith("."):
         extension = f".{extension}"
     return [
-        _replace_images_dir(img_path, edges_dir).with_name(
-            f"{img_path.stem}{suffix}{extension}"
+        reject_self_target(
+            img_path,
+            replace_images_dir(img_path, edges_dir).with_name(
+                f"{img_path.stem}{suffix}{extension}"
+            ),
+            edges_dir,
         )
         for img_path in img_paths
     ]
@@ -70,11 +72,17 @@ def img2edge_mask_paths(
     img_paths: List[Path],
     masks_dir: str = "masks",
 ) -> List[Path | None]:
-    """Map image paths to optional same-stem validity masks."""
+    """Map image paths to optional same-stem validity masks.
+
+    The last directory named ``images`` becomes ``masks_dir`` (see
+    ``replace_images_dir``). A missing mask, or one that is the image itself,
+    is ``None``.
+    """
     paths: List[Path | None] = []
     for image_path in img_paths:
-        candidate = _replace_images_dir(image_path, masks_dir).with_suffix(".png")
-        paths.append(candidate if candidate.exists() else None)
+        candidate = replace_images_dir(image_path, masks_dir).with_suffix(".png")
+        valid = candidate.exists() and not is_same_file(candidate, image_path)
+        paths.append(candidate if valid else None)
     return paths
 
 

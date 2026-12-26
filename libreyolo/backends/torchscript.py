@@ -73,6 +73,11 @@ class TorchScriptBackend(BaseBackend):
             resolved_device = device
 
         map_location = torch.device(resolved_device)
+        if not hasattr(torch.jit, "load"):
+            raise RuntimeError(
+                "Loading TorchScript models requires torch.jit.load, which was "
+                "removed in PyTorch 2.16. Install torch<2.16 or use ONNX instead."
+            )
         extra_files = {"libreyolo_metadata.json": ""}
         self.model = torch.jit.load(
             model_path, map_location=map_location, _extra_files=extra_files

@@ -50,6 +50,28 @@ DINOv3 (Meta DINOv3 License Agreement)
     from this subtree; the LibreWAFTt-flow-dinov3 weights contain a
     fine-tuned DINOv3 ViT-S/16 and carry the DINOv3 License with them.
 
+    The LoopDVR family (libreyolo/models/loopdvr/) imports
+    RopePositionEmbedding and rope_apply from this subtree rather than
+    re-vendoring them, so the DINOv3 entry above continues to cover the
+    DINOv3 subtree.
+
+LoopDVR (Apache License 2.0 code; MIT backbone helpers; Apache License 2.0
+COCO weights)
+    Path:    libreyolo/models/loopdvr/
+    License: libreyolo/models/loopdvr/NOTICE
+    Source:  https://github.com/Intellindust-AI-Lab/LoopDVR
+    Commit:  f2aba1f122029e4db757b69cd37fc5a4909db34e
+
+    Native port of LoopDVR (LoopDet, LoopSeg, LoopPose;
+    arXiv:2611.32067, Great Bay University / Intellindust AI Lab, 2026).
+    Derived from Intellindust-AI-Lab/LoopDVR (Apache-2.0), which builds on
+    EdgeCrafter / RT-DETR / D-FINE / RF-DETR / DETRPose (Apache-2.0) and
+    Raptor / SReT (MIT). The 2D RoPE helpers (RopePositionEmbedding and
+    rope_apply) are imported from libreyolo/models/deimv2/engine/backbone/dinov3/
+    rather than re-vendored, so the DINOv3 entry above continues to cover
+    that subtree. Official v1.0 COCO checkpoints from Siruuui/LoopDVR carry
+    Apache-2.0; see weights/LICENSE_NOTICE.txt.
+
 WAFT (BSD 3-Clause License)
     Path:    libreyolo/models/waft/_vendor/
     License: libreyolo/models/waft/_vendor/LICENSE
@@ -78,6 +100,37 @@ Video Depth Anything (Apache License 2.0)
     Face diffusers, both Apache-2.0. EasyDict and einops are replaced by
     plain Python/torch. The DINOv2 encoder and DPT head are reused from the
     depth_anything family.
+
+Depth Pro 2 (Apple Sample Code License; apple-amlr non-commercial weights,
+mirrored under that license)
+    Path:    libreyolo/models/depthpro2/
+    License: libreyolo/models/depthpro2/LICENSE (code)
+             libreyolo/models/depthpro2/LICENSE_MODEL (weights)
+             libreyolo/models/depthpro2/ACKNOWLEDGEMENTS
+             libreyolo/models/depthpro2/NOTICE
+    Source:  https://github.com/apple-aiml-research/ml-depth-pro-2
+    Commit:  aa389cbb0b74341664ed663a0966c859905cd6c0
+
+    The Depth Pro 2 network, encoder, decoder, field-of-view estimator, and
+    streaming modules (encoder.py, decoder.py, fov.py, streaming.py, nn.py,
+    and the EXIF helper in utils.py) are derived from Apple's ml-depth-pro-2
+    repository and remain governed by the Apple Sample Code License
+    (Copyright (C) 2026 Apple Inc. All Rights Reserved.). These terms apply
+    only to the Depth Pro 2 subtree listed above; the rest of LibreYOLO
+    remains under the MIT License.
+
+    Official pretrained weights (apple/DepthPro2-{S,B,L,H} and
+    apple/DepthPro2-focal) are licensed under the Apple Machine Learning
+    Research Model License Agreement (apple-amlr), Copyright (C) 2026 Apple
+    Inc. All Rights Reserved., which restricts use and redistribution
+    exclusively to non-commercial Research Purposes. Converted checkpoints
+    (bundling apple/DepthPro2-focal under fov.* with LibreYOLO v1.0
+    metadata; learned tensors unchanged) are mirrored on LibreYOLO's
+    Hugging Face organization (LibreYOLO/LibreDepthPro2{s,b,l,h}-depth)
+    with verbatim LICENSE_MODEL, attribution NOTICE, and non-commercial
+    banners, checksum-pinned in libreyolo/models/depthpro2/convert.py; the
+    loader prints the non-commercial notice before every automatic
+    download.
 
 SenseNova-Vision / Bagel (Apache License 2.0 code; CC BY-NC 4.0 weights,
 mirrored under that license)
@@ -788,13 +841,42 @@ TinyFormer (Apache License 2.0)
     DINOv3-derived backbone parameters).
 
 D-FINE-seg (Apache License 2.0)
-    Path:    libreyolo/models/dfine/, libreyolo/postprocess/dfine.py
+    Path:    libreyolo/models/dfine/, libreyolo/postprocess/dfine.py,
+             libreyolo/preprocess/dfine.py, weights/convert_dfine_weights.py,
+             weights/parity_dfine_seg.py
     Source:  https://github.com/ArgoHA/D-FINE-seg
+             (semantic and keypoint heads from commit 87169a0)
 
     LibreDFINE segment support adapts D-FINE-seg's mask decoder/head,
     mask matching, mask loss, and mask postprocess references. The
+    semantic task ports its dense semantic head and the pose task its
+    keypoint head and keypoint decoder, with the row-major encoder
+    position embedding those checkpoints were trained with. Training
+    ports the keypoint losses, the keypoint matching cost and the
+    keypoint augmentation recipe (pose_trainer.py, pose_transforms.py,
+    loss.py, matcher.py), and the semantic loss, optimizer grouping,
+    OneCycle schedule and training recipe (sem_loss.py, sem_trainer.py).
+    Upstream's mosaic affine warp and its box filter are not ported. The
     D-FINE-seg repository is Apache-2.0; its maintainer approved reuse
     with attribution in ArgoHA/D-FINE-seg#70.
+
+Muon optimizer (MIT License)
+    Path:    libreyolo/models/dfine/sem_trainer.py (MuonWithAuxAdam)
+    Source:  https://github.com/KellerJordan/modded-nanogpt
+    Copyright (c) 2024 Keller Jordan
+
+    The Muon update (Newton-Schulz orthogonalized momentum) reaches
+    LibreYOLO through D-FINE-seg's dfine_seg/model/muon.py, which adapts
+    Keller Jordan's modded-nanogpt single-device reference.
+
+Adan optimizer (Apache License 2.0)
+    Path:    libreyolo/models/dfine/sem_trainer.py (MuonWithAuxAdam)
+    Source:  https://github.com/sail-sg/Adan
+    Copyright 2022 Garena Online Private Limited
+
+    The Adan update reaches LibreYOLO through D-FINE-seg's
+    dfine_seg/model/muon.py, which follows the sail-sg single-tensor
+    reference implementation.
 
 EdgeTAM runtime preprocessing and Transformers checkpoint converter (Apache License 2.0)
     Path:    libreyolo/models/sam/edgetam.py,

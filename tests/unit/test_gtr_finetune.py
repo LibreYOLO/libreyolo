@@ -15,13 +15,10 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture(autouse=True)
 def cpu_threads():
-    previous = torch.get_num_threads()
     states = random.getstate(), np.random.get_state(), torch.get_rng_state()
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(states[0])
         np.random.set_state(states[1])
         torch.set_rng_state(states[2])
@@ -347,7 +344,9 @@ def test_lora_training_with_mosaic_and_mixup_runs_end_to_end(tmp_path):
     prediction = model.predict(np.zeros((96, 128, 3), np.uint8), imgsz=160)
     assert prediction is not None
 
-    exported = model.export(format="onnx", imgsz=160, simplify=False)
+    exported = model.export(
+        format="onnx", imgsz=160, simplify=False, output_path=str(tmp_path / "lora.onnx")
+    )
     assert exported
 
 

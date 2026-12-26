@@ -421,13 +421,22 @@ def test_aux_branch_kind_is_read_from_the_aux_keys():
     assert aux_branch_from_state_dict({"backbone.spp.conv1.conv.weight": 0}) is None
 
 
-def test_legacy_mc_checkpoint_resumes_with_its_top_down_branch(tmp_path):
+@pytest.fixture(scope="module")
+def _yolo9_m_ckpts(tmp_path_factory):
+    root = tmp_path_factory.mktemp("yolo9_m")
+    return {
+        "neck": _save_yolo9(root, "m", branch="neck", name="neck.pt"),
+        "backbone": _save_yolo9(root, "m", branch="backbone", name="backbone.pt"),
+    }
+
+
+def test_legacy_mc_checkpoint_resumes_with_its_top_down_branch(_yolo9_m_ckpts):
     """A 1.6.0 yolo9-m training checkpoint (``aux.spp`` / ``aux.elan_a*``)
     gets the branch it was trained with, and every aux tensor is loaded."""
     from libreyolo.models.yolo9.model import LibreYOLO9
     from libreyolo.models.yolo9.nn import AuxNeck
 
-    path, saved = _save_yolo9(tmp_path, "m", branch="neck")
+    path, saved = _yolo9_m_ckpts["neck"]
     aux_keys = [k for k in saved if _is_aux_key(k)]
     assert any(k.startswith("aux.spp.") for k in aux_keys)
     assert not any(k.startswith("aux.cblinear") for k in aux_keys)
@@ -443,24 +452,24 @@ def test_legacy_mc_checkpoint_resumes_with_its_top_down_branch(tmp_path):
 
 
 @pytest.mark.parametrize("stored,expected", [("neck", "AuxNeck"), ("backbone", "AuxBackbone")])
-def test_mc_fine_tune_keeps_the_checkpoint_branch(tmp_path, monkeypatch, stored, expected):
+def test_mc_fine_tune_keeps_the_checkpoint_branch(_yolo9_m_ckpts, monkeypatch, stored, expected):
     """``train()`` from weights with PGI tensors builds the stored branch kind."""
     from libreyolo.models.yolo9.model import LibreYOLO9
 
-    path, saved = _save_yolo9(tmp_path, "m", branch=stored)
+    path, saved = _yolo9_m_ckpts[stored]
     model = LibreYOLO9(str(path), size="m", nb_classes=2, device="cpu")
     assert _aux_attached_when_training(model, monkeypatch) is True
     assert type(model.model.aux).__name__ == expected
     _assert_aux_tensors_equal(model.model, saved)
 
 
-def test_legacy_mc_branch_replaces_an_attached_new_branch(tmp_path):
+def test_legacy_mc_branch_replaces_an_attached_new_branch(_yolo9_m_ckpts):
     """Loading 1.6.0 PGI tensors into a model that already has the new branch
     rebuilds the branch instead of dropping the tensors."""
     from libreyolo.models.yolo9.model import LibreYOLO9
     from libreyolo.models.yolo9.nn import AuxBackbone, AuxNeck
 
-    path, saved = _save_yolo9(tmp_path, "m", branch="neck")
+    path, saved = _yolo9_m_ckpts["neck"]
     aux_keys = [k for k in saved if _is_aux_key(k)]
 
     model = LibreYOLO9(None, size="m", nb_classes=2, device="cpu")
@@ -477,12 +486,12 @@ def test_legacy_mc_branch_replaces_an_attached_new_branch(tmp_path):
     assert stats["aux_loaded"] == len(aux_keys) and stats["skipped"] == 0
 
 
-def test_legacy_mc_training_checkpoint_loads_into_a_trained_wrapper(tmp_path):
+def test_legacy_mc_training_checkpoint_loads_into_a_trained_wrapper(_yolo9_m_ckpts):
     """The post-training reload path keeps the PGI tensors of either kind."""
     from libreyolo.models.yolo9.model import LibreYOLO9
     from libreyolo.models.yolo9.nn import AuxNeck
 
-    path, saved = _save_yolo9(tmp_path, "m", branch="neck")
+    path, saved = _yolo9_m_ckpts["neck"]
     model = LibreYOLO9(None, size="m", nb_classes=2, device="cpu")
     model.model.enable_aux(0.25)  # left attached by an earlier train()
     model._load_weights(str(path))
@@ -525,7 +534,7 @@ def test_rebuild_for_new_classes_covers_the_aux_backbone_head():
     wrapper.model.train()
     targets = torch.zeros(1, 3, 5)
     targets[:, 0] = torch.tensor([4.0, 0.2, 0.2, 0.6, 0.6])
-    out = wrapper.model(torch.rand(1, 3, 64, 96), targets=targets)
+    out = wrapper.model(torch.rand(1, 3, 64, 64), targets=targets)
     assert torch.isfinite(out["total_loss"])
 
 
@@ -542,8 +551,8 @@ def test_pgi_training_forward_then_deepcopy(size):
 
     torch.manual_seed(0)
     model = LibreYOLO9Model(config=size, nb_classes=3)
-    x = torch.rand(2, 3, 64, 96)
-    targets = torch.zeros(2, 3, 5)
+    x = torch.rand(1, 3, 64, 64)
+    targets = torch.zeros(1, 3, 5)
     targets[:, 0] = torch.tensor([1.0, 0.2, 0.2, 0.6, 0.6])
 
     model.eval()
@@ -664,38 +673,27 @@ def test_legacy_quantized_checkpoint_keeps_its_float_layers(tmp_path):
     assert torch.equal(layer.weight.detach().cpu(), float_weight)
 
 
-def test_resumed_checkpoint_picks_the_pgi_branch_before_setup(tmp_path, monkeypatch):
+def test_resumed_checkpoint_picks_the_pgi_branch_before_setup(_yolo9_m_ckpts, monkeypatch):
     """The checkpoint being resumed, not the file the wrapper was loaded from,
     decides the PGI branch, and ``resume()`` then keeps those modules."""
     from libreyolo.models.yolo9.model import LibreYOLO9
-    from libreyolo.models.yolo9.nn import LibreYOLO9Model
     from libreyolo.models.yolo9.trainer import YOLO9Trainer
     from libreyolo.training.trainer import BaseTrainer
-    from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
-    paths = {}
-    for kind in ("neck", "backbone"):
-        raw = LibreYOLO9Model(config="m", nb_classes=2).enable_aux(0.25, branch=kind)
-        paths[kind] = tmp_path / f"{kind}.pt"
-        torch.save(
-            wrap_libreyolo_checkpoint(
-                raw.state_dict(), model_family="yolo9", size="m", task="detect",
-                nc=2, names={0: "a", 1: "b"}, imgsz=640,
-            ),
-            paths[kind],
-        )
+    neck_path, _ = _yolo9_m_ckpts["neck"]
+    backbone_path, _ = _yolo9_m_ckpts["backbone"]
 
-    wrapper = LibreYOLO9(str(paths["neck"]), size="m", nb_classes=2, device="cpu")
+    wrapper = LibreYOLO9(str(neck_path), size="m", nb_classes=2, device="cpu")
     monkeypatch.setattr(BaseTrainer, "setup", lambda self: None)
     monkeypatch.setattr(BaseTrainer, "resume", lambda self, path: None)
 
     trainer = object.__new__(YOLO9Trainer)
     trainer.wrapper_model = wrapper
     trainer.config = type("Config", (), {"aux_weight": 0.25})()
-    trainer.resume_source = str(paths["backbone"])
+    trainer.resume_source = str(backbone_path)
     trainer.setup()
     assert wrapper.model.aux_branch == "backbone"
     branch, head = wrapper.model.aux, wrapper.model.aux_head
 
-    trainer.resume(str(paths["backbone"]))
+    trainer.resume(str(backbone_path))
     assert wrapper.model.aux is branch and wrapper.model.aux_head is head

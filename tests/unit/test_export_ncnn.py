@@ -241,3 +241,86 @@ class TestNCNNExportValidation:
         with tempfile.TemporaryDirectory() as tmpdir:
             with pytest.raises(ImportError, match="pnnx"):
                 exporter(output_path=str(Path(tmpdir) / "model_ncnn"))
+
+    def test_pnnx_direct_raises_clear_error_when_jit_trace_missing(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.export.ncnn import _export_pnnx_direct
+
+        monkeypatch.setitem(sys.modules, "pnnx", SimpleNamespace(__version__="0.0"))
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        model = _TinyModel().eval()
+        dummy = torch.zeros(1, 3, 32, 32)
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            _export_pnnx_direct(model, dummy, tmp_path, half=False)
+
+    def test_torchscript_export_raises_clear_error_when_jit_trace_missing(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.export.torchscript import export_torchscript
+
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        model = _TinyModel().eval()
+        dummy = torch.zeros(1, 3, 32, 32)
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            export_torchscript(
+                model, dummy, output_path=str(tmp_path / "model.torchscript")
+            )
+
+    def test_torchscript_public_exporter_rejects_missing_jit_trace_before_lora_merge(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.export.exporter import TorchScriptExporter
+        from libreyolo.training import lora as lora_mod
+
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        monkeypatch.setattr(BaseExporter, "_preflight", lambda self, **kw: None)
+        merge_spy = MagicMock(
+            side_effect=AssertionError(
+                "LoRA adapters must not be merged before jit.trace check"
+            )
+        )
+        monkeypatch.setattr(lora_mod, "module_has_lora", lambda _m: True)
+        monkeypatch.setattr(lora_mod, "merge_lora_adapters", merge_spy)
+
+        exporter = TorchScriptExporter(_make_wrapper(model_name="rfdetr"))
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            exporter(output_path=str(tmp_path / "model.torchscript"))
+        merge_spy.assert_not_called()
+
+    def test_torchscript_backend_raises_clear_error_when_jit_load_missing(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.backends.torchscript import TorchScriptBackend
+
+        monkeypatch.delattr(torch.jit, "load", raising=False)
+        fake_file = tmp_path / "model.torchscript"
+        fake_file.write_bytes(b"")
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            TorchScriptBackend(str(fake_file), device="cpu")
+
+    def test_pe_torchscript_export_raises_clear_error_when_jit_trace_missing(
+        self, tmp_path, monkeypatch
+    ):
+        from libreyolo.models.pe.export import export_torchscript as export_pe_ts
+
+        monkeypatch.delattr(torch.jit, "trace", raising=False)
+        with pytest.raises(RuntimeError, match="torch<2.16"):
+            export_pe_ts(
+                MagicMock(),
+                kind="embed",
+                output=str(tmp_path / "pe.torchscript"),
+            )
+
+    def test_gtr_recurrent_gla_falls_back_when_jit_script_missing(self, monkeypatch):
+        from libreyolo.models.gtr import attention as gtr_attn
+
+        monkeypatch.delattr(torch.jit, "script", raising=False)
+        monkeypatch.setattr(gtr_attn, "_scripted_recurrent_gla", None)
+        q = torch.randn(1, 4, 2, 8)
+        k = torch.randn(1, 4, 2, 8)
+        v = torch.randn(1, 4, 2, 8)
+        g = -torch.rand(1, 4, 2, 8)
+        out = gtr_attn.recurrent_gla(q, k, v, g)
+        assert out.shape == v.shape
+        assert gtr_attn._scripted_recurrent_gla is gtr_attn._recurrent_gla

@@ -799,3 +799,36 @@ def test_triton_disables_after_launch_failure(monkeypatch):
     assert module._triton_failed
     assert module.triton_ms_deform_attn(value, shapes, locations, weights) is None
     assert calls == [1]
+
+
+def test_load_pinned_snapshot_silences_hub_progress_bar(monkeypatch, tmp_path):
+    """Probing the optional Hub kernel must not leak tqdm output into CLI --json."""
+    import sys
+    import types
+
+    from libreyolo.kernels.attention import ms_deform_attn as module
+
+    seen: dict = {}
+
+    class _BaseTqdm:
+        def __init__(self, *args, **kwargs):
+            self.kwargs = kwargs
+
+    def _fake_snapshot_download(repo_id, **kwargs):
+        seen["repo_id"] = repo_id
+        seen["kwargs"] = kwargs
+        return str(tmp_path)
+
+    fake_hf = types.ModuleType("huggingface_hub")
+    fake_hf.snapshot_download = _fake_snapshot_download
+    fake_hf_utils = types.ModuleType("huggingface_hub.utils")
+    fake_hf_utils.tqdm = _BaseTqdm
+    monkeypatch.setitem(sys.modules, "huggingface_hub", fake_hf)
+    monkeypatch.setitem(sys.modules, "huggingface_hub.utils", fake_hf_utils)
+    monkeypatch.setattr(module, "_pinned_variant_name", lambda: "torch211-cu128-x86_64-linux")
+
+    assert module._load_pinned_snapshot() is None
+    tqdm_cls = seen["kwargs"].get("tqdm_class")
+    assert tqdm_cls is not None
+    bar = tqdm_cls(total=0)
+    assert bar.kwargs.get("disable") is True

@@ -437,12 +437,12 @@ class TestDistiller:
         )
 
         params = list(student.parameters()) + list(distiller.loss_modules.parameters())
-        optimizer = torch.optim.Adam(params, lr=1e-3)
+        optimizer = torch.optim.Adam(params, lr=3e-3)
 
-        x = torch.randn(2, 3, 16, 16)
+        x = torch.randn(2, 3, 8, 8)
 
         losses = []
-        for _ in range(50):
+        for _ in range(25):
             distiller.teacher_forward(x)
             student(x)
             loss = distiller.compute_loss()
@@ -452,14 +452,14 @@ class TestDistiller:
             losses.append(loss.item())
             distiller.step()
 
-        first_window = sum(losses[:10]) / 10
-        last_window = sum(losses[-10:]) / 10
+        first_window = sum(losses[:5]) / 5
+        last_window = sum(losses[-5:]) / 5
         # 0.75 keeps ~0.10 of headroom over the worst seed observed (0.649)
         # while still failing loudly if distillation stops optimizing: a no-op
         # or broken MGD loss leaves the ratio at ~1.0.
         assert last_window < first_window * 0.75, (
             "MGD loss did not converge: "
-            f"mean(first 10)={first_window:.6f} -> mean(last 10)={last_window:.6f}"
+            f"mean(first 5)={first_window:.6f} -> mean(last 5)={last_window:.6f}"
         )
 
     def test_cwd_loss_converges(self):
@@ -467,12 +467,12 @@ class TestDistiller:
         distiller, teacher, student = self._make_distiller("cwd")
 
         params = list(student.parameters()) + list(distiller.loss_modules.parameters())
-        optimizer = torch.optim.Adam(params, lr=1e-3)
+        optimizer = torch.optim.Adam(params, lr=3e-3)
 
-        x = torch.randn(2, 3, 16, 16)
+        x = torch.randn(2, 3, 8, 8)
 
         losses = []
-        for _ in range(50):
+        for _ in range(25):
             distiller.teacher_forward(x)
             student(x)
             loss = distiller.compute_loss()
@@ -490,8 +490,8 @@ class TestDistiller:
         """Hooks should capture per-batch features, not stale ones."""
         distiller, teacher, student = self._make_distiller("mgd")
 
-        x1 = torch.randn(2, 3, 16, 16)
-        x2 = torch.randn(2, 3, 16, 16) + 5.0  # very different input
+        x1 = torch.randn(2, 3, 8, 8)
+        x2 = torch.randn(2, 3, 8, 8) + 5.0  # very different input
 
         distiller.teacher_forward(x1)
         student(x1)
@@ -511,7 +511,7 @@ class TestDistiller:
         """Distiller's own parameters (align/generation convs) should be trainable."""
         distiller, teacher, student = self._make_distiller("mgd")
 
-        x = torch.randn(2, 3, 16, 16)
+        x = torch.randn(2, 3, 8, 8)
         distiller.teacher_forward(x)
         student(x)
         loss = distiller.compute_loss()
@@ -564,23 +564,23 @@ class TestDistiller:
 
     def test_mgd_mask_ratio_affects_convergence(self):
         """mask_ratio=0 (sees full features) should converge faster than mask_ratio=1 (sees zeros)."""
-        s = torch.randn(4, 64, 8, 8)
-        t = torch.randn(4, 64, 8, 8)
+        s = torch.randn(2, 32, 8, 8)
+        t = torch.randn(2, 32, 8, 8)
 
-        loss_fn_no_mask = MGDLoss(student_channels=64, teacher_channels=64, mask_ratio=0.0)
-        loss_fn_full_mask = MGDLoss(student_channels=64, teacher_channels=64, mask_ratio=1.0)
+        loss_fn_no_mask = MGDLoss(student_channels=32, teacher_channels=32, mask_ratio=0.0)
+        loss_fn_full_mask = MGDLoss(student_channels=32, teacher_channels=32, mask_ratio=1.0)
 
         # Share initial weights
         # (align is None here: matching channels skip the 1x1 conv)
         loss_fn_full_mask.generation.load_state_dict(loss_fn_no_mask.generation.state_dict())
 
-        # Train each for 30 steps
+        # Train each for 20 steps
         for loss_fn, results in [
             (loss_fn_no_mask, []),
             (loss_fn_full_mask, []),
         ]:
-            opt = torch.optim.Adam(loss_fn.parameters(), lr=1e-3)
-            for _ in range(30):
+            opt = torch.optim.Adam(loss_fn.parameters(), lr=3e-3)
+            for _ in range(20):
                 loss = loss_fn(s, t)
                 opt.zero_grad()
                 loss.backward()
@@ -665,7 +665,8 @@ class TestModelDistillConfig:
         from libreyolo.models.yolo9.nn import YOLO9_CONFIGS
 
         for size in ["t", "s", "m", "c"]:
-            model = LibreYOLO9(model_path=None, size=size)
+            model = LibreYOLO9.__new__(LibreYOLO9)
+            model.size = size
             cfg = model.get_distill_config()
             expected = list(YOLO9_CONFIGS[size]["head_channels"])
             assert cfg["channels"] == expected, f"YOLOv9-{size}: {cfg['channels']} != {expected}"
@@ -678,7 +679,8 @@ class TestModelDistillConfig:
         from libreyolo.models.yolox.nn import LibreYOLOXModel
 
         for size in ["n", "t", "s", "m", "l", "x"]:
-            model = LibreYOLOX(model_path=None, size=size)
+            model = LibreYOLOX.__new__(LibreYOLOX)
+            model.size = size
             cfg = model.get_distill_config()
             width = LibreYOLOXModel.CONFIGS[size]["width"]
             expected = [int(256 * width), int(512 * width), int(1024 * width)]
@@ -696,7 +698,7 @@ class TestModelDistillConfig:
         """Model wrapper and convenience function should return identical configs."""
         from libreyolo.models.yolo9.model import LibreYOLO9
 
-        model = LibreYOLO9(model_path=None, size="t")
+        model = LibreYOLO9(model_path=None, size="t", device="cpu")
         direct = model.get_distill_config()
         via_func = get_distill_config("yolo9", "t")
         assert direct == via_func

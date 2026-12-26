@@ -239,12 +239,9 @@ class MSDeformableAttention(nn.Module):
         else:
             sampling_offsets = self.sampling_offsets(query)
             attention_weights = self.attention_weights(query)
-        sampling_offsets = sampling_offsets.reshape(
-            bs, Len_q, self.num_heads, sum(self.num_points_list), 2
-        )
-
+        total_points = sum(self.num_points_list)
         attention_weights = attention_weights.reshape(
-            bs, Len_q, self.num_heads, sum(self.num_points_list)
+            bs, Len_q, self.num_heads, total_points
         )
         attention_weights = F.softmax(attention_weights, dim=-1)
 
@@ -263,22 +260,42 @@ class MSDeformableAttention(nn.Module):
             # bilinear taps read only gutter zeros — exactly what the per-level
             # padding_mode='zeros' returned.
             canvas, va_scale, va_offset, va_bound = value
-            num_points_scale = self.num_points_scale.to(dtype=query.dtype).unsqueeze(-1)
+            num_points_scale = (
+                self.num_points_scale.to(dtype=query.dtype)
+                .repeat(self.num_heads)
+                .reshape(1, 1, self.num_heads * total_points, 1)
+            )
+            offsets_4d = sampling_offsets.reshape(
+                bs, Len_q, self.num_heads * total_points, 2
+            )
             offset = (
-                sampling_offsets
+                offsets_4d
                 * num_points_scale
-                * reference_points[:, :, None, :, 2:]
+                * reference_points[:, :, :, 2:]
                 * self.offset_scale
             )
-            sampling_locations = reference_points[:, :, None, :, :2] + offset
+            sampling_locations = reference_points[:, :, :, :2] + offset
             g = 2.0 * sampling_locations.float() - 1.0
-            g = torch.clamp(g, -va_bound, va_bound) * va_scale + va_offset
-            g = g.to(canvas.dtype).permute(0, 2, 1, 3, 4).flatten(0, 1)
+            g = (
+                torch.clamp(
+                    g,
+                    -va_bound.repeat(self.num_heads, 1),
+                    va_bound.repeat(self.num_heads, 1),
+                )
+                * va_scale.repeat(self.num_heads, 1)
+                + va_offset.repeat(self.num_heads, 1)
+            )
+            g = (
+                g.to(canvas.dtype)
+                .reshape(bs, Len_q, self.num_heads, total_points * 2)
+                .permute(0, 2, 1, 3)
+                .reshape(bs * self.num_heads, Len_q, total_points, 2)
+            )
             sampled = F.grid_sample(
                 canvas, g, mode="bilinear", padding_mode="zeros", align_corners=False
             )
             attn = attention_weights.permute(0, 2, 1, 3).reshape(
-                bs * self.num_heads, 1, Len_q, sum(self.num_points_list)
+                bs * self.num_heads, 1, Len_q, total_points
             )
             out = (
                 (sampled * attn)
@@ -287,6 +304,56 @@ class MSDeformableAttention(nn.Module):
             )
             return out.permute(0, 2, 1)
 
+        if reference_points.shape[-1] == 4 and self.method == "default" and isinstance(value, (tuple, list)):
+            # Pure <=4D path (bit-exact with the 5D path, zero rank-5+ tensors for QNN HTP).
+            num_points_scale = (
+                self.num_points_scale.to(dtype=query.dtype)
+                .repeat(self.num_heads)
+                .reshape(1, 1, self.num_heads * total_points, 1)
+            )
+            offsets_4d = sampling_offsets.reshape(
+                bs, Len_q, self.num_heads * total_points, 2
+            )
+            offset = (
+                offsets_4d
+                * num_points_scale
+                * reference_points[:, :, :, 2:]
+                * self.offset_scale
+            )
+            sampling_locations_4d = reference_points[:, :, :, :2] + offset
+            sampling_grids = (
+                (2.0 * sampling_locations_4d - 1.0)
+                .reshape(bs, Len_q, self.num_heads, total_points * 2)
+                .permute(0, 2, 1, 3)
+                .reshape(bs * self.num_heads, Len_q, total_points, 2)
+            )
+            sampling_locations_list = sampling_grids.split(self.num_points_list, dim=-2)
+            sampling_value_list = []
+            for level, (h, w) in enumerate(value_spatial_shapes):
+                value_l = value[level]
+                sampling_grid_l = sampling_locations_list[level]
+                sampling_value_list.append(
+                    F.grid_sample(
+                        value_l,
+                        sampling_grid_l.to(value_l.dtype),
+                        mode="bilinear",
+                        padding_mode="zeros",
+                        align_corners=False,
+                    )
+                )
+            attn = attention_weights.permute(0, 2, 1, 3).reshape(
+                bs * self.num_heads, 1, Len_q, total_points
+            )
+            output = (
+                (torch.cat(sampling_value_list, dim=-1) * attn)
+                .sum(-1)
+                .reshape(bs, self.num_heads * self.head_dim, Len_q)
+            )
+            return output.permute(0, 2, 1)
+
+        sampling_offsets = sampling_offsets.reshape(
+            bs, Len_q, self.num_heads, total_points, 2
+        )
         if reference_points.shape[-1] == 2:
             offset_normalizer = torch.tensor(value_spatial_shapes)
             offset_normalizer = offset_normalizer.flip([1]).reshape(
@@ -1406,9 +1473,7 @@ class GTRTransformer(nn.Module):
         H_A, W_A = dec._va_hw
         canvas = feats[0].new_zeros((bs * nh, c, H_A, W_A))
         for f, (h, w), (r0, c0) in zip(feats, dec._va_shapes, dec._va_origins):
-            canvas[:, :, r0 : r0 + h, c0 : c0 + w] = f.view(bs, nh, c, h, w).flatten(
-                0, 1
-            )
+            canvas[:, :, r0 : r0 + h, c0 : c0 + w] = f.reshape(bs * nh, c, h, w)
         return canvas
 
     def forward(self, feats, targets=None, spatial_feat=None):

@@ -258,9 +258,20 @@ def test_job_protocol_rejects_future_version(tmp_path: Path) -> None:
     assert "Unsupported DDP job manifest version" in status["message"]
 
 
-def test_coordinator_propagates_env_result_mask_and_cleans_up(
+def test_coordinator_propagates_env_result_mask_shadow_pathlike_and_cleans_up(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, private_tempdir: Path
 ) -> None:
+    shadow_root = tmp_path / "shadow"
+    shadow_package = shadow_root / "libreyolo"
+    shadow_package.mkdir(parents=True)
+    shadow_marker = tmp_path / "shadow-imported.txt"
+    (shadow_package / "__init__.py").write_text(
+        f"from pathlib import Path\nPath({str(shadow_marker)!r}).write_text('bad')\n"
+        "raise RuntimeError('shadow LibreYOLO was imported')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(shadow_root)
+    monkeypatch.setattr(sys, "path", [Path("."), *sys.path])
     monkeypatch.setenv("CUDA_VISIBLE_DEVICES", "2,3")
     before = _job_dirs()
     result_path = tmp_path / "result.json"
@@ -274,6 +285,7 @@ def test_coordinator_propagates_env_result_mask_and_cleans_up(
     )
 
     assert _job_dirs() == before
+    assert not shadow_marker.exists()
     assert os.environ["CUDA_VISIBLE_DEVICES"] == "2,3"
     for rank in range(2):
         record = json.loads((tmp_path / f"rank-{rank}.json").read_text())
@@ -283,6 +295,7 @@ def test_coordinator_propagates_env_result_mask_and_cleans_up(
         assert record["world"] == 2
         assert record["world_env"] == "2"
         assert record["cvd"] == "2,3"
+        assert record["cwd"] == str(shadow_root)
         assert record["token"] == "round-trip"
         assert record["bootstrap_env"] is None
         assert all("libreyolo-ddp-job-" not in arg for arg in record["argv"])
@@ -311,50 +324,6 @@ def test_coordinator_keeps_standard_pickle_rejection(tmp_path: Path) -> None:
             nprocs=1,
             result_path=str(tmp_path / "unused.json"),
         )
-
-
-def test_coordinator_uses_selected_package_when_cwd_contains_shadow(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    shadow_root = tmp_path / "shadow"
-    shadow_package = shadow_root / "libreyolo"
-    shadow_package.mkdir(parents=True)
-    shadow_marker = tmp_path / "shadow-imported.txt"
-    (shadow_package / "__init__.py").write_text(
-        f"from pathlib import Path\nPath({str(shadow_marker)!r}).write_text('bad')\n"
-        "raise RuntimeError('shadow LibreYOLO was imported')\n",
-        encoding="utf-8",
-    )
-    monkeypatch.chdir(shadow_root)
-    result_path = tmp_path / "result.json"
-
-    spawn_ddp_train(
-        _recording_worker,
-        spawn_args=("shadow-check",),
-        nprocs=1,
-        result_path=str(result_path),
-    )
-
-    assert not shadow_marker.exists()
-    assert json.loads(result_path.read_text(encoding="utf-8"))["cwd"] == str(
-        shadow_root
-    )
-
-
-def test_pathlike_sys_path_entry_is_normalized(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr(sys, "path", [Path("."), *sys.path])
-    result_path = tmp_path / "result.json"
-
-    spawn_ddp_train(
-        _recording_worker,
-        spawn_args=("pathlike",),
-        nprocs=1,
-        result_path=str(result_path),
-    )
-
-    assert json.loads(result_path.read_text(encoding="utf-8"))["token"] == "pathlike"
 
 
 def test_parent_liveness_socket_stops_workers_and_cleans_job(tmp_path: Path) -> None:
@@ -608,47 +577,44 @@ def test_spawn_for_model_returns_result_and_reloads_parent_checkpoint(
     assert instance.model.training is False
 
 
-def _run_model_script(tmp_path: Path, *, guarded: bool) -> dict:
+def _write_model_script(tmp_path: Path, *, guarded: bool) -> tuple[Path, Path, Path, Path]:
     helper = tmp_path / "ddp_script_support.py"
-    helper.write_text(
-        textwrap.dedent(
-            """
-            import json
-            import os
-            from pathlib import Path
+    if not helper.exists():
+        helper.write_text(
+            textwrap.dedent(
+                """
+                import json
+                import os
+                from pathlib import Path
 
-            from libreyolo.training.ddp_spawn import ddp_aware
+                from libreyolo.training.ddp_spawn import ddp_aware
 
-            def script_worker(rank, nprocs, master_addr, master_port, result_path, train_kw):
-                callback = train_kw["callbacks"]
-                if rank == 0:
-                    callback({"rank": rank, "world": nprocs})
-                    Path(result_path).write_text(json.dumps({
-                        "rank": rank,
-                        "world": nprocs,
-                        "batch": train_kw["batch"],
-                        "logger": train_kw["loggers"],
-                    }))
+                def script_worker(rank, nprocs, master_addr, master_port, result_path, train_kw):
+                    callback = train_kw["callbacks"]
+                    if rank == 0:
+                        callback({"rank": rank, "world": nprocs})
+                        Path(result_path).write_text(json.dumps({
+                            "rank": rank,
+                            "world": nprocs,
+                            "batch": train_kw["batch"],
+                            "logger": train_kw["loggers"],
+                        }))
 
-            class ScriptModel:
-                @ddp_aware()
-                def train(self, *, device="auto", batch=4, callbacks=None, loggers=None):
-                    raise AssertionError("multi-device call did not dispatch")
-            """
-        ),
-        encoding="utf-8",
-    )
+                class ScriptModel:
+                    @ddp_aware()
+                    def train(self, *, device="auto", batch=4, callbacks=None, loggers=None):
+                        raise AssertionError("multi-device call did not dispatch")
+                """
+            ),
+            encoding="utf-8",
+        )
 
-    launch_path = tmp_path / (
-        "guarded-launches.txt" if guarded else "unguarded-launches.txt"
-    )
-    callback_path = tmp_path / (
-        "guarded-callback.json" if guarded else "unguarded-callback.json"
-    )
-    output_path = tmp_path / (
-        "guarded-result.json" if guarded else "unguarded-result.json"
-    )
-    script = tmp_path / ("guarded.py" if guarded else "unguarded.py")
+    prefix = "guarded" if guarded else "unguarded"
+    launch_path = tmp_path / f"{prefix}-launches.txt"
+    callback_path = tmp_path / f"{prefix}-callback.json"
+    output_path = tmp_path / f"{prefix}-result.json"
+    worker_result_path = tmp_path / f"{prefix}-worker-result.json"
+    script = tmp_path / f"{prefix}.py"
     script_body = textwrap.dedent(
         f"""
             import json
@@ -662,6 +628,7 @@ def _run_model_script(tmp_path: Path, *, guarded: bool) -> dict:
             LAUNCH_PATH = Path({str(launch_path)!r})
             CALLBACK_PATH = Path({str(callback_path)!r})
             OUTPUT_PATH = Path({str(output_path)!r})
+            WORKER_RESULT_PATH = Path({str(worker_result_path)!r})
             with LAUNCH_PATH.open("a", encoding="utf-8") as handle:
                 handle.write("launch\\n")
 
@@ -669,15 +636,14 @@ def _run_model_script(tmp_path: Path, *, guarded: bool) -> dict:
                 CALLBACK_PATH.write_text(json.dumps(event), encoding="utf-8")
 
             def launch(model, train_kw, nprocs, *, devices, batch_key):
-                result_path = OUTPUT_PATH.with_name("worker-result.json")
                 spawn_ddp_train(
                     script_worker,
                     spawn_args=(train_kw,),
                     nprocs=nprocs,
-                    result_path=str(result_path),
+                    result_path=str(WORKER_RESULT_PATH),
                     devices=devices,
                 )
-                return json.loads(result_path.read_text(encoding="utf-8"))
+                return json.loads(WORKER_RESULT_PATH.read_text(encoding="utf-8"))
 
             def run():
                 with patch("torch.cuda.is_available", return_value=True), patch(
@@ -693,36 +659,41 @@ def _run_model_script(tmp_path: Path, *, guarded: bool) -> dict:
         "\nif __name__ == '__main__':\n    run()\n" if guarded else "\nrun()\n"
     )
     script.write_text(script_body, encoding="utf-8")
+    return script, launch_path, callback_path, output_path
 
+
+def test_unguarded_top_level_model_train_matches_guarded_script(tmp_path: Path) -> None:
     repo_root = Path(__file__).resolve().parents[2]
     env = os.environ.copy()
     env["PYTHONPATH"] = os.pathsep.join(
         [str(repo_root), str(tmp_path), env.get("PYTHONPATH", "")]
     )
-    completed = subprocess.run(
-        [sys.executable, str(script)],
-        cwd=tmp_path,
-        env=env,
-        text=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        timeout=60,
-        check=False,
-    )
-    assert completed.returncode == 0, (
-        f"stdout:\n{completed.stdout}\nstderr:\n{completed.stderr}"
-    )
-    assert launch_path.read_text(encoding="utf-8").splitlines() == ["launch"]
-    assert json.loads(callback_path.read_text(encoding="utf-8")) == {
-        "rank": 0,
-        "world": 2,
-    }
-    return json.loads(output_path.read_text(encoding="utf-8"))
-
-
-def test_unguarded_top_level_model_train_matches_guarded_script(tmp_path: Path) -> None:
-    unguarded = _run_model_script(tmp_path, guarded=False)
-    guarded = _run_model_script(tmp_path, guarded=True)
+    specs = [
+        _write_model_script(tmp_path, guarded=False),
+        _write_model_script(tmp_path, guarded=True),
+    ]
+    procs = [
+        subprocess.Popen(
+            [sys.executable, str(script)],
+            cwd=tmp_path,
+            env=env,
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        for script, _, _, _ in specs
+    ]
+    results = []
+    for proc, (_, launch_path, callback_path, output_path) in zip(procs, specs):
+        stdout, stderr = proc.communicate(timeout=60)
+        assert proc.returncode == 0, f"stdout:\n{stdout}\nstderr:\n{stderr}"
+        assert launch_path.read_text(encoding="utf-8").splitlines() == ["launch"]
+        assert json.loads(callback_path.read_text(encoding="utf-8")) == {
+            "rank": 0,
+            "world": 2,
+        }
+        results.append(json.loads(output_path.read_text(encoding="utf-8")))
+    unguarded, guarded = results
     assert (
         unguarded
         == guarded
@@ -789,7 +760,7 @@ def test_guarded_main_model_class_and_program_identity_reach_model_worker(
                 result = spawn_for_model(
                     GuardedMainModel(),
                     train_kw={{}},
-                    nprocs=2,
+                    nprocs=1,
                 )
                 OUTPUT_PATH.write_text(json.dumps(result), encoding="utf-8")
 

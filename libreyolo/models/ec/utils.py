@@ -9,6 +9,7 @@ proven equivalent).
 from __future__ import annotations
 
 import math
+from contextvars import ContextVar
 from typing import List
 
 import torch
@@ -21,6 +22,12 @@ from ...kernels.attention.ms_deform_attn import (
     spatial_shapes_tensor,
 )
 from ..dfine.box_ops import box_xyxy_to_cxcywh
+
+# Set by exporters whose target runtime has a fast native ONNX GridSample kernel
+# (e.g. Qualcomm QNN Hexagon HTP at opset >= 16).
+_PREFER_NATIVE_GRID_SAMPLE: ContextVar[bool] = ContextVar(
+    "_PREFER_NATIVE_GRID_SAMPLE", default=False
+)
 
 
 def inverse_sigmoid(x: torch.Tensor, eps: float = 1e-5) -> torch.Tensor:
@@ -146,7 +153,7 @@ def deformable_attention_core_func_v2(
         sampling_grid_l = sampling_locations_list[level]
 
         if method == "default":
-            if torch.onnx.is_in_onnx_export():
+            if torch.onnx.is_in_onnx_export() and not _PREFER_NATIVE_GRID_SAMPLE.get():
                 sampling_value_l = _grid_sample_bilinear_manual(
                     value_l, sampling_grid_l, padding_mode="zeros", align_corners=False
                 )

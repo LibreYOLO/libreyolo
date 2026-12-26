@@ -382,8 +382,10 @@ class LibreEC(BaseModel):
                 single_cls=bool(kwargs.get("single_cls", False)),
             )
             data = data_config.get("yaml_file", data)
+        except ValueError:
+            raise
         except Exception as e:
-            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}") from e
 
         yaml_nc = data_config.get("nc")
         yaml_names = data_config.get("names")
@@ -496,8 +498,10 @@ class LibreEC(BaseModel):
         try:
             data_config = load_data_config(data, autodownload=True)
             data = data_config.get("yaml_file", data)
+        except ValueError:
+            raise
         except Exception as e:
-            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}") from e
 
         kpt_shape = data_config.get("kpt_shape")
         if not kpt_shape or len(kpt_shape) < 1:
@@ -615,7 +619,9 @@ class LibreEC(BaseModel):
             raise FileNotFoundError(f"EC weights file not found: {model_path}")
 
         try:
-            loaded = torch.load(model_path, map_location="cpu", weights_only=False)
+            loaded = load_untrusted_torch_file(
+                model_path, map_location="cpu", context="EC weights"
+            )
             self._cache_checkpoint_train_config(loaded)
             state_dict = unwrap_ec_checkpoint(loaded)
             state_dict = self._strip_ddp_prefix(dict(state_dict))
@@ -687,6 +693,9 @@ class LibreEC(BaseModel):
                         else ""
                     )
                 )
+            # A class-count or keypoint rebuild above replaces the module with a
+            # fresh one in training mode; leave it in eval, as the base loader does.
+            self.model.to(self.device).eval()
         except RuntimeError:
             raise
         except Exception as e:

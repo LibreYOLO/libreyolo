@@ -217,10 +217,10 @@ def test_resume_true_continues_the_loaded_run(tmp_path):
             (tmp_path / subdir / split).mkdir(parents=True)
         for index in range(2):
             pixels = np.random.default_rng(index).integers(
-                0, 256, (64, 128, 3), dtype=np.uint8
+                0, 256, (32, 64, 3), dtype=np.uint8
             )
-            mask = np.zeros((64, 128), dtype=np.uint8)
-            mask[:, 64:] = 1
+            mask = np.zeros((32, 64), dtype=np.uint8)
+            mask[:, 32:] = 1
             Image.fromarray(pixels).save(tmp_path / "images" / split / f"{index}.png")
             Image.fromarray(mask).save(tmp_path / "masks" / split / f"{index}.png")
     data = tmp_path / "data.yaml"
@@ -230,19 +230,21 @@ def test_resume_true_continues_the_loaded_run(tmp_path):
     common = dict(
         data=str(data),
         batch=2,
-        imgsz=(64, 128),
+        imgsz=(32, 64),
         device="cpu",
         workers=0,
         loggers=[],
         warmup_epochs=0,
+        ema=False,
+        eval_interval=0,
     )
     model = LibrePPLiteSeg(size="t50", nb_classes=2, device="cpu")
-    model.input_size = (64, 128)
+    model.input_size = (32, 64)
     first = model.train(epochs=1, project=str(tmp_path / "runs"), **common)
     last = Path(first["last_checkpoint"])
 
     resumed = LibrePPLiteSeg(str(last), size="t50", device="cpu")
-    resumed.input_size = (64, 128)
+    resumed.input_size = (32, 64)
     results = resumed.train(epochs=2, resume=True, **common)
 
     # Only the second epoch runs, and it writes into the loaded run directory

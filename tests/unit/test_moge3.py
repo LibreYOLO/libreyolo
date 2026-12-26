@@ -297,17 +297,35 @@ class TestDepthMapGeometry:
 
 @pytest.fixture(scope="module")
 def tiny_moge3(request):
-    """Random-init MoGe-3 graph on a ViT-S encoder with a narrow refiner."""
+    """Random-init MoGe-3 graph on a 2-block ViT encoder with a narrow refiner."""
+    from libreyolo.models.depth_anything._vendor.dinov2 import DinoVisionTransformer
+    from libreyolo.models.moge2 import nn as moge2_nn
     from libreyolo.models.moge3 import model as model_module
     from libreyolo.models.moge3 import nn as nn_module
 
+    def _tiny_dinov2(_name):
+        return DinoVisionTransformer(
+            img_size=518,
+            patch_size=14,
+            embed_dim=384,
+            depth=2,
+            num_heads=6,
+            mlp_ratio=1,
+            init_values=1.0,
+            block_chunks=0,
+            num_register_tokens=0,
+            interpolate_antialias=False,
+            interpolate_offset=0.1,
+        )
+
     patch = pytest.MonkeyPatch()
+    patch.setattr(moge2_nn, "DINOv2", _tiny_dinov2)
     patch.setitem(
         nn_module.SIZE_CONFIGS,
         "t",
         {
             "backbone": "dinov2_vits14",
-            "intermediate_layers": [5, 11],
+            "intermediate_layers": [0, 1],
             "dim": 384,
             "decoder_dims": [32, 16, 16, 16, 16],
         },

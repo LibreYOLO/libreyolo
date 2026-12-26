@@ -160,3 +160,30 @@ def test_deimv2_public_preprocessors_reject_unaligned_imgsz():
         model._preprocess(image, input_size=513)
     with pytest.raises(ValueError, match="positive multiple of 32"):
         model._get_val_preprocessor(img_size=513)
+
+
+def test_eval_forward_accepts_runtime_size_different_from_eval_spatial_size():
+    """Eval must rebuild fixed-size encoder/decoder constants for runtime imgsz."""
+    from libreyolo.models.deimv2.nn import LibreDEIMv2Model
+
+    fixed = LibreDEIMv2Model(config="atto", nb_classes=2).eval()
+    for hw in ((160, 160), (320, 320)):
+        with torch.no_grad():
+            out = fixed(torch.randn(1, 3, *hw))
+        assert out["pred_boxes"].shape[-1] == 4
+
+    # A rect grid can share the native buffer's token count (5x20 == 10x10 at 320px).
+    dynamic = LibreDEIMv2Model(config="atto", nb_classes=2).eval()
+    dynamic.load_state_dict(fixed.state_dict(), strict=False)
+    dynamic.encoder.eval_spatial_size = None
+    dynamic.decoder.eval_spatial_size = None
+
+    for hw in ((160, 640), (192, 256)):
+        x = torch.randn(1, 3, *hw)
+        with torch.no_grad():
+            out_fixed = fixed(x)
+            out_dynamic = dynamic(x)
+        for key in ("pred_logits", "pred_boxes"):
+            torch.testing.assert_close(
+                out_fixed[key], out_dynamic[key], rtol=1e-4, atol=1e-5
+            )

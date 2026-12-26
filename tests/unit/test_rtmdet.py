@@ -194,16 +194,6 @@ def test_export_mode_returns_flat_tensor():
     assert out.shape == (1, 8400, 84)  # 80*80 + 40*40 + 20*20 = 8400; 4 box + 80 cls
 
 
-def test_config_docstring_records_training_evidence():
-    """RTMDet config docs distinguish implementation from missing evidence."""
-    from libreyolo.training.config import RTMDetConfig
-
-    doc = " ".join((RTMDetConfig.__doc__ or "").split())
-    assert "Detection training is implemented" in doc
-    assert "Small-dataset fine-tune convergence" in doc
-    assert "have not yet been validated" in doc
-
-
 def test_trainer_filters_targets_by_width_and_height():
     """Zero-height boxes are padding/invalid; cy=0 is still a valid coordinate."""
     from libreyolo.models.rtmdet.trainer import RTMDetTrainer

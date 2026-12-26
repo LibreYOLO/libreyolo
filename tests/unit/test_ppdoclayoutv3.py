@@ -198,42 +198,46 @@ def test_results_reading_order_slices_with_boxes():
     assert Results(boxes=boxes, orig_shape=(10, 10)).reading_order is None
 
 
-def test_tiny_forward_and_predict_threads_reading_order():
+@pytest.fixture(scope="module")
+def _ppdoc_model():
     from libreyolo import LibrePPDocLayoutV3
 
     torch.manual_seed(0)
     model = LibrePPDocLayoutV3(size="l", device="cpu")
     model.model.eval()
+    return model
+
+
+def test_tiny_forward_and_predict_threads_reading_order(_ppdoc_model):
+    model = _ppdoc_model
     with torch.no_grad():
-        out = model.model(torch.rand(1, 3, 256, 256), return_masks=True)
+        out = model.model(torch.rand(1, 3, 128, 128), return_masks=True)
     assert out["pred_logits"].shape == (1, 300, 25)
     assert out["pred_boxes"].shape == (1, 300, 4)
     assert out["order_logits"].shape == (1, 300, 300)
-    assert out["pred_masks"].shape == (1, 300, 64, 64)
+    assert out["pred_masks"].shape == (1, 300, 32, 32)
 
     image = (np.random.default_rng(0).random((120, 90, 3)) * 255).astype(np.uint8)
-    result = model(image, conf=0.0, imgsz=256, classes=[3, 7])
+    result = model(image, conf=0.0, imgsz=128, classes=[3, 7])
     assert set(result.boxes.cls.tolist()) <= {3.0, 7.0}
     order = result.reading_order.tolist()
     assert len(order) == len(result) and order == sorted(order)
 
 
 @pytest.mark.parametrize("export_format", ("onnx", "torchscript"))
-def test_export_reload_keeps_regions_and_reading_order(tmp_path, export_format):
+def test_export_reload_keeps_regions_and_reading_order(tmp_path, _ppdoc_model, export_format):
     if export_format == "onnx":
         onnx = pytest.importorskip("onnx")
         pytest.importorskip("onnxruntime")
-    from libreyolo import LibrePPDocLayoutV3, LibreYOLO
+    from libreyolo import LibreYOLO
     from libreyolo.models.ppdoclayoutv3.nn import PPDocLayoutV3ExportWrapper
     from libreyolo.preprocess.ppdoclayoutv3 import preprocess_numpy
 
-    torch.manual_seed(1)
-    model = LibrePPDocLayoutV3(size="l", device="cpu")
-    model.model.eval()
+    model = _ppdoc_model
     suffix = ".onnx" if export_format == "onnx" else ".torchscript"
     artifact = model.export(
         format=export_format,
-        imgsz=256,
+        imgsz=128,
         dynamic=False,
         simplify=False,
         device="cpu",
@@ -246,7 +250,7 @@ def test_export_reload_keeps_regions_and_reading_order(tmp_path, export_format):
         assert outputs == ["pred_logits", "pred_boxes", "order_votes"]
 
     image = (np.random.default_rng(1).random((300, 200, 3)) * 255).astype(np.uint8)
-    chw, _ = preprocess_numpy(image[:, :, ::-1], 256)  # predict reads arrays as BGR
+    chw, _ = preprocess_numpy(image[:, :, ::-1], 128)  # predict reads arrays as BGR
     raw = backend._run_inference(chw[None])
     with torch.no_grad():
         expected = PPDocLayoutV3ExportWrapper(model.model)(torch.from_numpy(chw[None]))
@@ -260,7 +264,7 @@ def test_export_reload_keeps_regions_and_reading_order(tmp_path, export_format):
     # Random weights give many tied scores, so check the decoded contract
     # rather than tie order (decode equivalence is covered on tie-free inputs
     # by test_backend_decode_matches_torch_postprocess).
-    result = backend(image, conf=0.0, imgsz=256, max_det=50)
+    result = backend(image, conf=0.0, imgsz=128, max_det=50)
     order = np.asarray(result.reading_order)
     assert len(result) == len(order) == 50
     assert np.all(np.diff(order) > 0) and order.min() >= 1
@@ -268,11 +272,8 @@ def test_export_reload_keeps_regions_and_reading_order(tmp_path, export_format):
     assert result.boxes.xyxy.shape == (50, 4)
 
 
-def test_rejects_tiling_and_too_small_inputs():
-    from libreyolo import LibrePPDocLayoutV3
-
-    model = LibrePPDocLayoutV3(size="l", device="cpu")
-    model.model.eval()
+def test_rejects_tiling_and_too_small_inputs(_ppdoc_model):
+    model = _ppdoc_model
     image = np.zeros((64, 64, 3), dtype=np.uint8)
     with pytest.raises(ValueError, match="tiling"):
         model(image, tiling=True)

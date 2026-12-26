@@ -58,18 +58,18 @@ def state_dicts():
     return {size: _meta_state_dict(build) for size, build in _NETS.items()}
 
 
-def _small_model() -> LibreWAFT:
-    """A real size-s model (57 M parameters, 230 MB); built per test and freed."""
+@pytest.fixture(scope="module")
+def small_model() -> LibreWAFT:
+    """A real size-s model (57 M parameters); built once per module."""
     torch.manual_seed(0)
-    return LibreWAFT(None, size="s", device="cpu")
+    model = LibreWAFT(None, size="s", device="cpu")
+    yield model
+    del model
+    gc.collect()
 
 
 def _fingerprint(state_dict: dict) -> dict:
-    """Shape, dtype and float64 sum per tensor, plus full copies of the small ones.
-
-    Lets the round-trip test compare the loaded weights against the source
-    after the source model has been freed, so only one 230 MB model is alive.
-    """
+    """Shape, dtype and float64 sum per tensor, plus full copies of the small ones."""
     out = {}
     for key, value in state_dict.items():
         small = value.clone() if value.numel() <= 1024 else None
@@ -122,9 +122,8 @@ def test_unpublished_combinations_raise(filename):
         LibreWAFT.get_download_url(filename)
 
 
-def test_conversion_metadata_and_load(state_dicts, tmp_path):
-    source_model = _small_model()
-    source = source_model.model.state_dict()
+def test_conversion_metadata_and_load(state_dicts, small_model, tmp_path):
+    source = small_model.model.state_dict()
     assert source.keys() == state_dicts["s"].keys()
     ckpt = convert_waft_weights.convert_state_dict(source)
     assert validate_checkpoint_metadata(ckpt, strict=True) == []
@@ -136,8 +135,7 @@ def test_conversion_metadata_and_load(state_dicts, tmp_path):
     path = tmp_path / "LibreWAFTs-flow-dav2.pt"
     torch.save(ckpt, path)
     expected = _fingerprint(source)
-    del source_model, source, ckpt
-    gc.collect()
+    del ckpt
 
     model = LibreYOLO(str(path), device="cpu")
     path.unlink()
@@ -160,45 +158,43 @@ def test_conversion_rejects_size_mismatch(state_dicts):
         convert_waft_weights.convert_state_dict({"foo": torch.zeros(1)})
 
 
-def test_pair_predict_shapes_and_single_image_error():
-    model = _small_model()
+def test_pair_predict_shapes_and_single_image_error(small_model):
     rng = np.random.default_rng(0)
-    frame = (rng.random((70, 90, 3)) * 255).astype(np.uint8)
-    results = model([frame, np.roll(frame, 2, axis=1), np.roll(frame, 4, axis=1)])
+    frame = (rng.random((32, 48, 3)) * 255).astype(np.uint8)
+    results = small_model([frame, np.roll(frame, 2, axis=1), np.roll(frame, 4, axis=1)])
     assert len(results) == 2
     for r in results:
         assert r.boxes is None
-        assert tuple(r.flow.data.shape) == (70, 90, 2)
+        assert tuple(r.flow.data.shape) == (32, 48, 2)
     with pytest.raises(ValueError):
-        model(frame)
+        small_model(frame)
 
 
-def test_imgsz_caps_the_long_side():
+def test_imgsz_caps_the_long_side(small_model, monkeypatch):
     """An explicit imgsz downscales the frames; the field returns to the original canvas."""
-    model = _small_model()
     frame = np.zeros((70, 90, 3), dtype=np.uint8)
-    tensor, _, size, ratio = model._preprocess(frame, input_size=48)
+    tensor, _, size, ratio = small_model._preprocess(frame, input_size=48)
     assert tuple(tensor.shape) == (1, 3, 37, 48) and size == (90, 70)
     assert ratio == (90 / 48, 70 / 37)
-    native, _, _, ratio_native = model._preprocess(frame)
+    native, _, _, ratio_native = small_model._preprocess(frame)
     assert tuple(native.shape) == (1, 3, 70, 90) and ratio_native == (1.0, 1.0)
     seen = []
-    forward_flow = model._forward_flow
+    forward_flow = small_model._forward_flow
 
     def record(window):
         seen.append(tuple(window.shape))
         return forward_flow(window)
 
-    model._forward_flow = record
+    monkeypatch.setattr(small_model, "_forward_flow", record)
     rng = np.random.default_rng(0)
     frame = (rng.random((70, 90, 3)) * 255).astype(np.uint8)
-    results = model([frame, np.roll(frame, 2, axis=1)], imgsz=64)
+    results = small_model([frame, np.roll(frame, 2, axis=1)], imgsz=64)
     assert seen == [(2, 3, 50, 64)]
     assert tuple(results[0].flow.data.shape) == (70, 90, 2)
     with pytest.raises(ValueError, match="single int"):
-        model([frame, frame], imgsz=(64, 64))
+        small_model([frame, frame], imgsz=(64, 64))
 
 
-def test_train_is_rejected():
+def test_train_is_rejected(small_model):
     with pytest.raises(NotImplementedError):
-        _small_model().train(data="x.yaml")
+        small_model.train(data="x.yaml")

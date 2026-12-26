@@ -48,6 +48,8 @@ class LibreGTR(LibreDFINE):
     val_preprocessor_class = DEIMv2DINOValPreprocessor
     POSE_NUM_KEYPOINTS = 17
     KEYPOINT_DIM = 3
+    # GTR checkpoints load their decoder anchors (strict loading).
+    REGENERATED_ANCHOR_TASKS: ClassVar[tuple[str, ...]] = ()
     # Depth task (ADR 0006): square stretch resize, as in upstream validation.
     depth_imgsz_divisor = 32
     depth_resize_mode = "stretch"
@@ -646,7 +648,10 @@ class LibreGTR(LibreDFINE):
     # Saved settings a resume does not restore. ``device`` follows the call,
     # as in every other family: a saved multi-GPU spec reached the trainer
     # without the DDP launcher, which only sees the device passed to train().
-    _RESUME_UNRESTORED = frozenset({"size", "num_classes", "resume", "device"})
+    # ``augmentations`` is saved as text only (callables are not stored).
+    _RESUME_UNRESTORED = frozenset(
+        {"size", "num_classes", "resume", "device", "augmentations"}
+    )
 
     def _resume_run_settings(self, path, project, name, exist_ok=None) -> dict:
         """Settings that keep a resumed run writing into its own directory.
@@ -768,16 +773,17 @@ class LibreGTR(LibreDFINE):
         return results
 
     def export(self, format="onnx", **kwargs):
-        """Export a fixed-resolution FP32 graph using portable attention."""
-        if format == "pt" and getattr(self, "_quant_manifest", None):
+        """Export a fixed-resolution graph using portable attention."""
+        fmt = str(format).lower()
+        if fmt == "pt" and getattr(self, "_quant_manifest", None):
             return super().export(format=format, **kwargs)
-        if format not in ("onnx", "torchscript"):
+        if fmt not in ("onnx", "torchscript", "qnn"):
             raise NotImplementedError(
-                "GTR currently exports to ONNX and TorchScript only"
+                "GTR currently exports to ONNX, TorchScript, and QNN only"
             )
         if kwargs.get("dynamic", False):
             raise ValueError("GTR export requires dynamic=False")
-        if kwargs.get("half", False):
+        if fmt != "qnn" and kwargs.get("half", False):
             raise ValueError("GTR portable export currently requires FP32")
         kwargs["dynamic"] = False
         if self.task == "semantic":

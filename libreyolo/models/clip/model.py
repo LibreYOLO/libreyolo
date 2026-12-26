@@ -39,7 +39,7 @@ from PIL import Image
 
 from ...tasks import normalize_task
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ..base.model import BaseModel
 from .labels import (
     DEFAULT_TEMPLATES,
@@ -372,7 +372,7 @@ class LibreCLIP(BaseModel):
                 from ...utils.download import download_weights
 
                 download_weights(str(path), self.size)
-            loaded = load_trusted_torch_file(
+            loaded = load_untrusted_torch_file(
                 str(model_path), map_location="cpu", context="LibreCLIP weights"
             )
 
@@ -466,18 +466,20 @@ class LibreCLIP(BaseModel):
                 "executorch",
                 "tensorrt",
                 "openvino",
+                "qnn",
             }:
                 kwargs.setdefault("opset", 17)
                 return super().export(format=format, **kwargs)
             raise NotImplementedError(
                 "LibreCLIP task='embed' export currently supports ONNX, "
-                "TorchScript, ExecuTorch, TensorRT, and OpenVINO only."
+                "TorchScript, ExecuTorch, TensorRT, OpenVINO, and QNN only."
             )
         if format.lower() in {
             "torchscript",
             "executorch",
             "tensorrt",
             "openvino",
+            "qnn",
         }:
             if self._text_embeds is None:
                 raise RuntimeError(

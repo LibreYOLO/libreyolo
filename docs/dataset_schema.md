@@ -13,8 +13,23 @@ Applies to `detect`, `segment`, `pose`, and `obb`.
 - `train`: required for training.
 - `val`: required for validation.
 - `test`: optional.
-- `names`: required list or integer-keyed class mapping.
-- `nc`: optional; must match `names` when present.
+- `names`: required list or integer-keyed class mapping. The keys of a
+  mapping are class ids, zero-indexed and contiguous (`0..N-1`, in any
+  order); a key may be an int or a string of decimal digits (`'0'`), and the
+  loaded config returns the mapping with int keys in id order. Missing or
+  extra ids (`{0: a, 2: c}`, `{1: a, 2: b}`), a bool, float or other non-digit
+  key (`true: a`), and two keys for one id (`0` and `'0'`) raise `ValueError`
+  when any dataset YAML is loaded, before the `nc` check
+  (`parse_names_keys` in `libreyolo/data/utils.py`, which LibreDoctor shares).
+  `names: {}` is a valid empty project.
+- `nc`: optional integer; must equal the number of `names` when both are
+  present. Loading any dataset YAML, for any task, raises `ValueError` when
+  the two disagree in either direction, before a download starts and before
+  `single_cls` or `classes` apply. The check also reads `2.0` and `'2'` as 2;
+  a bool, negative, fractional, inf or nan `nc`, or a string that is not
+  decimal digits (such as `'-2'` or `'2.0'`), raises `ValueError` as not a
+  whole number of classes (`parse_nc` in `libreyolo/data/utils.py`, which
+  LibreDoctor shares). `nc` itself is passed on as written.
 - `download`: optional; Python download scripts require explicit opt-in.
 - `annotations`: optional mapping of split names to native COCO JSON files for
   detection, instance segmentation, and OBB.
@@ -28,6 +43,9 @@ or lists of those values. Label paths follow:
 ```text
 images/.../image.jpg -> labels/.../image.txt
 ```
+
+Only the last directory named exactly `images` is replaced, so a dataset may
+itself sit under another `images/` directory.
 
 For native COCO JSON detection/instance-segmentation/OBB datasets, `annotations`
 maps a split to the JSON file and the split path gives the image root:
@@ -125,6 +143,13 @@ Semantic segmentation pairs each image with a dense single-channel mask
 images/.../image.jpg -> <masks_dir>/.../image.png
 ```
 
+Dense targets (semantic masks, depth, flow, edge and normal maps, and the edge
+and normal validity masks) replace only the last directory named exactly
+`images`: folders such as `images_v2/` and file names such as
+`images_0001.png` are kept as they are. A required target that resolves to the
+image file itself is an error; an optional validity mask that does is ignored.
+The depth, flow, edge and normal sections below follow this rule.
+
 Mask rules:
 
 - single channel; palette-mode PNGs are read as palette indices;
@@ -134,8 +159,8 @@ Mask rules:
 
 YAML adds two optional keys on top of the common contract:
 
-- `masks_dir`: mask directory name substituted for `images` in each image
-  path (default `masks`).
+- `masks_dir`: mask directory name substituted for the last `images`
+  directory in each image path (default `masks`).
 - `label_mapping`: `{source_id: train_id}` remap applied to mask pixel
   values at load time; unmapped source values become ignore. Train IDs must
   fall in `0..nc-1`.
@@ -243,8 +268,8 @@ Depth rules:
 
 YAML adds two optional keys on top of the common contract:
 
-- `depths_dir`: depth directory name substituted for `images` in each image
-  path (default `depths`).
+- `depths_dir`: depth directory name substituted for the last `images`
+  directory in each image path (default `depths`).
 - `depth_stem_suffix`: optional suffix appended to the image stem before
   depth extension lookup. When omitted, both same-stem files and the common
   `_depth` suffix are tried.
@@ -283,8 +308,8 @@ Flow rules:
 
 YAML adds two optional keys on top of the common contract:
 
-- `flows_dir`: flow directory name substituted for `images` in each frame
-  path (default `flows`).
+- `flows_dir`: flow directory name substituted for the last `images`
+  directory in each frame path (default `flows`).
 - `flow_format`: `flo` (default), `kitti` or `npy`.
 - `flow_valid_suffix`: suffix of the optional validity mask stored next to
   each flow file as `<stem><suffix>.png` (default `_valid`).
@@ -318,11 +343,13 @@ Edge-map rules:
 
 YAML keys:
 
-- `edges_dir`: edge-map directory substituted for `images` (default `edges`);
+- `edges_dir`: edge-map directory substituted for the last `images` directory
+  (default `edges`);
 - `edge_stem_suffix`: optional suffix appended to image stems;
 - `edge_extension`: lossless target extension (default `.png`);
 - `edge_invert`: set `true` when source maps store black edges over white;
-- `masks_dir`: optional validity-mask directory (default `masks`).
+- `masks_dir`: optional validity-mask directory substituted for the last
+  `images` directory (default `masks`).
 
 ```yaml
 path: edge-dataset
@@ -377,11 +404,11 @@ Normal-map rules:
 
 YAML adds two optional keys on top of the common split contract:
 
-- `normals_dir`: normal-map directory name substituted for `images`
-  (default `normals`).
-- `masks_dir`: optional validity-mask directory name substituted for `images`
-  (default `masks`). Missing same-stem mask files mean that sample has no
-  explicit mask.
+- `normals_dir`: normal-map directory name substituted for the last `images`
+  directory (default `normals`).
+- `masks_dir`: optional validity-mask directory name substituted for the last
+  `images` directory (default `masks`). Missing same-stem mask files mean that
+  sample has no explicit mask.
 
 ```yaml
 path: normal-dataset

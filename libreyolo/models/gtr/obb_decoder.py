@@ -173,43 +173,56 @@ class OBBMSDeformableAttention(nn.Module):
             value_spatial_shapes (List): [n_levels, 2]
         """
         bs, Len_q = query.shape[:2]
+        total_points = sum(self.num_points_list)
+        hp_points = self.num_heads * total_points
 
         sampling_offsets: torch.Tensor = self.sampling_offsets(query)
-        sampling_offsets = sampling_offsets.reshape(
-            bs, Len_q, self.num_heads, sum(self.num_points_list), 2
-        )
+        sampling_offsets = sampling_offsets.reshape(bs, Len_q, hp_points, 2)
 
         attention_weights = self.attention_weights(query).reshape(
-            bs, Len_q, self.num_heads, sum(self.num_points_list)
+            bs, Len_q, self.num_heads, total_points
         )
         attention_weights = F.softmax(attention_weights, dim=-1)
 
         assert reference_points.shape[-1] == 5, (
             f"OBB reference points must be 5-dim, got {reference_points.shape[-1]}"
         )
-        num_points_scale = self.num_points_scale.to(dtype=query.dtype).unsqueeze(-1)
-        offset = (
-            sampling_offsets
-            * num_points_scale
-            * reference_points[:, :, None, :, 2:4]
-            * self.offset_scale
+        # Keep offset scaling, trig rotation, and center addition in 4D
+        # [bs, Len_q, H * total_points, 2]: QNN HTP rejects rank-5 Cos/Sin and
+        # miscomputes rank-5 broadcast Mul in FP16.
+        num_points_scale = (
+            self.num_points_scale.to(dtype=query.dtype)
+            .repeat(self.num_heads)
+            .reshape(1, 1, hp_points, 1)
         )
-        # rotate offsets around the box center by the predicted angle
-        theta = reference_points[:, :, None, :, 4:5] * PI  # [bs, Len_q, 1, n_ref, 1]
+        n_ref = reference_points.shape[2]
+        ref_xy, ref_wh, ref_a = reference_points.split([2, 2, 1], dim=-1)
+        if n_ref != 1:
+            ref_xy = ref_xy.repeat(1, 1, self.num_heads, 1)
+            ref_wh = ref_wh.repeat(1, 1, self.num_heads, 1)
+            ref_a = ref_a.repeat(1, 1, self.num_heads, 1)
+
+        offset = sampling_offsets * (num_points_scale * self.offset_scale) * ref_wh
+        # rotate offsets around the box center by the predicted angle.
+        theta_base = ref_a * PI  # [bs, Len_q, 1 or hp_points, 1]
         if self.orthogonal_attn:
             # Second half of the heads sample orthogonally (theta + pi/2) to cover the
-            # box minor axis; broadcasts theta from the head-shared dim to per-head.
+            # box minor axis.
             head_phase = torch.zeros(
-                self.num_heads, dtype=theta.dtype, device=theta.device
+                hp_points, dtype=theta_base.dtype, device=theta_base.device
             )
-            head_phase[self.num_heads // 2 :] = math.pi / 2
-            theta = theta + head_phase.view(
-                1, 1, self.num_heads, 1, 1
-            )  # [bs, Len_q, H, n_ref, 1]
-        cos_t, sin_t = torch.cos(theta), torch.sin(theta)
-        ox, oy = offset[..., 0:1], offset[..., 1:2]
+            head_phase[(self.num_heads // 2) * total_points :] = math.pi / 2
+            theta_4d = theta_base + head_phase.view(1, 1, hp_points, 1)
+            cos_t = torch.cos(theta_4d)
+            sin_t = torch.sin(theta_4d)
+        else:
+            cos_t = torch.cos(theta_base)
+            sin_t = torch.sin(theta_base)
+        ox, oy = offset.split([1, 1], dim=-1)
         offset = torch.cat([cos_t * ox - sin_t * oy, sin_t * ox + cos_t * oy], dim=-1)
-        sampling_locations = reference_points[:, :, None, :, :2] + offset
+        sampling_locations = (ref_xy + offset).reshape(
+            bs, Len_q, self.num_heads, total_points, 2
+        )
 
         output = self.ms_deformable_attn_core(
             value,

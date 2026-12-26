@@ -102,7 +102,7 @@ def test_exported_backend_restore_preprocess_rejects_images_larger_than_canvas()
 
 
 @pytest.mark.parametrize("format", ["onnx", "torchscript", "openvino", "ncnn"])
-def test_nafnet_fixed_export_roundtrip(tmp_path, format):
+def test_nafnet_fixed_export_roundtrip(tmp_path, monkeypatch, format):
     if format == "onnx":
         pytest.importorskip("onnx")
         pytest.importorskip("onnxruntime")
@@ -114,7 +114,13 @@ def test_nafnet_fixed_export_roundtrip(tmp_path, format):
     ):
         pytest.skip("PNNX and NCNN are required")
     from libreyolo import LibreYOLO
+    from libreyolo.models.nafnet.model import NAFNET_SIZE_CONFIGS
 
+    monkeypatch.setitem(
+        NAFNET_SIZE_CONFIGS,
+        "s",
+        {"width": 8, "middle_blk_num": 1, "enc_blk_nums": [1, 1, 1, 1], "dec_blk_nums": [1, 1, 1, 1]},
+    )
     export_path = tmp_path / f"nafnet_restore.{format}"
     model = LibreNAFNet(model_path=None, size="s", device="cpu")
     model.model.eval()
@@ -196,16 +202,16 @@ def test_nafnet_loads_inferred_block_layout_from_checkpoint(tmp_path):
     # matching architecture (a fixed size config could not load this).
     net = NAFNetLocal(
         img_channel=3,
-        width=64,
-        middle_blk_num=3,
-        enc_blk_nums=[2, 2, 3, 4],
-        dec_blk_nums=[2, 2, 2, 2],
+        width=32,
+        middle_blk_num=2,
+        enc_blk_nums=[1, 1, 2, 2],
+        dec_blk_nums=[1, 1, 1, 1],
         train_size=(1, 3, 64, 64),
     )
     checkpoint = wrap_libreyolo_checkpoint(
         net.state_dict(),
         model_family="nafnet",
-        size="l",
+        size="s",
         task="restore",
         nc=1,
         names={0: "image"},
@@ -213,23 +219,29 @@ def test_nafnet_loads_inferred_block_layout_from_checkpoint(tmp_path):
         degradation="denoise",
         dataset="SIDD",
     )
-    path = tmp_path / "LibreNAFNetl-restore-sidd.pt"
+    path = tmp_path / "LibreNAFNets-restore-sidd.pt"
     torch.save(checkpoint, path)
 
     loaded = LibreYOLO(str(path), device="cpu")
     assert isinstance(loaded, LibreNAFNet)
     # strict load succeeded -> the rebuilt architecture matches the checkpoint
     assert len(loaded.model.encoders) == 4
-    assert len(loaded.model.middle_blks) == 3
+    assert len(loaded.model.middle_blks) == 2
     with torch.no_grad():
         out = loaded.model(torch.zeros(1, 3, 64, 64))
     assert tuple(out.shape) == (1, 3, 64, 64)
 
 
-def test_libreyolo_factory_loads_metadata_wrapped_nafnet_checkpoint(tmp_path):
+def test_libreyolo_factory_loads_metadata_wrapped_nafnet_checkpoint(tmp_path, monkeypatch):
     from libreyolo.models import LibreYOLO
+    from libreyolo.models.nafnet.model import NAFNET_SIZE_CONFIGS
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
+    monkeypatch.setitem(
+        NAFNET_SIZE_CONFIGS,
+        "s",
+        {"width": 32, "middle_blk_num": 1, "enc_blk_nums": [1, 1, 1, 1], "dec_blk_nums": [1, 1, 1, 1]},
+    )
     source = LibreNAFNet(model_path=None, size="s", device="cpu")
     checkpoint = wrap_libreyolo_checkpoint(
         source.model.state_dict(),
@@ -252,7 +264,14 @@ def test_libreyolo_factory_loads_metadata_wrapped_nafnet_checkpoint(tmp_path):
     assert loaded.names == {0: "image"}
 
 
-def test_librenafnet_train_runs_tiny_restore_smoke(tmp_path):
+def test_librenafnet_train_runs_tiny_restore_smoke(tmp_path, monkeypatch):
+    from libreyolo.models.nafnet.model import NAFNET_SIZE_CONFIGS
+
+    monkeypatch.setitem(
+        NAFNET_SIZE_CONFIGS,
+        "s",
+        {"width": 8, "middle_blk_num": 1, "enc_blk_nums": [1, 1, 1, 1], "dec_blk_nums": [1, 1, 1, 1]},
+    )
     root = tmp_path / "restore"
     for split in ("train", "val"):
         input_dir = root / "inputs" / split

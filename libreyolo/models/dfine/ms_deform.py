@@ -67,6 +67,12 @@ def get_activation(act, inpace: bool = True):
 _FORCE_MANUAL_GRID_SAMPLE: ContextVar[bool] = ContextVar(
     "_FORCE_MANUAL_GRID_SAMPLE", default=False
 )
+# Set by exporters whose target runtime has a fast native ONNX GridSample kernel
+# (e.g. Qualcomm QNN Hexagon HTP at opset >= 16), avoiding the 40-op gather
+# decomposition needed for TensorRT.
+_PREFER_NATIVE_GRID_SAMPLE: ContextVar[bool] = ContextVar(
+    "_PREFER_NATIVE_GRID_SAMPLE", default=False
+)
 # Strict torch.export capture cannot trace ContextVar.get(). Exporters that
 # require this decomposition temporarily set this plain module flag before
 # capture and restore it afterwards.
@@ -193,7 +199,7 @@ def deformable_attention_core_func_v2(
 
         if method == "default":
             if (
-                torch.onnx.is_in_onnx_export()
+                (torch.onnx.is_in_onnx_export() and not _PREFER_NATIVE_GRID_SAMPLE.get())
                 or _FORCE_MANUAL_GRID_SAMPLE_EXPORT
                 or _FORCE_MANUAL_GRID_SAMPLE.get()
             ):

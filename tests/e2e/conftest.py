@@ -153,6 +153,17 @@ def has_ncnn():
         return False
 
 
+def has_qnn():
+    """Check if onnxruntime-qnn 2.x and onnxruntime are installed and usable."""
+    try:
+        from libreyolo.export.qnn import check_qnn_export_available
+
+        check_qnn_export_available(precision="fp16")
+        return True
+    except (ImportError, OSError):
+        return False
+
+
 def has_rfdetr_deps():
     """Check if native RF-DETR dependencies are installed."""
     try:
@@ -183,6 +194,11 @@ requires_mnn = pytest.mark.skipif(
 
 requires_ncnn = pytest.mark.skipif(
     not has_ncnn(), reason="ncnn not installed (pip install libreyolo[ncnn])"
+)
+
+requires_qnn = pytest.mark.skipif(
+    not has_qnn(),
+    reason="onnxruntime-qnn 2.x not installed (pip install libreyolo[qnn])",
 )
 
 requires_rfdetr = pytest.mark.skipif(

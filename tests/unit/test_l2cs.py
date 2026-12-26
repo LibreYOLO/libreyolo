@@ -40,11 +40,29 @@ SIZES = ["r18", "r34", "r50", "r101", "r152"]
 # ---------------------------------------------------------------------------
 
 
+@pytest.fixture(scope="module")
+def _l2cs_models():
+    return {size: build_l2cs(size, num_bins=90).eval() for size in SIZES}
+
+
+@pytest.fixture(scope="module")
+def _r18_checkpoint(tmp_path_factory, _l2cs_models):
+    path = tmp_path_factory.mktemp("l2cs") / "LibreL2CSr18.pt"
+    torch.save(_l2cs_models["r18"].state_dict(), path)
+    return str(path)
+
+
+@pytest.fixture(scope="module")
+def _r18_model(_r18_checkpoint):
+    return LibreL2CS(_r18_checkpoint, size="r18", device="cpu")
+
+
 @pytest.mark.parametrize("size", SIZES)
-def test_build_and_forward(size):
+def test_build_and_forward(_l2cs_models, size):
     """L2CS builds at every ResNet depth and produces the (B, 90) head shape."""
-    model = build_l2cs(size, num_bins=90).eval()
-    x = torch.zeros(2, 3, 448, 448)
+    model = _l2cs_models[size]
+    hw = 224 if size == "r18" else 64
+    x = torch.zeros(2, 3, hw, hw)
     with torch.no_grad():
         yaw, pitch = model(x)
     assert yaw.shape == (2, 90)
@@ -52,10 +70,9 @@ def test_build_and_forward(size):
 
 
 @pytest.mark.parametrize("size", SIZES)
-def test_detect_size_from_state_dict_roundtrip(size):
+def test_detect_size_from_state_dict_roundtrip(_l2cs_models, size):
     """State-dict fingerprinting recovers the size code we built with."""
-    model = build_l2cs(size, num_bins=90)
-    detected = detect_size_from_state_dict(model.state_dict())
+    detected = detect_size_from_state_dict(_l2cs_models[size].state_dict())
     assert detected == size
 
 
@@ -161,25 +178,14 @@ def test_results_carries_gaze_slot():
 # ---------------------------------------------------------------------------
 
 
-def _make_dummy_state_dict(size: str) -> dict:
-    """Build a state dict for an L2CS model of given size, all-zero weights."""
-    return build_l2cs(size, num_bins=90).state_dict()
-
-
-def test_libre_l2cs_end_to_end_with_byo_bbox(tmp_path):
+def test_libre_l2cs_end_to_end_with_byo_bbox(_r18_model):
     """End-to-end: BYO bbox path, untrained weights, returns Gaze."""
-    # Build and save dummy weights at r18 (smallest for speed)
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
-
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
-    assert model.task == "gaze"
-    assert model.names == {0: "face"}
+    assert _r18_model.task == "gaze"
+    assert _r18_model.names == {0: "face"}
 
     # 64x64 dummy image, full-frame face box
     img = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
-    result = model(img, face_boxes=[(0, 0, 64, 64)])
+    result = _r18_model(img, face_boxes=[(0, 0, 64, 64)])
 
     assert isinstance(result, Results)
     assert result.gaze is not None
@@ -188,14 +194,10 @@ def test_libre_l2cs_end_to_end_with_byo_bbox(tmp_path):
     assert torch.isfinite(result.gaze.data).all()
 
 
-def test_libre_l2cs_plot_in_memory_source(tmp_path):
+def test_libre_l2cs_plot_in_memory_source(_r18_model):
     """plot() works on a gaze result from an in-memory image (no path)."""
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(_make_dummy_state_dict("r18"), weights_path)
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
-
     img = np.full((48, 64, 3), 128, dtype=np.uint8)
-    result = model(img, face_boxes=[(0, 0, 64, 48)])
+    result = _r18_model(img, face_boxes=[(0, 0, 64, 48)])
 
     assert result.path is None
     assert result.orig_img.shape == (48, 64, 3)
@@ -204,13 +206,9 @@ def test_libre_l2cs_plot_in_memory_source(tmp_path):
     assert plotted.shape == (48, 64, 3)
 
 
-def test_libre_l2cs_callable_face_detector(tmp_path):
+def test_libre_l2cs_callable_face_detector(_r18_checkpoint):
     """A user-supplied callable becomes the face detector."""
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
-
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
+    model = LibreL2CS(_r18_checkpoint, size="r18", device="cpu")
 
     calls = {"n": 0}
 
@@ -226,16 +224,12 @@ def test_libre_l2cs_callable_face_detector(tmp_path):
     assert isinstance(model.face_detector, type(None))  # not cached on instance
 
 
-def test_libre_l2cs_bare_predict_uses_default_detector(tmp_path, monkeypatch):
+def test_libre_l2cs_bare_predict_uses_default_detector(_r18_checkpoint, monkeypatch):
     """No face_boxes and no face_detector → default_face_detector() fallback,
     cached on the model. Stubbed so the test is offline and works on any
     OpenCV version; the real detectors are covered below."""
     from libreyolo.models.l2cs import CallableFaceDetector
     from libreyolo.models.l2cs import inference as l2cs_inference
-
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
 
     stub = CallableFaceDetector(fn=lambda img: [])
     calls = {"n": 0}
@@ -246,7 +240,7 @@ def test_libre_l2cs_bare_predict_uses_default_detector(tmp_path, monkeypatch):
 
     monkeypatch.setattr(l2cs_inference, "default_face_detector", fake_default)
 
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
+    model = LibreL2CS(_r18_checkpoint, size="r18", device="cpu")
     img = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
     result = model(img)
     assert len(result.boxes) == 0
@@ -323,14 +317,10 @@ def test_yunet_detector_runs_on_blank_image():
     assert faces == []
 
 
-def test_libre_l2cs_no_faces_returns_empty(tmp_path):
+def test_libre_l2cs_no_faces_returns_empty(_r18_checkpoint):
     """When the detector returns no faces, Results is empty but well-formed."""
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
-
     model = LibreL2CS(
-        str(weights_path),
+        _r18_checkpoint,
         size="r18",
         device="cpu",
         face_detector=CallableFaceDetector(fn=lambda img: []),
@@ -341,37 +331,27 @@ def test_libre_l2cs_no_faces_returns_empty(tmp_path):
     assert len(result.gaze) == 0
 
 
-def test_libre_l2cs_rejects_augment_and_tiling(tmp_path):
+def test_libre_l2cs_rejects_augment_and_tiling(_r18_model):
     """TTA and tiling are nonsensical for gaze and should fail explicitly."""
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
-
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
     img = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
     with pytest.raises(ValueError, match="augment"):
-        model(img, face_boxes=[(0, 0, 64, 64)], augment=True)
+        _r18_model(img, face_boxes=[(0, 0, 64, 64)], augment=True)
     with pytest.raises(ValueError, match="[Tt]il"):
-        model(img, face_boxes=[(0, 0, 64, 64)], tiling=True)
+        _r18_model(img, face_boxes=[(0, 0, 64, 64)], tiling=True)
 
 
-def test_libre_l2cs_blocks_train_val_export(tmp_path):
+def test_libre_l2cs_blocks_train_val_export(_r18_model):
     """train/val/non-onnx export raise NotImplementedError with helpful messages."""
-    sd = _make_dummy_state_dict("r18")
-    weights_path = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, weights_path)
-
-    model = LibreL2CS(str(weights_path), size="r18", device="cpu")
     with pytest.raises(NotImplementedError, match="upstream"):
-        model.train()
+        _r18_model.train()
     with pytest.raises(NotImplementedError, match="upstream"):
-        model.val()
+        _r18_model.val()
     with pytest.raises(NotImplementedError):
-        model.export("tflite")
+        _r18_model.export("tflite")
 
 
 @pytest.mark.parametrize("format", ["onnx", "torchscript"])
-def test_l2cs_exported_face_crop_parity(tmp_path, format):
+def test_l2cs_exported_face_crop_parity(tmp_path, _crafted_l2cs_model, format):
     """Exported gaze contracts decode one already-cropped face per input."""
     if format == "onnx":
         pytest.importorskip("onnx")
@@ -379,8 +359,7 @@ def test_l2cs_exported_face_crop_parity(tmp_path, format):
 
     from libreyolo import LibreYOLO
 
-    weights = _craft_l2cs(tmp_path, yaw_bin=80, pitch_bin=10)
-    model = LibreL2CS(weights, size="r18", device="cpu")
+    model = _crafted_l2cs_model
     image = np.zeros((64, 80, 3), dtype=np.uint8)
     image[..., 0] = np.arange(80, dtype=np.uint8)[None, :]
     native = model(image, face_boxes=[(0, 0, 80, 64)])
@@ -422,35 +401,32 @@ def test_preprocess_nonsquare_single():
     assert batch.shape == (1, 3, 448, 448)
 
 
-def test_libre_l2cs_multiface_end_to_end(tmp_path):
+def test_libre_l2cs_multiface_end_to_end(_r18_model):
     """Finding #1 end-to-end: an image with two differently-shaped faces runs."""
-    sd = _make_dummy_state_dict("r18")
-    wp = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, wp)
-    model = LibreL2CS(str(wp), size="r18", device="cpu")
     img = Image.fromarray(np.zeros((200, 200, 3), dtype=np.uint8))
-    result = model(img, face_boxes=[(10, 10, 90, 150), (100, 20, 180, 90)])
+    result = _r18_model(img, face_boxes=[(10, 10, 90, 150), (100, 20, 180, 90)])
     assert len(result.gaze) == 2
     assert result.gaze.data.shape == (2, 2)
     assert torch.isfinite(result.gaze.data).all()
 
 
-def _craft_l2cs(tmp_path, yaw_bin, pitch_bin, num_bins=90):
+@pytest.fixture(scope="module")
+def _crafted_l2cs_model(tmp_path_factory):
     """Build an L2CS whose fc_yaw_gaze/fc_pitch_gaze heads fire fixed bins."""
-    net = build_l2cs("r18", num_bins=num_bins)
+    net = build_l2cs("r18", num_bins=90)
     with torch.no_grad():
         net.fc_yaw_gaze.weight.zero_()
         net.fc_pitch_gaze.weight.zero_()
         net.fc_yaw_gaze.bias.zero_()
         net.fc_pitch_gaze.bias.zero_()
-        net.fc_yaw_gaze.bias[yaw_bin] = 50.0
-        net.fc_pitch_gaze.bias[pitch_bin] = 50.0
-    wp = tmp_path / "LibreL2CSr18.pt"
+        net.fc_yaw_gaze.bias[80] = 50.0
+        net.fc_pitch_gaze.bias[10] = 50.0
+    wp = tmp_path_factory.mktemp("l2cs_crafted") / "LibreL2CSr18.pt"
     torch.save(net.state_dict(), wp)
-    return str(wp)
+    return LibreL2CS(str(wp), size="r18", device="cpu")
 
 
-def test_pitch_yaw_head_assignment(tmp_path):
+def test_pitch_yaw_head_assignment(_crafted_l2cs_model):
     """The L2CS head names are honest: fc_yaw_gaze predicts yaw and
     fc_pitch_gaze predicts pitch (corrected in #472, fix/l2cs-pitch-yaw-swap).
 
@@ -460,10 +436,8 @@ def test_pitch_yaw_head_assignment(tmp_path):
     """
     # fc_yaw_gaze -> bin 80 -> 80*4-180 = +140 deg (yaw)
     # fc_pitch_gaze -> bin 10 -> 10*4-180 = -140 deg (pitch)
-    wp = _craft_l2cs(tmp_path, yaw_bin=80, pitch_bin=10)
-    model = LibreL2CS(wp, size="r18", device="cpu")
     img = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
-    res = model(img, face_boxes=[(0, 0, 64, 64)])
+    res = _crafted_l2cs_model(img, face_boxes=[(0, 0, 64, 64)])
     assert float(res.gaze.pitch_deg[0]) == pytest.approx(-140.0, abs=1.0)
     assert float(res.gaze.yaw_deg[0]) == pytest.approx(140.0, abs=1.0)
 
@@ -482,10 +456,10 @@ def test_28bin_checkpoint_loads_and_decodes(tmp_path):
     assert torch.isfinite(res.gaze.data).all()
 
 
-def test_num_bins_inferred_from_state_dict():
+def test_num_bins_inferred_from_state_dict(_l2cs_models):
     """Finding #4: num_bins is read off the checkpoint, not assumed to be 90."""
-    assert LibreL2CS._detect_num_bins(build_l2cs("r18", num_bins=28).state_dict()) == 28
-    assert LibreL2CS._detect_num_bins(build_l2cs("r18", num_bins=90).state_dict()) == 90
+    assert LibreL2CS._detect_num_bins({"fc_yaw_gaze.weight": torch.zeros(28, 512)}) == 28
+    assert LibreL2CS._detect_num_bins(_l2cs_models["r18"].state_dict()) == 90
     assert LibreL2CS._detect_num_bins({"not": "a checkpoint"}) is None
 
 
@@ -503,15 +477,11 @@ def test_resolve_face_detector_rejects_unknown():
     assert resolve_face_detector(None) is None
 
 
-def test_invalid_output_file_format_raises(tmp_path):
+def test_invalid_output_file_format_raises(_r18_model):
     """Finding #8: an unsupported output_file_format fails fast with ValueError."""
-    sd = _make_dummy_state_dict("r18")
-    wp = tmp_path / "LibreL2CSr18.pt"
-    torch.save(sd, wp)
-    model = LibreL2CS(str(wp), size="r18", device="cpu")
     img = Image.fromarray(np.zeros((64, 64, 3), dtype=np.uint8))
     with pytest.raises(ValueError, match="output_file_format"):
-        model(img, face_boxes=[(0, 0, 64, 64)], save=True, output_file_format="tif")
+        _r18_model(img, face_boxes=[(0, 0, 64, 64)], save=True, output_file_format="tif")
 
 
 def test_get_download_url_explains_unhosted_weights():

@@ -16,7 +16,7 @@ import os
 import shutil
 import tempfile
 import zipfile
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Dict, List, Optional, Union
 from urllib.parse import urlparse
 
@@ -202,7 +202,8 @@ def img2label_paths(img_paths: List[Path]) -> List[Path]:
     Convert image paths to corresponding label paths.
 
     Convention:
-    - Replace 'images' with 'labels' in path
+    - Replace the last directory named 'images' with 'labels'
+      (see ``replace_images_dir``)
     - Change extension to '.txt'
 
     Args:
@@ -216,27 +217,67 @@ def img2label_paths(img_paths: List[Path]) -> List[Path]:
         >>> label_paths = img2label_paths(img_paths)
         >>> print(label_paths)  # [Path("/data/labels/train/001.txt")]
     """
-    label_paths = []
-    for img_path in img_paths:
-        # Convert path to string for replacement
-        path_str = str(img_path)
+    return [
+        replace_images_dir(img_path, "labels").with_suffix(".txt")
+        for img_path in img_paths
+    ]
 
-        # Replace an 'images' path segment with 'labels'. Anchor on path
-        # separators so only a whole ``images`` directory component is rewritten
-        # (e.g. ``/data/images_old/x`` must NOT become ``/data/labels_old/x``).
-        for sep in (os.sep, "/", "\\"):
-            # Interior segment: /images/ -> /labels/
-            path_str = path_str.replace(f"{sep}images{sep}", f"{sep}labels{sep}")
-            # Trailing segment: .../images -> .../labels (end of string only)
-            suffix = f"{sep}images"
-            if path_str.endswith(suffix):
-                path_str = path_str[: -len(suffix)] + f"{sep}labels"
 
-        # Change extension to .txt
-        label_path = Path(path_str).with_suffix(".txt")
-        label_paths.append(label_path)
+def replace_images_dir(path: Union[str, PurePath], target_dir: str) -> PurePath:
+    """Replace the last directory named exactly ``images`` with ``target_dir``.
 
-    return label_paths
+    Labels and dense targets (semantic masks, depth, flow, edge and normal
+    maps) mirror the images tree this way. Only a whole directory component
+    matches, so ``images_v2/`` and a file named ``images_0001.png`` are kept,
+    and an outer ``images`` directory is left alone when a nested one exists.
+    Without an ``images`` directory the path is returned unchanged.
+
+    A ``str`` is returned as a :class:`~pathlib.Path`; any other path keeps
+    its type, so a ``PureWindowsPath`` stays one on POSIX.
+    """
+    path = Path(path) if isinstance(path, str) else path
+    parts = list(path.parts)
+    for index in range(len(parts) - 2, -1, -1):
+        if parts[index] == "images":
+            parts[index] = target_dir
+            return type(path)(*parts)
+    return path
+
+
+def is_same_file(a: PurePath, b: PurePath) -> bool:
+    """Return whether ``a`` and ``b`` name the same file.
+
+    Equal paths always match. Different paths match when both exist and
+    resolve to one file: a case-only difference on a case-insensitive file
+    system, a symlink, or a hard link.
+    """
+    if a == b:
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:
+        return False
+
+
+def reject_self_target(img_path: PurePath, target: PurePath, target_dir: str) -> PurePath:
+    """Return ``target``, or raise if it is the image file itself.
+
+    A required dense target resolves to its own image, for example, when the
+    image path has no ``images`` directory and the target keeps the image's
+    name and extension, or when the target is a link to the image or differs
+    only in case on a case-insensitive file system. Reading the image as its
+    target would silently corrupt training and validation.
+
+    Raises:
+        FileNotFoundError: If ``target`` and ``img_path`` are the same file.
+    """
+    if is_same_file(img_path, target):
+        raise FileNotFoundError(
+            f"The target for image {img_path} resolves to the image itself "
+            f"({target}). Each target needs its own file, under the "
+            f"'{target_dir}' directory that mirrors the 'images' directory."
+        )
+    return target
 
 
 def normalize_classes_field(
@@ -306,6 +347,7 @@ def load_data_config(
     *,
     single_cls: bool = False,
     classes: Optional[List[int]] = None,
+    validate_classes: bool = True,
 ) -> Dict:
     """
     Load dataset configuration from YAML file.
@@ -336,15 +378,31 @@ def load_data_config(
             ids not present. Source annotations are untouched. Combined with
             ``single_cls``, the kept classes collapse to one merged class
             (``{orig_id: 0}``) instead.
+        validate_classes: Check the class fields before any download and
+            before the ``single_cls``/``classes`` overrides: the keys of a
+            ``names`` mapping must be the class ids ``0..N-1``, returned as
+            ints (see ``parse_names_keys``), then ``nc`` must match the number
+            of ``names`` when the YAML declares both. Only tools that inspect
+            broken YAMLs (LibreDoctor) turn it off; ``names`` is then returned
+            as written.
+
+    Raises:
+        FileNotFoundError: If the dataset YAML cannot be found.
+        ValueError: If the configuration is invalid, including, when
+            ``validate_classes`` is set, ``names`` keys that are not the
+            class ids ``0..N-1`` (see ``parse_names_keys``), or an ``nc``
+            that is not a whole number (see ``parse_nc``) or differs from the
+            number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
         - path: Dataset root path
         - train/val/test: Resolved paths (directory or .txt file)
-        - {split}_img_files: List of resolved image paths (when discoverable)
-        - {split}_label_files: List of resolved label paths (when discoverable)
+        - {split}_img_files: List of resolved image paths (when discoverable;
+          not set for a split with a COCO JSON, which lists its own images)
+        - {split}_label_files: List of resolved label paths (same rule)
         - {split}_annotation_file: Resolved COCO JSON path (when configured)
-        - names: Class names dict or list
+        - names: Class names list, or dict keyed by int class id
         - nc: Number of classes
 
     Example:
@@ -357,6 +415,12 @@ def load_data_config(
     # Load YAML
     with open(yaml_path, "r") as f:
         config = yaml.safe_load(f)
+
+    if validate_classes:
+        # Keys first: with names {0: a, 2: c} the nc count is not the cause.
+        if isinstance(config, dict) and isinstance(config.get("names"), dict):
+            config["names"] = parse_names_keys(config["names"], yaml_path)
+        _check_nc_matches_names(config, yaml_path)
 
     from ..utils.event_histogram import validate_input_profile
     profile = validate_input_profile(config.get("input_profile"))
@@ -374,6 +438,10 @@ def load_data_config(
     # Check if dataset exists, download if needed
     if autodownload:
         config = check_dataset(config, yaml_path, allow_scripts=allow_scripts)
+
+    # A split with a COCO JSON lists its own images; its image root can be a
+    # large shared folder, so it is not scanned (#1078).
+    _resolve_coco_annotation_paths(config, dataset_path)
 
     # Resolve train/val/test paths and pre-compute image lists when possible.
     for split in ("train", "val", "test"):
@@ -395,6 +463,18 @@ def load_data_config(
                 )
                 config[split] = str(split_path)
 
+            if config.get(f"{split}_annotation_file"):
+                if not isinstance(split_path, list) and not Path(split_path).exists():
+                    logger.warning(
+                        "Image directory for COCO split '%s' not found at %s "
+                        "(dataset root %s, from %s).",
+                        split,
+                        split_path,
+                        dataset_path,
+                        yaml_path,
+                    )
+                continue
+
             img_files = []
             try:
                 img_files = get_img_files(split_path, formats={".npy"} if profile else None)
@@ -415,8 +495,6 @@ def load_data_config(
                     yaml_path,
                     f": {search_error}" if search_error else ".",
                 )
-
-    _resolve_coco_annotation_paths(config, dataset_path)
 
     # Keep 'root' for backward compatibility
     config["root"] = str(dataset_path)
@@ -448,6 +526,133 @@ def load_data_config(
         config["names"] = {0: "object"}
 
     return config
+
+
+def parse_nc(nc: object, yaml_path: str | os.PathLike) -> int:
+    """Read a dataset YAML's ``nc`` as a class count.
+
+    YAML can deliver ``nc`` as a non-negative int, a whole-number float
+    (``2.0``) or a string of decimal digits (``'2'``, ``' 2 '``); each is read
+    as that count. The value itself is not changed: callers keep ``nc`` as
+    written and use the result only to compare or to range over classes.
+
+    Raises:
+        ValueError: If ``nc`` is a bool, negative, fractional, inf or nan, a
+            non-numeric string or any other type. The message names
+            ``yaml_path``.
+    """
+    count = None
+    if isinstance(nc, bool):
+        pass  # bool is an int subclass, but `nc: true` is not a class count.
+    elif isinstance(nc, int):
+        count = nc
+    elif isinstance(nc, float) and nc.is_integer():  # False for inf and nan
+        count = int(nc)
+    elif isinstance(nc, str) and nc.strip().isdecimal():
+        try:
+            count = int(nc)
+        except ValueError:  # past Python's int-from-string digit limit
+            pass
+    if count is None or count < 0:
+        raise ValueError(
+            f"Dataset YAML {yaml_path} declares nc={nc!r}, which is not a whole "
+            "number of classes."
+        )
+    return count
+
+
+def resolve_dataset_nc(config: dict, fallback: int) -> int:
+    """Return a loaded dataset config's class count.
+
+    An explicit ``nc`` wins and is read by ``parse_nc`` (``0`` is a valid
+    count; ``nc: null`` counts as absent). Without it, the number of
+    ``names`` when they are a list, tuple or dict. Otherwise ``fallback``
+    (the model's class count). ``single_cls`` needs nothing here:
+    ``load_data_config`` already sets ``nc: 1`` for it.
+
+    Raises:
+        ValueError: If ``nc`` is not a whole number of classes (see ``parse_nc``).
+    """
+    nc = config.get("nc")
+    if nc is not None:
+        return parse_nc(nc, config.get("yaml_file"))
+    names = config.get("names")
+    if isinstance(names, (list, tuple, dict)):
+        return len(names)
+    return fallback
+
+
+def parse_names_keys(names: dict, yaml_path: str | os.PathLike) -> dict[int, object]:
+    """Read a dataset YAML's ``names`` mapping as class ids ``0..N-1``.
+
+    Class ids are zero-indexed and contiguous. A key may be an int or a string
+    of decimal digits (``'0'``, ``' 1 '``), read as that id. The result maps
+    each id, as an int and in id order, to its value as written; ``{}`` is a
+    valid empty project.
+
+    Raises:
+        ValueError: If a key is a bool, a float, a non-digit string or any
+            other type, if two keys read as the same id (``0`` and ``'0'``),
+            or if the ids are not exactly ``0..N-1``. The message names
+            ``yaml_path``.
+    """
+    by_id: dict[int, object] = {}
+    raw_key_of: dict[int, object] = {}
+    for key, value in names.items():
+        class_id = None
+        if isinstance(key, bool):
+            pass  # bool is an int subclass, but `true: a` is not a class id.
+        elif isinstance(key, int):
+            class_id = key
+        elif isinstance(key, str) and key.strip().isdecimal():
+            try:
+                class_id = int(key)
+            except ValueError:  # past Python's int-from-string digit limit
+                pass
+        if class_id is None:
+            raise ValueError(
+                f"Dataset YAML {yaml_path} has 'names' key {key!r}, which is not "
+                "a class id; class ids are zero-indexed, contiguous integers."
+            )
+        if class_id in raw_key_of:
+            raise ValueError(
+                f"Dataset YAML {yaml_path} has 'names' keys "
+                f"{raw_key_of[class_id]!r} and {key!r}, which are the same class "
+                f"id {class_id}; class ids are zero-indexed and contiguous."
+            )
+        raw_key_of[class_id] = key
+        by_id[class_id] = value
+    expected = set(range(len(by_id)))
+    if set(by_id) != expected:
+        missing = sorted(expected - set(by_id))
+        unexpected = sorted(set(by_id) - expected)
+        raise ValueError(
+            f"Dataset YAML {yaml_path} has 'names' keys that are not the class "
+            f"ids 0..{len(by_id) - 1}; class ids are zero-indexed and contiguous: "
+            f"missing {missing}, unexpected {unexpected}."
+        )
+    return {class_id: by_id[class_id] for class_id in sorted(by_id)}
+
+
+def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
+    """Raise if a dataset YAML declares an ``nc`` that disagrees with ``names``.
+
+    Skipped when the YAML root is not a mapping, when ``nc`` or ``names`` is
+    omitted, or when ``names`` is not a list, tuple or dict. ``nc`` is read
+    by ``parse_nc``; ``nc: 0`` with ``names: []`` is a valid empty project.
+    """
+    if not isinstance(config, dict):
+        return
+    nc = config.get("nc")
+    names = config.get("names")
+    if nc is None or not isinstance(names, (list, tuple, dict)):
+        return
+    count = parse_nc(nc, yaml_path)
+    if count != len(names):
+        raise ValueError(
+            f"Dataset YAML {yaml_path} declares nc={count} but 'names' has "
+            f"{len(names)}; nc must equal the number of names."
+        )
 
 
 def _resolve_coco_annotation_paths(config: Dict, dataset_path: Path) -> None:

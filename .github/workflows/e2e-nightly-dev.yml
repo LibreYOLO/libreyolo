@@ -24,6 +24,7 @@ jobs:
   guard:
     name: Resolve stale dev target
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       should_run: ${{ steps.diff.outputs.should_run }}
       target_sha: ${{ steps.resolve.outputs.target_sha }}
@@ -106,6 +107,7 @@ jobs:
     needs: guard
     if: needs.guard.outputs.should_run == 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - name: Explain the skip
         run: |
@@ -128,6 +130,8 @@ jobs:
           ref: ${{ needs.guard.outputs.target_sha }}
 
       - uses: astral-sh/setup-uv@v4
+        with:
+          enable-cache: true
 
       - name: Run e2e on Modal
         shell: bash

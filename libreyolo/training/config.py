@@ -4,9 +4,12 @@ import logging
 import math
 import warnings
 from dataclasses import asdict, dataclass, fields
+from enum import Enum
 from numbers import Real
-from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from pathlib import Path, PurePath
+from typing import Any, List, Optional, Tuple, Union
+
+import numpy as np
 import yaml
 
 from libreyolo.data.utils import normalize_classes_field
@@ -87,7 +90,53 @@ def load_train_cfg(path) -> dict:
             f"Training cfg {yaml_path} must be a yaml mapping, "
             f"got {type(raw).__name__}."
         )
+    recorded = raw.get("augmentations")
+    if isinstance(recorded, list) and all(isinstance(v, str) for v in recorded):
+        # A saved train_config.yaml records custom augmentations as text only;
+        # they cannot be rebuilt from it, so pass augmentations= again.
+        raw.pop("augmentations")
     return raw
+
+
+def _plain(value, *, saving: bool = False):
+    """``value`` with every number a plain Python number, inside lists and tuples too.
+
+    NumPy numbers and arrays, and subclasses of ``float`` and ``int``, become
+    plain numbers and lists; list and tuple subclasses become a plain list or
+    tuple. That is what reaches the optimizer, whose state is saved in the
+    checkpoint. With ``saving`` the result is what YAML and checkpoints store,
+    which the safe checkpoint loader can read back: dicts are walked, ranges
+    and sets become lists, paths become text, enum members their value, and
+    ``str`` subclasses plain text.
+    """
+    if isinstance(value, np.ndarray):
+        # Walk the list too: an object array keeps NumPy numbers inside it.
+        return _plain(value.tolist(), saving=saving)
+    if isinstance(value, np.generic):
+        item = value.item()
+        # ``np.longdouble`` has no Python equivalent and returns itself.
+        return float(item) if isinstance(item, np.generic) else item
+    if isinstance(value, (list, tuple)):
+        kind = tuple if isinstance(value, tuple) else list
+        return kind(_plain(item, saving=saving) for item in value)
+    for number in (float, int):
+        if isinstance(value, number) and type(value) not in (number, bool):
+            return number(value)
+    if not saving:
+        return value
+    if isinstance(value, dict):
+        return {
+            _plain(k, saving=True): _plain(v, saving=True) for k, v in value.items()
+        }
+    if isinstance(value, (range, set, frozenset)):
+        return [_plain(item, saving=True) for item in value]
+    if isinstance(value, PurePath):
+        return str(value)
+    if isinstance(value, Enum):
+        return _plain(value.value, saving=True)
+    if isinstance(value, str) and type(value) is not str:
+        return str(value)
+    return value
 
 
 @dataclass(kw_only=True)
@@ -173,6 +222,14 @@ class TrainConfig:
     # Vertical-flip probability (top-to-bottom). Off by default; useful for
     # datasets without a fixed up/down orientation (e.g. aerial imagery).
     flipud: float = 0.0
+    # User pixel augmentations: a list of callables that take an RGB uint8
+    # image and return it changed (blur, noise, contrast...), e.g.
+    # [Blur(p=0.1)] or Albumentations pixel transforms. They run on each
+    # training image as it is loaded, before the family's own augmentations.
+    # Transforms that move pixels are refused: labels are not passed to them.
+    # Python API only; not restored on resume (pass it again). None = off.
+    # See libreyolo/data/augment/custom.py and docs/custom_augmentations.md.
+    augmentations: Optional[List[Any]] = None
 
     # Classification augmentation pack. These drive the classification
     # ImageFolder pipeline only (detection families ignore them) and all
@@ -408,7 +465,10 @@ class TrainConfig:
                 + _typo_hint(unknown, valid),
                 stacklevel=2,
             )
-        filtered = {k: v for k, v in kwargs.items() if k in valid}
+        # Numbers become plain ones here (``lr0=np.float64(0.001)`` from a
+        # sweep): the checkpoint stores this config and the optimizer built
+        # from it, and the safe loader does not unpickle NumPy objects.
+        filtered = {k: _plain(v) for k, v in kwargs.items() if k in valid}
         config = cls(**filtered)
         if not val:
             config.eval_interval = 0
@@ -416,7 +476,17 @@ class TrainConfig:
 
     def to_dict(self) -> dict:
         """Convert to dict with tuples converted to lists for YAML/checkpoint."""
-        d = asdict(self)
+        augmentations = self.augmentations
+        self.augmentations = None
+        try:
+            d = _plain(asdict(self), saving=True)
+        finally:
+            self.augmentations = augmentations
+        # Callables cannot go into YAML or a safe-loadable checkpoint: record
+        # what was used, as text.
+        d["augmentations"] = (
+            [repr(entry) for entry in augmentations] if augmentations else None
+        )
         for k, v in d.items():
             if isinstance(v, tuple):
                 d[k] = list(v)
@@ -1616,6 +1686,63 @@ class UNetConfig(TrainConfig):
     eval_interval: int = 1
 
     name: str = "unet_exp"
+
+
+@dataclass(kw_only=True)
+class DDRNetConfig(TrainConfig):
+    """DDRNet training defaults: the paper's Cityscapes recipe.
+
+    SGD (momentum 0.9, weight decay 5e-4) with polynomial decay (power 0.9)
+    and no warmup, SyncBN under DDP, full precision and no EMA, 484 epochs at
+    an effective batch of 12 on 1024x1024 crops (arXiv:2101.06085, section
+    IV-B). The loss is OHEM cross-entropy on the main head plus 0.4x the
+    auxiliary head (``thresh=0.9``, ``min_kept=131072``). ``lr0=0.01`` is the
+    source value for an effective batch of 12; scale it if you train at a
+    different effective batch. One documented deviation: the shared optimizer
+    exempts BatchNorm and bias parameters from weight decay, which upstream
+    decays.
+
+    ``imgsz`` is the train crop, sampled with the family's ``rescale_crop``
+    recipe (source rescale 0.5..2.0, random crop, flip); validation runs whole
+    frames at ``semantic_val_imgsz`` (1024x2048). A fresh model starts from the
+    official ImageNet backbone, as upstream does; ``pretrained=False`` trains
+    from random initialization instead.
+    """
+
+    sync_bn: bool = True
+    optimizer: str = "sgd"
+    lr0: float = 0.01
+    momentum: float = 0.9
+    weight_decay: float = 5e-4
+    nesterov: bool = False
+
+    scheduler: str = "poly"
+    poly_power: float = 0.9
+    warmup_epochs: int = 0
+    warmup_lr_start: float = 0.0
+    min_lr_ratio: float = 0.0
+
+    aux_weight: float = 0.4
+    ohem: bool = True
+    ohem_thresh: float = 0.9
+    ohem_min_kept: int = 131072
+
+    mosaic_prob: float = 0.0
+    mixup_prob: float = 0.0
+    flip_prob: float = 0.5
+    degrees: float = 0.0
+    translate: float = 0.0
+    shear: float = 0.0
+
+    ema: bool = False
+    amp: bool = False
+
+    imgsz: Union[int, Tuple[int, int], List[int], str] = 1024
+    epochs: int = 484
+    batch: int = 12
+    eval_interval: int = 1
+
+    name: str = "ddrnet_exp"
 
 
 @dataclass(kw_only=True)

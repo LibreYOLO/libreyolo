@@ -1,4 +1,5 @@
 import os
+import shutil
 import urllib.request
 from urllib.parse import urlparse
 
@@ -28,6 +29,33 @@ def pytest_configure(config):
     config.addinivalue_line(
         "markers", "network: test intentionally uses non-local network access"
     )
+
+
+@pytest.hookimpl(tryfirst=True, hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    outcome = yield
+    rep = outcome.get_result()
+    setattr(item, f"_rep_{rep.when}", rep)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_passing_tmp_path(request):
+    """Remove per-test tmp_path files right after passing tests.
+
+    Export and training unit tests write tens of megabytes of checkpoints and
+    ONNX/TorchScript artifacts per test. Keeping every tmp_path until session
+    end accumulates ~9-10 GB across the full suite and overflows small /tmp
+    tmpfs mounts (e.g. Ubuntu 26.04 GitHub runners). Failed tests keep their
+    tmp_path intact for debugging.
+    """
+    yield
+    rep_setup = getattr(request.node, "_rep_setup", None)
+    rep_call = getattr(request.node, "_rep_call", None)
+    if (rep_setup and rep_setup.failed) or (rep_call and rep_call.failed):
+        return
+    tmp_path = request.node.funcargs.get("tmp_path")
+    if tmp_path is not None:
+        shutil.rmtree(tmp_path, ignore_errors=True)
 
 
 @pytest.fixture(autouse=True)

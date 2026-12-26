@@ -92,36 +92,34 @@ def test_full_weights_byte_count_matches_real_file():
     assert 16 + 4 * floats == _FULL_BYTES
 
 
-def test_tiny_weights_byte_count_and_roundtrip():
-    net = build_darknet("yolov1-tiny", num_classes=20).eval()
-    blob = save_darknet_weights(net, major=0, minor=1)  # v1 header (uint32 seen)
-    assert len(blob) == _TINY_BYTES
+@pytest.fixture(scope="module")
+def _yolov1_tiny_net():
+    return build_darknet("yolov1-tiny", num_classes=20).eval()
+
+
+@pytest.fixture(scope="module")
+def _yolov1_tiny_blob(_yolov1_tiny_net):
+    return save_darknet_weights(_yolov1_tiny_net, major=0, minor=1)
+
+
+def test_tiny_weights_byte_count_and_roundtrip(_yolov1_tiny_net, _yolov1_tiny_blob):
+    assert len(_yolov1_tiny_blob) == _TINY_BYTES
     net2 = build_darknet("yolov1-tiny", num_classes=20).eval()
-    load_darknet_weights(net2, blob)
-    sd1, sd2 = net.state_dict(), net2.state_dict()
+    load_darknet_weights(net2, _yolov1_tiny_blob)
+    sd1, sd2 = _yolov1_tiny_net.state_dict(), net2.state_dict()
     for k in sd1:
         assert torch.equal(sd1[k], sd2[k]), k
-
-
-def test_truncated_weights_raises():
-    net = build_darknet("yolov1-tiny", num_classes=20).eval()
-    blob = save_darknet_weights(net, major=0, minor=1)
-    with pytest.raises(ValueError, match="truncated|not fully consumed"):
-        load_darknet_weights(net, blob[: len(blob) // 2])
-
-
-def test_connected_head_roundtrips_without_transpose():
-    # v0.1 files store the FC matrix as [out, in] (no transpose); a save->load
-    # cycle must reproduce the connected weight exactly.
-    net = build_darknet("yolov1-tiny", num_classes=20).eval()
-    blob = save_darknet_weights(net, major=0, minor=1)
-    net2 = build_darknet("yolov1-tiny", num_classes=20).eval()
-    load_darknet_weights(net2, blob)
-    connected = [m for m in net.layers if isinstance(m, DarknetConnected)]
+    # v0.1 files store the FC matrix as [out, in] (no transpose).
+    connected = [m for m in _yolov1_tiny_net.layers if isinstance(m, DarknetConnected)]
     connected2 = [m for m in net2.layers if isinstance(m, DarknetConnected)]
     assert len(connected) == 1
     assert torch.equal(connected[0].linear.weight, connected2[0].linear.weight)
     assert torch.equal(connected[0].linear.bias, connected2[0].linear.bias)
+
+
+def test_truncated_weights_raises(_yolov1_tiny_net, _yolov1_tiny_blob):
+    with pytest.raises(ValueError, match="truncated|not fully consumed"):
+        load_darknet_weights(_yolov1_tiny_net, _yolov1_tiny_blob[: len(_yolov1_tiny_blob) // 2])
 
 
 # ---------------------------------------------------------------------------
@@ -299,38 +297,33 @@ def test_stretch_preprocess_fills_square_canvas():
 # ---------------------------------------------------------------------------
 # end-to-end: convert -> factory load -> predict (synthetic weights)
 # ---------------------------------------------------------------------------
-def _make_checkpoint(tmp_path, cfg, size):
+@pytest.fixture(scope="module")
+def _yolov1_tiny_ckpt(tmp_path_factory, _yolov1_tiny_net):
     from libreyolo.utils.serialization import wrap_libreyolo_checkpoint
 
-    net = build_darknet(cfg, num_classes=20).eval()
-    blob = save_darknet_weights(net, major=0, minor=1)
-    net2 = build_darknet(cfg, num_classes=20).eval()
-    load_darknet_weights(net2, blob)
-    sd = {f"yolo1.{k}": v for k, v in net2.state_dict().items()}
+    sd = {f"yolo1.{k}": v for k, v in _yolov1_tiny_net.state_dict().items()}
     names = {i: n for i, n in enumerate(VOC_NAMES)}
     ckpt = wrap_libreyolo_checkpoint(
-        sd, model_family="yolo1", size=size, task="detect",
+        sd, model_family="yolo1", size="t", task="detect",
         nc=20, names=names, imgsz=448,
     )
-    path = tmp_path / f"LibreYOLO1{size}.pt"
+    path = tmp_path_factory.mktemp("yolo1") / "LibreYOLO1t.pt"
     torch.save(ckpt, path)
     return str(path)
 
 
-def test_checkpoint_metadata_is_valid(tmp_path):
+def test_checkpoint_metadata_is_valid(_yolov1_tiny_ckpt):
     from libreyolo.utils.serialization import validate_checkpoint_metadata
 
-    path = _make_checkpoint(tmp_path, "yolov1-tiny", "t")
-    loaded = torch.load(path, weights_only=False)
+    loaded = torch.load(_yolov1_tiny_ckpt, weights_only=False)
     assert validate_checkpoint_metadata(loaded, strict=True) == []
 
 
-def test_factory_load_and_predict_is_deterministic(tmp_path):
+def test_factory_load_and_predict_is_deterministic(_yolov1_tiny_ckpt):
     import numpy as np
     from PIL import Image
 
-    path = _make_checkpoint(tmp_path, "yolov1-tiny", "t")
-    model = LibreYOLO(path)  # no size/nc hints -> must auto-detect
+    model = LibreYOLO(_yolov1_tiny_ckpt, device="cpu")  # no size/nc hints -> must auto-detect
     assert type(model).__name__ == "LibreYOLO1"
     assert model.size == "t" and model.nb_classes == 20 and model.task == "detect"
 
@@ -378,14 +371,15 @@ def test_onnx_graph_matches_native_wrapper(tmp_path):
     with torch.no_grad():
         native = DarknetExportWrapper(model.model)(x).numpy()
 
-    onnx_path = model.export(format="onnx", imgsz=448)
-    try:
-        sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-        iname = sess.get_inputs()[0].name
-        onnx_out = sess.run(None, {iname: x.numpy()})[0]
-    finally:
-        if os.path.exists(onnx_path):
-            os.remove(onnx_path)
+    onnx_path = model.export(
+        format="onnx",
+        imgsz=448,
+        output_path=str(tmp_path / "yolo1t.onnx"),
+        simplify=False,
+    )
+    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    iname = sess.get_inputs()[0].name
+    onnx_out = sess.run(None, {iname: x.numpy()})[0]
 
     assert onnx_out.shape == native.shape
     assert np.abs(native - onnx_out).max() < 1e-3

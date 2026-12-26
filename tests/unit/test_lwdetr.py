@@ -38,22 +38,31 @@ def test_lwdetr_is_registered_and_detects_filenames():
     assert LibreLWDETR.detect_size_from_filename("LibreDFINEs.pt") is None
 
 
+@pytest.fixture(scope="module")
+def _lwdetr_models():
+    from libreyolo import LibreLWDETR
+
+    return {
+        size: LibreLWDETR(None, size=size, device="cpu")
+        for size, _, _, _ in LWDETR_SIZE_CASES
+    }
+
+
 @pytest.mark.parametrize(
     ("size", "input_size", "queries", "num_select"), LWDETR_SIZE_CASES
 )
-def test_lwdetr_forward_shapes(size, input_size, queries, num_select):
-    from libreyolo import LibreLWDETR
-
-    model = LibreLWDETR(None, size=size, device="cpu")
+def test_lwdetr_forward_shapes(_lwdetr_models, size, input_size, queries, num_select):
+    model = _lwdetr_models[size]
     # Default COCO build keeps upstream's 91-column head behind the 80-class
     # user interface.
     assert model.nb_classes == 80
     assert model._arch_num_classes == 91
+    assert model.input_size == input_size
     assert model.model.num_select == num_select
 
     model.model.eval()
     with torch.no_grad():
-        out = model.model(torch.zeros(1, 3, input_size, input_size))
+        out = model.model(torch.zeros(1, 3, 320, 320))
 
     assert out["pred_logits"].shape == (1, queries, 91)
     assert out["pred_boxes"].shape == (1, queries, 4)
@@ -68,26 +77,22 @@ def test_lwdetr_custom_class_count_builds_contiguous_head():
     assert model.model.class_embed.out_features == 7
 
 
-def test_lwdetr_rejects_input_not_divisible_by_64():
-    from libreyolo import LibreLWDETR
-
-    model = LibreLWDETR(None, size="t", device="cpu")
+def test_lwdetr_rejects_input_not_divisible_by_64(_lwdetr_models):
+    model = _lwdetr_models["t"]
     with pytest.raises(ValueError, match="multiple of 64"):
         model._preprocess(np.zeros((32, 32, 3), dtype=np.uint8), input_size=600)
 
 
-def test_lwdetr_training_is_not_implemented():
-    from libreyolo import LibreLWDETR
-
-    model = LibreLWDETR(None, size="t", device="cpu")
+def test_lwdetr_training_is_not_implemented(_lwdetr_models):
+    model = _lwdetr_models["t"]
     with pytest.raises(NotImplementedError, match="Group-DETR"):
         model.train(data="coco128.yaml")
 
 
-def test_lwdetr_factory_loads_v1_metadata_checkpoint(tmp_path):
-    from libreyolo import LibreLWDETR, LibreYOLO
+def test_lwdetr_factory_loads_v1_metadata_checkpoint(tmp_path, _lwdetr_models):
+    from libreyolo import LibreYOLO
 
-    src = LibreLWDETR(None, size="t", device="cpu")
+    src = _lwdetr_models["t"]
     ckpt = tmp_path / "LibreLWDETRt.pt"
     torch.save(
         wrap_libreyolo_checkpoint(
@@ -110,10 +115,10 @@ def test_lwdetr_factory_loads_v1_metadata_checkpoint(tmp_path):
     assert loaded._arch_num_classes == 91
 
 
-def test_lwdetr_factory_detects_upstream_style_checkpoint(tmp_path):
-    from libreyolo import LibreLWDETR, LibreYOLO
+def test_lwdetr_factory_detects_upstream_style_checkpoint(tmp_path, _lwdetr_models):
+    from libreyolo import LibreYOLO
 
-    src = LibreLWDETR(None, size="t", device="cpu")
+    src = _lwdetr_models["t"]
     ckpt = tmp_path / "LWDETR_tiny_60e_coco.pth"
     torch.save({"model": src.model.state_dict()}, ckpt)
 
@@ -123,11 +128,10 @@ def test_lwdetr_factory_detects_upstream_style_checkpoint(tmp_path):
 
 
 @pytest.mark.parametrize(("size", "_i", "_q", "_n"), LWDETR_SIZE_CASES)
-def test_lwdetr_detect_size_from_state_dict(size, _i, _q, _n):
+def test_lwdetr_detect_size_from_state_dict(_lwdetr_models, size, _i, _q, _n):
     from libreyolo import LibreLWDETR
 
-    src = LibreLWDETR(None, size=size, device="cpu")
-    state_dict = src.model.state_dict()
+    state_dict = _lwdetr_models[size].model.state_dict()
     assert LibreLWDETR.detect_size(state_dict) == size
     assert LibreLWDETR.can_load(state_dict) is True
     # detect_nb_classes reports the user-facing count, which the factory feeds

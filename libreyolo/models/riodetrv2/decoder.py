@@ -63,8 +63,7 @@ def coordinate_to_encoding_4(
 
 def wrap_angle_01(angle: torch.Tensor) -> torch.Tensor:
     """Wrap normalized angles (``angle / pi``) to ``[0, 1)``."""
-    wrapped = torch.fmod(angle, 1.0)
-    return torch.where(wrapped < 0, wrapped + 1.0, wrapped)
+    return angle - torch.floor(angle)
 
 
 def decode_circular_angle_delta(logits: torch.Tensor) -> torch.Tensor:
@@ -187,30 +186,54 @@ class RiOMSDeformableAttention(MSDeformableAttention):
             value = value * value_mask.to(value.dtype).unsqueeze(-1)
         value = value.reshape(bs, len_v, self.num_heads, self.head_dim)
 
-        sampling_offsets = self.sampling_offsets(query).reshape(bs, len_q, self.num_heads, num_points, 2)
+        sampling_offsets = self.sampling_offsets(query).reshape(
+            bs * len_q, self.num_heads, num_points, 2
+        )
         attention_weights = F.softmax(
             self.attention_weights(query).reshape(bs, len_q, self.num_heads, num_points), dim=-1
         )
 
-        references = reference_points.expand(-1, -1, self.num_levels, -1)
-        expanded = []
-        for level, n in enumerate(self.num_points_list):
-            ref = references[:, :, level : level + 1, :]
-            expanded.append(ref.unsqueeze(2).repeat(1, 1, 1, n, 1))
-        expanded = torch.cat(expanded, dim=3)
-
-        point_scale = self.num_points_scale.to(device=query.device, dtype=query.dtype).view(1, 1, 1, -1, 1)
-        angle = (expanded[..., 4:] * math.pi).expand(-1, -1, self.num_heads, -1, -1)
-        head_angle_offset = torch.zeros(self.num_heads, device=angle.device, dtype=angle.dtype)
-        head_angle_offset[self.num_heads // 2 :] = math.pi / 2
-        angle = angle + head_angle_offset.view(1, 1, self.num_heads, 1, 1)
+        # Compute OBB trig and rotated extents in pure 4D (bs * len_q, num_heads,
+        # num_levels, *) using a constant head_angle_offset so ONNX export emits
+        # neither ScatterND nor 5D Cos/Sin/Mul ops (rejected by QNN Hexagon HTP).
+        references = reference_points.expand(-1, -1, self.num_levels, -1).reshape(
+            bs * len_q, 1, self.num_levels, 5
+        )
+        half = self.num_heads // 2
+        head_angle_offset = torch.tensor(
+            [0.0] * half + [math.pi / 2] * (self.num_heads - half),
+            device=query.device,
+            dtype=query.dtype,
+        ).view(1, self.num_heads, 1, 1)
+        angle = references[..., 4:5] * math.pi + head_angle_offset
         cos_a = torch.cos(angle)
         sin_a = torch.sin(angle)
-        rotation = torch.cat([cos_a, -sin_a, sin_a, cos_a], dim=-1)
-        rotation = rotation.reshape(*rotation.shape[:-1], 2, 2)
-        wh = (expanded[..., 2:4] * self.offset_scale).expand(-1, -1, self.num_heads, -1, -1)
-        rotated = torch.einsum("...ij,...j->...i", rotation, wh)
-        sampling_locations = expanded[..., :2] + sampling_offsets * point_scale * rotated
+        wh = references[..., 2:4] * self.offset_scale
+        w = wh[..., :1]
+        h = wh[..., 1:2]
+        rot_ext = torch.cat([cos_a * w - sin_a * h, sin_a * w + cos_a * h], dim=-1)
+        ref_xy = references[..., :2]
+
+        exp_xy = torch.cat(
+            [
+                ref_xy[:, :, level : level + 1, :].repeat(1, 1, n, 1)
+                for level, n in enumerate(self.num_points_list)
+            ],
+            dim=2,
+        )
+        exp_ext = torch.cat(
+            [
+                rot_ext[:, :, level : level + 1, :].repeat(1, 1, n, 1)
+                for level, n in enumerate(self.num_points_list)
+            ],
+            dim=2,
+        )
+        point_scale = self.num_points_scale.to(
+            device=query.device, dtype=query.dtype
+        ).view(1, 1, num_points, 1)
+        sampling_locations = (
+            exp_xy + sampling_offsets * (exp_ext * point_scale)
+        ).reshape(bs, len_q, self.num_heads, num_points, 2)
 
         output = self.ms_deformable_attn_core(
             value, value_spatial_shapes, sampling_locations, attention_weights, self.num_points_list

@@ -772,10 +772,37 @@ class EfficientDetExportWrapper(nn.Module):
             [level.permute(0, 2, 3, 1).reshape(batch, -1, 4) for level in box_outputs],
             dim=1,
         )
-        flat_logits = logits.reshape(batch, -1)
-        top_logits, flat_indices = torch.topk(flat_logits, self.max_candidates, dim=1)
-        anchor_indices = flat_indices // self.num_classes
-        classes = flat_indices % self.num_classes
+        num_anchors = logits.shape[1]
+        if num_anchors > self.max_candidates and self.num_classes > 1:
+            # Any (anchor, class) pair in the global top-K must belong to an
+            # anchor whose best class logit is in the top-K across anchors.
+            # This cuts TopK input size ~9x (4.4M -> 49k + 450k) identically.
+            anchor_max = logits.amax(dim=-1)
+            _, top_anchors = torch.topk(anchor_max, self.max_candidates, dim=1)
+            sub_logits = torch.gather(
+                logits,
+                1,
+                top_anchors.unsqueeze(-1).expand(-1, -1, self.num_classes),
+            )
+            top_logits, sub_flat = torch.topk(
+                sub_logits.reshape(batch, -1), self.max_candidates, dim=1
+            )
+            sub_anchor_idx = torch.div(
+                sub_flat, self.num_classes, rounding_mode="trunc"
+            )
+            # Avoid ONNX Mod on integer indices (zeroed by QNN HTP); sub_flat >= 0.
+            classes = sub_flat - sub_anchor_idx * self.num_classes
+            anchor_indices = torch.gather(top_anchors, 1, sub_anchor_idx)
+        else:
+            flat_logits = logits.reshape(batch, -1)
+            top_logits, flat_indices = torch.topk(
+                flat_logits, self.max_candidates, dim=1
+            )
+            anchor_indices = torch.div(
+                flat_indices, self.num_classes, rounding_mode="trunc"
+            )
+            # Avoid ONNX Mod on integer indices (zeroed by QNN HTP); flat_indices >= 0.
+            classes = flat_indices - anchor_indices * self.num_classes
         regression = torch.gather(
             regression,
             1,

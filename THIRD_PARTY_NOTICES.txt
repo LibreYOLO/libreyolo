@@ -952,6 +952,23 @@ Used for: PIDNet semantic segmentation family
           redistributed by LibreYOLO.
 
 --------------------------------------------------------------------
+DDRNet (ydhongHIT)
+--------------------------------------------------------------------
+Source: https://github.com/ydhongHIT/DDRNet
+        pinned commit de0db317c5af4b0946231f475cf74ca4f51b8ac2
+        (segmentation/DDRNet_23_slim.py, DDRNet_23.py, DDRNet_39.py)
+License: MIT
+Copyright (c) 2020 xingkong
+Used for: DDRNet semantic segmentation family
+          (libreyolo/models/ddrnet/). Module names follow upstream so the
+          official checkpoints load after a key rename; the shared residual
+          blocks, DAPPM and head come from the PIDNet port, which inherited
+          them from DDRNet. Converted Cityscapes weights are hosted under
+          MIT on an implied basis and are trained on Cityscapes, whose
+          terms are non-commercial; see libreyolo/models/ddrnet/NOTICE and
+          weights/LICENSE_NOTICE.txt.
+
+--------------------------------------------------------------------
 SuperGradients / PP-LiteSeg
 --------------------------------------------------------------------
 Source: https://github.com/Deci-AI/super-gradients
@@ -1153,16 +1170,65 @@ Weights: Original COCO defaults retain their Apache-2.0 notices. Optional
          See weights/LICENSE_NOTICE.txt for the separate weight terms.
 
 --------------------------------------------------------------------
+LoopDVR (Intellindust-AI-Lab / Great Bay University)
+--------------------------------------------------------------------
+Source: https://github.com/Intellindust-AI-Lab/LoopDVR
+Commit: f2aba1f122029e4db757b69cd37fc5a4909db34e
+Paper:  arXiv:2611.32067 ("LoopDVR: Looped Transformer for Efficient Dense
+        Visual Recognition", 2026)
+License: Apache License 2.0 (with MIT components from Raptor and SReT;
+         2D RoPE helpers are imported from
+         libreyolo/models/deimv2/engine/backbone/dinov3/ rather than
+         re-vendored, see root NOTICE and libreyolo/models/loopdvr/NOTICE).
+Copyright (c) 2026 The LoopDVR Authors.
+Used for: LoopDVR model family (LoopDet, LoopSeg, LoopPose) inference
+          architecture and postprocessing (libreyolo/models/loopdvr/,
+          libreyolo/postprocess/loopdvr.py).
+Weights: Official v1.0 COCO release checkpoints from
+         https://github.com/Siruuui/LoopDVR/releases/tag/v1.0 are
+         licensed under Apache License 2.0. See weights/LICENSE_NOTICE.txt.
+
+--------------------------------------------------------------------
 D-FINE-seg (ArgoHA)
 --------------------------------------------------------------------
 Source: https://github.com/ArgoHA/D-FINE-seg
 License: Apache License 2.0
 Copyright (c) 2026 The D-FINE-seg Authors. All Rights Reserved.
+Commit: 87169a0 (semantic and keypoint heads)
 Used for: D-FINE instance-segmentation mask decoder/head, mask matching,
-          mask loss, and postprocess references
-          (libreyolo/models/dfine/, libreyolo/postprocess/dfine.py).
+          mask loss, and postprocess references; the dense semantic head,
+          the keypoint head and keypoint decoder, and the row-major encoder
+          position embedding of the semantic and keypoint checkpoints;
+          keypoint losses, matching cost and augmentation recipe, and the
+          semantic loss, optimizer grouping, OneCycle schedule and training
+          recipe (libreyolo/models/dfine/, libreyolo/postprocess/dfine.py,
+          libreyolo/preprocess/dfine.py, weights/convert_dfine_weights.py,
+          weights/parity_dfine_seg.py). Upstream's mosaic affine warp and
+          its box filter are not ported.
           The repository maintainer approved reuse with attribution in
           ArgoHA/D-FINE-seg#70.
+
+--------------------------------------------------------------------
+Muon optimizer (Keller Jordan, modded-nanogpt)
+--------------------------------------------------------------------
+Source: https://github.com/KellerJordan/modded-nanogpt
+License: MIT License
+Copyright (c) 2024 Keller Jordan
+Used for: the Muon update of MuonWithAuxAdam
+          (libreyolo/models/dfine/sem_trainer.py), by way of D-FINE-seg's
+          dfine_seg/model/muon.py, which adapts the modded-nanogpt
+          single-device reference.
+
+--------------------------------------------------------------------
+Adan optimizer (sail-sg)
+--------------------------------------------------------------------
+Source: https://github.com/sail-sg/Adan
+License: Apache License 2.0
+Copyright 2022 Garena Online Private Limited
+Used for: the Adan update of MuonWithAuxAdam
+          (libreyolo/models/dfine/sem_trainer.py), by way of D-FINE-seg's
+          dfine_seg/model/muon.py, which follows the sail-sg single-tensor
+          reference.
 
 --------------------------------------------------------------------
 Dome-DETR (RicePasteM)
@@ -4031,3 +4097,42 @@ Weight license: upstream publishes no separate weight licence; LibreYOLO
                 disclosed interpretation, not publisher-confirmed.
 Conversion: weights/convert_unimatch_weights.py wraps the unchanged
             upstream tensors in the LibreYOLO checkpoint schema.
+
+--------------------------------------------------------------------
+Depth Pro 2 (Apple Inc.)
+--------------------------------------------------------------------
+Source: https://github.com/apple-aiml-research/ml-depth-pro-2
+Pinned commit: aa389cbb0b74341664ed663a0966c859905cd6c0
+Code license: Apple Sample Code License (see libreyolo/models/depthpro2/LICENSE
+              and libreyolo/models/depthpro2/ACKNOWLEDGEMENTS)
+Copyright (C) 2026 Apple Inc. All Rights Reserved.
+Citation: Bochkovskii, A., Delaunoy, A., Germain, H., Santos, M., Zhou, Y.,
+          Richter, S. R., and Koltun, V. "Depth Pro 2: Metric Depth Estimation
+          for Images and Videos." arXiv:2611.26603, 2026.
+Used for: Depth Pro 2 multi-view metric image & video depth family
+          (LibreDepthPro2). The encoder, DPT decoder, field-of-view estimator,
+          streaming session, network definition, and EXIF focal-length helper
+          live under libreyolo/models/depthpro2/ with verbatim LICENSE,
+          LICENSE_MODEL, ACKNOWLEDGEMENTS, and NOTICE files. Backbone
+          architectures (DINOv3 EVA presets) are instantiated with
+          pretrained=False via optional dependency timm (Apache-2.0).
+
+Weight source: Official Apple Hugging Face repositories at pinned commits:
+               apple/DepthPro2-S (903a1c1ade918831d138adcc4aedbcc8f4da0078)
+               apple/DepthPro2-B (85e67fdfb7f5b36a6f6c4495e6789d331b1d8a04)
+               apple/DepthPro2-L (849dc5461267e0bc006ec63ab46920ea1ed98702)
+               apple/DepthPro2-H (68426c789f75a7c760273e857222625b4fe69576)
+               apple/DepthPro2-focal (622659d44a2002cf9ae4333f2569afa938290d9a)
+Mirrored at:   LibreYOLO/LibreDepthPro2{s,b,l,h}-depth on Hugging Face
+               (checksum-pinned in libreyolo/models/depthpro2/convert.py,
+               accompanied by verbatim LICENSE_MODEL, NOTICE, and
+               non-commercial banners; loader prints the non-commercial
+               notice before every automatic download).
+Weight license: Apple Machine Learning Research Model License Agreement
+                (apple-amlr), Copyright (C) 2026 Apple Inc. All Rights
+                Reserved. Use and redistribution are restricted exclusively
+                to non-commercial Research Purposes (see
+                libreyolo/models/depthpro2/LICENSE_MODEL).
+Conversion: weights/convert_depthpro2_weights.py merges optional focal weights
+            under fov.* and wraps unchanged tensors in LibreYOLO v1.0 metadata;
+            weights/upload_depthpro2_hf.py publishes the HF mirrors.

@@ -76,12 +76,15 @@ and truncates file lists; `--json` emits everything.
 
 | id | severity | what |
 |---|---|---|
-| `config.missing_names` | ERROR | `names` missing or empty |
-| `config.nc_names_mismatch` | ERROR | `nc` != len(`names`) |
+| `config.missing_names` | ERROR | `names` missing or empty; a mapping with no int keys (`{a: x}`) is `config.names_not_contiguous` instead |
+| `config.names_not_contiguous` | ERROR | the raw `names` mapping keys are not the class ids `0..N-1` (gap, 1-based, bool or non-integer key, `0` and `'0'` together), read with the loader's `parse_names_keys` and reported with its message; reported instead of `config.nc_names_mismatch`, as the loader checks the keys first |
+| `config.invalid_nc` | ERROR | `nc` is not a whole number of classes (bool, negative, fractional, inf/nan, non-numeric): reported instead of `config.nc_names_mismatch`, and the class-range checks use len(`names`) |
+| `config.nc_names_mismatch` | ERROR | `nc`, read as training reads it (int, whole float or digit string, e.g. `'3'`), != len(`names`); not reported when `config.invalid_nc` or `config.names_not_contiguous` is |
 | `config.missing_split` | ERROR/WARN | `train` missing (E); `val` missing (W) |
 | `config.path_not_found` | ERROR | split dirs / list files don't exist, a configured directory contains no images (every entry of a list split is validated individually), or the split resolves to zero images (e.g. an empty .txt list) |
 | `config.duplicate_names` | WARNING | two class ids share a name |
 | (format guard) | EXIT 3 | `kpt_shape` present, or most label lines are consistently not 5-field detect rows (pose/segment/obb shapes) — exits with "supports detection datasets only" instead of flooding false syntax errors; inconsistent garbage still reports as `labels.syntax` |
+| (format guard) | EXIT 3 | `annotations:` resolves a COCO JSON file for train, val or test: exits with "COCO JSON annotations are not supported yet" (v1 checks YOLO `.txt` labels only) |
 | `files.orphan_label` | WARNING | label file with no matching image in any split |
 | `files.missing_label` | INFO | image with no label file (counted as background) |
 | `files.missing_image` | ERROR | image listed in a `.txt` split but missing on disk |
@@ -92,9 +95,9 @@ and truncates file lists; `--json` emits everything.
 
 | id | severity | what |
 |---|---|---|
-| `labels.syntax` | ERROR | fewer than 5 fields, non-numeric, NaN/inf |
-| `labels.polygon_line` | INFO | >5-field rows: accepted exactly as training accepts them (polygon extent becomes the box), but usually a segmentation export |
-| `labels.class_out_of_range` | ERROR | class id not in `[0, nc)` |
+| `labels.syntax` | ERROR | fewer than 5 fields, non-numeric, NaN/inf, or more than 5 fields without a valid polygon (odd coordinate count or fewer than 3 x,y pairs) |
+| `labels.polygon_line` | INFO | valid polygon rows (>5 fields, even coordinate count, at least 3 x,y pairs): accepted exactly as training accepts them (polygon extent becomes the box), but usually a segmentation export |
+| `labels.class_out_of_range` | ERROR | class id not in `[0, nc)`; len(`names`) stands in for a missing or invalid `nc` |
 | `labels.coords_out_of_range` | ERROR | any coord outside `[0, 1]` — classic "pixel coords exported" symptom; box partially out (center+size spills past edge) is WARNING |
 | `labels.degenerate_box` | ERROR | width or height <= 0 |
 | `labels.tiny_object` | WARNING | box smaller than ~3 px on either side *at the requested imgsz* (default 640) |
@@ -104,12 +107,15 @@ and truncates file lists; `--json` emits everything.
 | `labels.crowded_image` | INFO | images with anomalously many objects (> p99 × 3) |
 | `labels.identical_files` | WARNING | many label files byte-identical to each other (copy-paste exports) |
 
-Line parsing matches `YOLODataset._load_label()` semantics — any line with
->= 5 numeric fields is accepted (5 = box; more = polygon reduced to its
-bounding box), so a dataset that trains never gets false syntax errors from
-doctor. Doctor is stricter only in *reporting*: polygon rows surface as
-`labels.polygon_line` INFO and non-finite values are flagged even though
-training would silently consume them. When other tasks land (v2), their
+Line parsing matches `parse_yolo_label_line()`, which training
+(`YOLODataset._load_label()`) and validation both use: a line with 5
+numeric, finite fields is a box; a longer one is a polygon reduced to its
+bounding box, if it has an even coordinate count and at least 3 x,y pairs.
+Every line training drops for its format (fewer than 5 fields, non-numeric,
+NaN/inf, malformed polygon) is a `labels.syntax` error and is not counted as
+an instance, so a dataset that trains never gets false syntax errors from
+doctor. Doctor is stricter only in *reporting*: valid polygon rows surface
+as `labels.polygon_line` INFO. When other tasks land (v2), their
 checks reuse the existing parsers (`parse_yolo_pose_label_line`,
 `parse_yolo_obb_label_line`, segment ring parsing) and the task is inferred
 where unambiguous (`kpt_shape` → pose) with a `task=` override for the

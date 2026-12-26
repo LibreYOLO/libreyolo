@@ -63,6 +63,14 @@ MACOS_TARGET_OVERRIDES = {
     "coreai": "26.0",
 }
 
+# (extra, platform) -> uv --python-platform override for extras whose wheels
+# require a newer glibc than the default platform target above.
+PLATFORM_TARGET_OVERRIDES = {
+    # onnxruntime-qnn 2.x publishes manylinux_2_35_x86_64 wheels (Ubuntu 22.04+ /
+    # glibc 2.35+), matching linux-aarch64 above.
+    ("qnn", "linux-x86_64"): "x86_64-manylinux_2_35",
+}
+
 # (extra, platform, python) -> reason. Only for combinations an upstream
 # package has no build for and we cannot work around. "*" is a wildcard.
 # Prefer an environment marker in pyproject.toml that skips the dependency
@@ -158,6 +166,7 @@ def check_lock() -> str | None:
 
 def _compile(extra: str, platform: str, python: str, *options: str):
     target, extra_env = PLATFORMS[platform]
+    target = PLATFORM_TARGET_OVERRIDES.get((extra, platform), target)
     if platform.startswith("macos") and extra in MACOS_TARGET_OVERRIDES:
         extra_env = {
             **extra_env,

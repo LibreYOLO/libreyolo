@@ -8,6 +8,7 @@ from typing import Any, Callable, Generator, Iterator, List, Protocol, Tuple, Un
 import numpy as np
 
 from .general import increment_path
+from .preview import Preview
 
 logger = logging.getLogger(__name__)
 
@@ -131,8 +132,8 @@ class VideoSource:
             import cv2
         except ImportError:
             raise ImportError(
-                "Video support requires 'opencv-python'. "
-                "Install it with: pip install opencv-python"
+                "Video support requires 'opencv-python-headless'. "
+                "Install it with: pip install opencv-python-headless"
             )
 
         self._path = str(path)
@@ -235,8 +236,8 @@ class VideoWriter:
             import cv2
         except ImportError:
             raise ImportError(
-                "Video writing requires 'opencv-python'. "
-                "Install it with: pip install opencv-python"
+                "Video writing requires 'opencv-python-headless'. "
+                "Install it with: pip install opencv-python-headless"
             )
 
         self._path = str(path)
@@ -423,6 +424,8 @@ def run_video_inference(
     output_path: Union[str, None] = None,
     annotate_fn: Union[Callable, None] = None,
     progress: bool = True,
+    predict_frames_fn: Union[Callable, None] = None,
+    batch: int = 1,
 ) -> Generator:
     """Generic frame-by-frame inference loop shared by all backends.
 
@@ -442,6 +445,10 @@ def run_video_inference(
             custom annotation (e.g. tracking labels). When *None*, the frame is
             drawn with ``draw_results()``, as ``Results.plot()`` does.
         progress: Show a tqdm progress bar (frames processed, fps).
+        predict_frames_fn: Optional callable taking a list of PIL RGB images
+            and returning their ``Results`` in order. With ``batch > 1`` frames
+            are buffered and run ``batch`` at a time through it.
+        batch: Frames per ``predict_frames_fn`` call.
 
     Yields:
         ``Results`` for each processed frame.
@@ -467,6 +474,7 @@ def run_video_inference(
         desc = str(save_name)
 
     with frame_source as video_src:
+        preview = Preview() if show else None
         writers = {}
         out_paths = {}
         out_path = None
@@ -505,7 +513,7 @@ def run_video_inference(
             else None
         )
 
-        try:
+        def frames():
             for frame_item in video_src:
                 if hasattr(frame_item, "frame_bgr"):
                     frame_bgr = frame_item.frame_bgr
@@ -526,9 +534,25 @@ def run_video_inference(
                 # Convert BGR frame to PIL RGB for the model pipeline
                 frame_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
                 pil_img = Image.fromarray(frame_rgb)
+                yield pil_img, frame_idx, source_index, source_label, frame_fps
 
-                # Run model-specific inference
-                result = predict_frame_fn(pil_img)
+        def predicted():
+            # Run model-specific inference, frame by frame or ``batch`` frames per call
+            if predict_frames_fn is None or batch <= 1:
+                for item in frames():
+                    yield item, predict_frame_fn(item[0])
+                return
+            chunk = []
+            for item in frames():
+                chunk.append(item)
+                if len(chunk) == batch:
+                    yield from zip(chunk, predict_frames_fn([c[0] for c in chunk]))
+                    chunk = []
+            if chunk:
+                yield from zip(chunk, predict_frames_fn([c[0] for c in chunk]))
+
+        try:
+            for (pil_img, frame_idx, source_index, source_label, frame_fps), result in predicted():
                 result.frame_idx = frame_idx
                 if source_label is not None:
                     result.path = source_label
@@ -573,14 +597,13 @@ def run_video_inference(
                             out_paths[source_index] = current_out_path
                         writer.write_frame(annotated_bgr)
 
-                    if show:
+                    if preview is not None:
                         window_name = (
                             f"LibreYOLO: {source_label}"
                             if is_multi and source_label is not None
                             else "LibreYOLO"
                         )
-                        cv2.imshow(window_name, annotated_bgr)
-                        if cv2.waitKey(1) & 0xFF == ord("q"):
+                        if preview.show(window_name, annotated_bgr):
                             break
 
                 if pbar is not None:
@@ -596,5 +619,5 @@ def run_video_inference(
             for source_index, writer in writers.items():
                 writer.release()
                 logger.info("Video saved to %s", out_paths[source_index])
-            if show:
-                cv2.destroyAllWindows()
+            if preview is not None:
+                preview.close()

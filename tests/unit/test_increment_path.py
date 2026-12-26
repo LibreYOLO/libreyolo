@@ -120,3 +120,42 @@ def test_concurrent_mkdir_calls_get_distinct_directories(tmp_path):
         thread.join()
     assert len(set(claimed)) == workers
     assert all(path.is_dir() for path in claimed)
+
+
+def _symlink(path: Path, target: Path, *, target_is_directory: bool = False) -> Path:
+    try:
+        path.symlink_to(target, target_is_directory=target_is_directory)
+    except OSError as exc:
+        pytest.skip(f"symlinks unavailable: {exc}")
+    return path
+
+
+def _broken_symlink(path: Path) -> Path:
+    _symlink(path, path.with_name(path.name + ".missing-target"))
+    assert path.is_symlink() and not path.exists()
+    return path
+
+
+def test_broken_symlink_file_is_not_a_free_path(tmp_path):
+    _broken_symlink(tmp_path / "result.json")
+    assert increment_path(tmp_path / "result.json") == tmp_path / "result2.json"
+
+
+def test_broken_symlink_directories_are_not_free_paths(tmp_path):
+    _broken_symlink(tmp_path / "exp")
+    _broken_symlink(tmp_path / "exp2")
+    assert increment_path(tmp_path / "exp") == tmp_path / "exp3"
+
+
+def test_mkdir_skips_broken_symlink(tmp_path):
+    _broken_symlink(tmp_path / "exp")
+    result = increment_path(tmp_path / "exp", mkdir=True)
+    assert result == tmp_path / "exp2"
+    assert result.is_dir()
+
+
+def test_live_symlink_to_dotted_directory_is_not_split(tmp_path):
+    real_dir = tmp_path / "real"
+    real_dir.mkdir()
+    _symlink(tmp_path / "run.v1", real_dir, target_is_directory=True)
+    assert increment_path(tmp_path / "run.v1") == tmp_path / "run.v12"

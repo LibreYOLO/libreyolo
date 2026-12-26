@@ -1,6 +1,6 @@
 [project]
 name = "libreyolo"
-version = "1.8.0"
+version = "1.9.0"
 description = "MIT-licensed computer vision library: one Python API for YOLO, RF-DETR, RT-DETR and dozens more model families, with training and export where a family supports them."
 keywords = [
     "yolo",
@@ -28,7 +28,7 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Image Recognition",
     "Topic :: Software Development :: Libraries :: Python Modules",
 ]
-readme = "README.md"
+dynamic = ["readme"]  # the PyPI page, built from README.md by setup.py (#1057)
 requires-python = ">=3.10"
 license = "MIT"
 license-files = [
@@ -48,7 +48,9 @@ dependencies = [
     "torchvision>=0.19.0",
     "PyYAML>=6.0",
     "requests>=2.25.0",
-    "opencv-python>=4.11.0.86",
+    # 5.1.0.95 ships its macOS arm64 wheel for macOS 15+ only, so macOS 14
+    # installs build it from source; stay below it until that changes.
+    "opencv-python-headless>=4.11.0.86,<5.1",
     "mss>=9.0.1",
     "tqdm>=4.65.0",
     "pycocotools>=2.0.0",
@@ -100,6 +102,16 @@ onnx = [
     # Opset-21 runtime floor required by the embedded OpenCV Zoo LaMa graph.
     "onnxruntime>=1.18.0",
 ]
+qnn = [
+    # Qualcomm QNN (Hexagon NPU) export and inference via the ONNX Runtime QNN
+    # plugin execution provider. Ships Linux and Windows wheels for Python 3.11+
+    # only (no macOS wheels). Kept out of aggregate extras so macOS and Python
+    # 3.10 installs stay unaffected.
+    "onnx>=1.16.0; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxsim>=0.4.0; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxruntime>=1.24.1; sys_platform != 'darwin' and python_version >= '3.11'",
+    "onnxruntime-qnn>=2.0.0; sys_platform != 'darwin' and python_version >= '3.11'",
+]
 triton = [
     # HTTP/HTTPS V2 inference only. gRPC and shared-memory extras are excluded.
     "tritonclient[http]>=2.40.0",
@@ -141,6 +153,12 @@ midas = [
     # MiDaS's official ViT-L/16 and EfficientNet-Lite3 encoders. The bounded
     # 1.0 series preserves the checkpoint keys and bitwise parity validated by
     # the native port without relying on MiDaS's historical Torch Hub fetch.
+    "timm>=1.0.28,<1.1",
+]
+depthpro2 = [
+    # Depth Pro 2 builds its DINOv3 EVA ViT backbones and FoV head blocks via
+    # timm (pretrained=False). Bounded to the validated 1.0 series so checkpoint
+    # keys and FP32 outputs remain bit-identical to upstream.
     "timm>=1.0.28,<1.1",
 ]
 lora = [
@@ -298,6 +316,8 @@ mnn = [
 ncnn = [
     "pnnx",
     "ncnn",
+    # PyTorch 2.16 removed torch.jit.trace, which direct PNNX export relies on.
+    "torch<2.16",
 ]
 tflite = [
     "libreyolo[onnx]",
@@ -360,14 +380,15 @@ coreml = [
     # coremltools ships wheels for macOS and Linux x86_64 only (no Windows
     # support); CoreML models run on macOS. No release publishes Python 3.14
     # wheels yet, and its C++ source build fails without the right toolchain.
+    # PyTorch 2.16 removed torch.jit.trace, which CoreML export relies on.
     "coremltools>=8.0; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
+    "torch<2.16; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
 ]
 fiftyone = [
     # Dataset curation and prediction analysis (Apache-2.0). Deliberately kept
-    # out of `all`: fiftyone depends on opencv-python-headless while LibreYOLO
-    # depends on opencv-python, and both ship the same `cv2` module, so
-    # installing them together leaves whichever landed last in place. See
-    # docs/fiftyone.md.
+    # out of `all`: heavyweight integration kept separate. The previous cv2
+    # conflict (headless vs GUI build) is resolved now that core depends on
+    # opencv-python-headless. See docs/fiftyone.md.
     "fiftyone>=1.0.0",
     # graphql-core 3.3.0 (2026-09-27) removed graphql.execution.ExecutionContext,
     # which strawberry-graphql imports, so `import fiftyone` fails with it.
@@ -409,6 +430,7 @@ all = [
     "libreyolo[rfdetr]",
     "libreyolo[eomt]",
     "libreyolo[midas]",
+    "libreyolo[depthpro2]",
     "libreyolo[lora]",
     "libreyolo[plots]",
     "libreyolo[tensorrt]",
@@ -472,6 +494,8 @@ libreyolo = [
     "models/yolo7/*.yaml",
     "models/**/NOTICE",
     "models/**/LICENSE",
+    "models/**/LICENSE_MODEL",
+    "models/**/ACKNOWLEDGEMENTS",
     "models/**/*.md",
 ]
 
@@ -531,6 +555,12 @@ conflicts = [
     [{ extra = "executorch" }, { extra = "tflite" }],
     [{ extra = "executorch" }, { extra = "litert" }],
     [{ extra = "executorch" }, { extra = "all" }],
+
+    # coreai-torch depends on coreai-core (numpy>=2.3); onnx2tf
+    # (tflite, litert, in all) pins numpy 1.26.4 / 2.2.6.
+    [{ extra = "coreai" }, { extra = "tflite" }],
+    [{ extra = "coreai" }, { extra = "litert" }],
+    [{ extra = "coreai" }, { extra = "all" }],
 ]
 
 [tool.uv.sources]
@@ -610,6 +640,7 @@ unresolved-import = "ignore"
 [tool.pytest.ini_options]
 addopts = "-m unit"
 testpaths = ["tests"]
+tmp_path_retention_policy = "failed"
 # Only the thread method can interrupt a test wedged inside a native call, such
 # as a stalled Hugging Face download; the signal method cannot fire until
 # control returns to Python. The limit itself comes from PYTEST_TIMEOUT, which
@@ -651,6 +682,7 @@ markers = [
     "tflite: tests requiring TensorFlow Lite export",
     "paddle: tests requiring PaddlePaddle export/runtime",
     "coreml: tests requiring CoreML (macOS only)",
+    "qnn: tests requiring onnxruntime-qnn (Qualcomm QNN Execution Provider)",
     "fiftyone: tests requiring the optional FiftyOne integration (fiftyone starts a local MongoDB)",
     "yolox: tests covering the YOLOX model family",
     "yolo7: tests covering the YOLOv7 model family",
@@ -672,6 +704,7 @@ markers = [
     "fcn: tests covering the FCN semantic-segmentation family",
     "ppliteseg: tests covering the PP-LiteSeg semantic-segmentation family",
     "unet: tests covering the U-Net semantic-segmentation family",
+    "ddrnet: tests covering the DDRNet semantic-segmentation family",
     "fcos: tests covering the FCOS model family",
     "deformable_detr: tests covering the Deformable DETR model family",
     "dinodetr: tests covering the DINO-DETR model family",
@@ -682,6 +715,7 @@ markers = [
     "deimv2: tests covering the DEIMv2 model family",
     "tinyformer: tests covering the TinyFormer model family",
     "ec: tests covering the ECDet model family",
+    "loopdvr: tests covering the LoopDVR model family",
     "gtr: tests covering the GTR model family",
     "rtdetr: tests covering the RT-DETR model family",
     "riodetrv2: tests covering the RiO-DETRv2 model family",
@@ -711,6 +745,7 @@ markers = [
     "raft: tests covering the RAFT optical flow family",
     "memfof: tests covering the MEMFOF three-frame optical flow family",
     "video_depth_anything: tests covering the Video Depth Anything depth sequence family",
+    "depthpro2: tests covering the Depth Pro 2 metric image & video depth family",
     "searaft: tests covering the SEA-RAFT optical flow family",
     "flowseek: tests covering the FlowSeek optical flow family",
     "waft: tests covering the WAFT optical flow family",

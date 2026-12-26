@@ -49,8 +49,8 @@ writer/reader; hand-assembled metadata dicts drift from the schema:
   converter *after* writing and in tests.
 - `normalize_checkpoint_names(...)` / `build_class_names(...)`: names-dict
   hygiene (`dict[int, str]`, keys `0..nc-1`).
-- `load_untrusted_torch_file` vs `load_trusted_torch_file`: use the
-  untrusted loader for anything a user hands you.
+- `load_untrusted_torch_file`: the only `.pt` loader (`weights_only=True`).
+  Use it for every checkpoint read, including files LibreYOLO wrote itself.
 
 Two checkpoint shapes, one schema core:
 

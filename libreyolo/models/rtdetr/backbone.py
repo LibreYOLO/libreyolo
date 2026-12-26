@@ -285,13 +285,17 @@ class PResNet(nn.Module):
             local_rank = int(os.environ.get("LOCAL_RANK", 0)) if is_dist else 0
 
             if not is_dist or local_rank == 0:
-                state = torch.hub.load_state_dict_from_url(download_url[depth])
+                state = torch.hub.load_state_dict_from_url(
+                    download_url[depth], weights_only=True
+                )
 
             if is_dist:
                 dist.barrier()
 
             if local_rank != 0:
-                state = torch.hub.load_state_dict_from_url(download_url[depth])
+                state = torch.hub.load_state_dict_from_url(
+                    download_url[depth], weights_only=True
+                )
 
             self.load_state_dict(state)
             logger.info("Loaded PResNet%d state_dict", depth)

@@ -149,10 +149,11 @@ class FCOSClassificationHead(nn.Module):
         outputs: list[Tensor] = []
         for feature in features:
             logits = self.cls_logits(self.conv(feature))
-            batch, _, height, width = logits.shape
-            logits = logits.view(batch, -1, self.num_classes, height, width)
-            logits = logits.permute(0, 3, 4, 1, 2)
-            outputs.append(logits.reshape(batch, -1, self.num_classes))
+            batch = logits.shape[0]
+            # Bit-exact <=4D form of view(B, A, C, H, W).permute(0, 3, 4, 1, 2).reshape(B, -1, C)
+            outputs.append(
+                logits.flatten(2).transpose(1, 2).reshape(batch, -1, self.num_classes)
+            )
         return torch.cat(outputs, dim=1)
 
 
@@ -208,14 +209,14 @@ class FCOSRegressionHead(nn.Module):
             regression = nn.functional.relu(self.bbox_reg(tower))
             ctrness = self.bbox_ctrness(tower)
 
-            batch, _, height, width = regression.shape
-            regression = regression.view(batch, -1, 4, height, width)
-            regression = regression.permute(0, 3, 4, 1, 2)
-            all_regression.append(regression.reshape(batch, -1, 4))
-
-            ctrness = ctrness.view(batch, -1, 1, height, width)
-            ctrness = ctrness.permute(0, 3, 4, 1, 2)
-            all_ctrness.append(ctrness.reshape(batch, -1, 1))
+            batch = regression.shape[0]
+            # Bit-exact <=4D forms of view(B, A, C, H, W).permute(0, 3, 4, 1, 2).reshape(B, -1, C)
+            all_regression.append(
+                regression.flatten(2).transpose(1, 2).reshape(batch, -1, 4)
+            )
+            all_ctrness.append(
+                ctrness.flatten(2).transpose(1, 2).reshape(batch, -1, 1)
+            )
 
         return torch.cat(all_regression, dim=1), torch.cat(all_ctrness, dim=1)
 

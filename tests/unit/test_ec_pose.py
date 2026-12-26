@@ -193,25 +193,26 @@ class TestPoseTransforms:
 class TestPoseForwardAndPostprocess:
     @pytest.fixture(scope="class")
     def pose_model(self):
-        m = LibreEC(model_path=None, size="s", task="pose")
+        m = LibreEC(model_path=None, size="s", task="pose", device="cpu")
         m.model.eval()
         return m
 
-    def test_forward_output_shape(self, pose_model):
-        x = torch.randn(1, 3, 640, 640).to(pose_model.device)
+    @pytest.fixture(scope="class")
+    def pose_raw_output(self, pose_model):
+        x = torch.randn(1, 3, 640, 640)
         with torch.no_grad():
-            out = pose_model._forward(x)
+            return pose_model._forward(x)
+
+    def test_forward_output_shape(self, pose_raw_output):
+        out = pose_raw_output
         assert set(out) == {"pred_logits", "pred_keypoints"}
         # ECPose-s default: num_queries=60, 2-class, 17 keypoints
         assert out["pred_logits"].shape == (1, 60, 2)
         assert out["pred_keypoints"].shape == (1, 60, 34)
 
-    def test_postprocess_emits_keypoints(self, pose_model):
-        x = torch.randn(1, 3, 640, 640).to(pose_model.device)
-        with torch.no_grad():
-            raw = pose_model._forward(x)
+    def test_postprocess_emits_keypoints(self, pose_raw_output):
         det = postprocess_pose(
-            raw,
+            pose_raw_output,
             conf_thres=0.0,
             iou_thres=0.0,
             original_size=(800, 600),

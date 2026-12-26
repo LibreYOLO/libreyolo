@@ -50,6 +50,7 @@ from ...utils.predict_args import (
     normalize_predict_kwargs,
     postprocess_max_det,
 )
+from ...utils.preview import Preview
 from ...utils.results import (
     keep_source,
     AlbedoMap,
@@ -365,6 +366,10 @@ class InferenceRunner:
             stream_buffer: Keep every captured live frame instead of retaining
                 only the newest frame per camera. Buffering preserves frames but
                 can increase latency when inference is slower than capture.
+                In a source list or ``.streams`` file, video files and HTTP(S)
+                video URLs other than HLS and YouTube that report a frame
+                count always keep every selected frame: their reader waits
+                for inference, so this has no effect on them.
             vid_stride: Process every N-th video or screen frame (default: 1).
             show: If True, display annotated frames in a window (video and
                 screen sources only).
@@ -1294,7 +1299,7 @@ class InferenceRunner:
                 frame_source,
                 save_name="stream",
                 label="stream",
-                stride_divisor=1,
+                stride_divisor=max(1, int(vid_stride)),
                 save=save,
                 save_flow=save_flow,
                 arrows=arrows,
@@ -1511,6 +1516,7 @@ class InferenceRunner:
         if show:
             import cv2
 
+        preview = Preview() if show else None
         try:
             for anchor, result, original_img in self._sequence_steps(
                 items, before, after, window_options
@@ -1533,15 +1539,14 @@ class InferenceRunner:
                     # mirroring the video naming (<clip stem>_<frame idx>.flo).
                     raw_stem = f"{Path(stem).stem}_{anchor.frame_idx:06d}"
                     result.flow.save(_flow_file_path(output_path, raw_stem))
-                if show:
+                if preview is not None:
                     annotated_bgr = cv2.cvtColor(np.array(rendered), cv2.COLOR_RGB2BGR)
-                    cv2.imshow("LibreYOLO", annotated_bgr)
-                    if cv2.waitKey(1) & 0xFF == ord("q"):
+                    if preview.show("LibreYOLO", annotated_bgr):
                         break
                 yield result
         finally:
-            if show:
-                cv2.destroyAllWindows()
+            if preview is not None:
+                preview.close()
 
     def _flow_video_results(
         self,
@@ -1570,6 +1575,7 @@ class InferenceRunner:
         import cv2
 
         with frame_source as video_src:
+            preview = Preview() if show else None
             fps = float(getattr(video_src, "fps", 0.0) or 30.0) / max(1, stride_divisor)
             writer = None
             out_path = (
@@ -1622,17 +1628,15 @@ class InferenceRunner:
                                 frame_h, frame_w = annotated_bgr.shape[:2]
                                 writer = VideoWriter(out_path, fps, frame_w, frame_h)
                             writer.write_frame(annotated_bgr)
-                        if show:
-                            cv2.imshow("LibreYOLO", annotated_bgr)
-                            if cv2.waitKey(1) & 0xFF == ord("q"):
-                                break
+                        if preview is not None and preview.show("LibreYOLO", annotated_bgr):
+                            break
                     yield result
             finally:
                 if writer is not None:
                     writer.release()
                     logger.info("Video saved to %s", out_path)
-                if show:
-                    cv2.destroyAllWindows()
+                if preview is not None:
+                    preview.close()
 
     def _save_annotated_image(
         self, result: Results, original_img, save_path: Path
@@ -2483,6 +2487,11 @@ class InferenceRunner:
             raise ValueError(
                 "Tiled inference does not support oriented boxes yet. "
                 "Use non-tiled inference for OBB models."
+            )
+        if getattr(self.model, "task", "detect") == "pose":
+            raise ValueError(
+                "Tiled inference does not support pose keypoints yet. "
+                "Use non-tiled inference for pose models."
             )
         if getattr(self.model, "task", "detect") == "point":
             raise ValueError(

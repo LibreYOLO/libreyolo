@@ -19,19 +19,21 @@ _needs_onnx = pytest.mark.skipif(
 )
 
 
-def _calibration_yaml(tmp_path):
-    image_dir = tmp_path / "images" / "train"
+@pytest.fixture(scope="module")
+def _calib_yaml(tmp_path_factory):
+    root = tmp_path_factory.mktemp("yolo9_int8_calib")
+    image_dir = root / "images" / "train"
     image_dir.mkdir(parents=True)
     rng = np.random.default_rng(0)
     for idx in range(2):
         image = rng.integers(0, 256, size=(64, 64, 3), dtype=np.uint8)
         Image.fromarray(image).save(image_dir / f"{idx}.jpg")
 
-    data_yaml = tmp_path / "data.yaml"
+    data_yaml = root / "data.yaml"
     data_yaml.write_text(
         "\n".join(
             [
-                f"path: {tmp_path.as_posix()}",
+                f"path: {root.as_posix()}",
                 "train: images/train",
                 "val: images/train",
                 "nc: 2",
@@ -45,21 +47,17 @@ def _calibration_yaml(tmp_path):
     return data_yaml
 
 
-@_needs_onnx
-def test_yolo9_detect_onnx_int8_export_loads_and_predicts(tmp_path):
-    import onnx
-    import onnxruntime as ort
+@pytest.fixture(scope="module")
+def _yolo9_int8_artifacts(tmp_path_factory, _calib_yaml):
+    from libreyolo import LibreYOLO9
 
-    from libreyolo import LibreYOLO, LibreYOLO9
-
-    data_yaml = _calibration_yaml(tmp_path)
-
+    out_dir = tmp_path_factory.mktemp("yolo9_int8_out")
     model = LibreYOLO9(None, size="t", nb_classes=2, device="cpu")
     for block in model.model.head.class_convs:
         convs = [m for m in block.modules() if isinstance(m, torch.nn.Conv2d)]
         convs[-1].bias.data.fill_(4.0)
-    fp32_path = tmp_path / "LibreYOLO9t.onnx"
-    int8_path = tmp_path / "LibreYOLO9t_int8.onnx"
+    fp32_path = out_dir / "LibreYOLO9t.onnx"
+    int8_path = out_dir / "LibreYOLO9t_int8.onnx"
 
     model.export(
         "onnx",
@@ -75,8 +73,19 @@ def test_yolo9_detect_onnx_int8_export_loads_and_predicts(tmp_path):
         simplify=False,
         dynamic=False,
         int8=True,
-        data=str(data_yaml),
+        data=str(_calib_yaml),
     )
+    return model, fp32_path, int8_path, exported_int8
+
+
+@_needs_onnx
+def test_yolo9_detect_onnx_int8_export_loads_and_predicts(_yolo9_int8_artifacts):
+    import onnx
+    import onnxruntime as ort
+
+    from libreyolo import LibreYOLO
+
+    _, fp32_path, int8_path, exported_int8 = _yolo9_int8_artifacts
 
     assert exported_int8 == str(int8_path)
     assert int8_path.stat().st_size < fp32_path.stat().st_size
@@ -113,7 +122,7 @@ def _quantized_conv_names(graph):
 
 
 @_needs_onnx
-def test_yolo9_onnx_int8_keeps_the_first_conv_and_head_float(tmp_path):
+def test_yolo9_onnx_int8_keeps_the_first_conv_and_head_float(_yolo9_int8_artifacts):
     """The family's float layers stay float, as in ``model.quantize()``.
 
     Quantized class-logit convs saturate at the calibrated maximum: with a
@@ -121,20 +130,9 @@ def test_yolo9_onnx_int8_keeps_the_first_conv_and_head_float(tmp_path):
     """
     import onnx
 
-    from libreyolo import LibreYOLO9
+    _, _, int8_path, _ = _yolo9_int8_artifacts
 
-    model = LibreYOLO9(None, size="t", nb_classes=2, device="cpu")
-    path = model.export(
-        "onnx",
-        output_path=str(tmp_path / "int8.onnx"),
-        imgsz=64,
-        simplify=False,
-        dynamic=False,
-        int8=True,
-        data=str(_calibration_yaml(tmp_path)),
-    )
-
-    graph = onnx.load(path).graph
+    graph = onnx.load(str(int8_path)).graph
     convs = {node.name for node in graph.node if node.op_type == "Conv"}
     quantized = _quantized_conv_names(graph)
     float_scopes = ("/head/", "/backbone/conv0/")
@@ -153,12 +151,12 @@ def test_yolo9_onnx_int8_keeps_the_first_conv_and_head_float(tmp_path):
 
 
 @_needs_onnx
-def test_yolo9_onnx_int8_explicit_nodes_to_exclude_replace_the_default(tmp_path):
+def test_yolo9_onnx_int8_explicit_nodes_to_exclude_replace_the_default(
+    tmp_path, _yolo9_int8_artifacts, _calib_yaml
+):
     import onnx
 
-    from libreyolo import LibreYOLO9
-
-    model = LibreYOLO9(None, size="t", nb_classes=2, device="cpu")
+    model, _, _, _ = _yolo9_int8_artifacts
     path = model.export(
         "onnx",
         output_path=str(tmp_path / "int8.onnx"),
@@ -166,7 +164,7 @@ def test_yolo9_onnx_int8_explicit_nodes_to_exclude_replace_the_default(tmp_path)
         simplify=False,
         dynamic=False,
         int8=True,
-        data=str(_calibration_yaml(tmp_path)),
+        data=str(_calib_yaml),
         nodes_to_exclude=[],
     )
 
@@ -176,10 +174,12 @@ def test_yolo9_onnx_int8_explicit_nodes_to_exclude_replace_the_default(tmp_path)
 
 
 @_needs_onnx
-def test_yolo9_onnx_int8_export_with_dynamic_batch(tmp_path):
-    from libreyolo import LibreYOLO, LibreYOLO9
+def test_yolo9_onnx_int8_export_with_dynamic_batch(
+    tmp_path, _yolo9_int8_artifacts, _calib_yaml
+):
+    from libreyolo import LibreYOLO
 
-    model = LibreYOLO9(None, size="t", nb_classes=2, device="cpu")
+    model, _, _, _ = _yolo9_int8_artifacts
     path = model.export(
         "onnx",
         output_path=str(tmp_path / "int8.onnx"),
@@ -187,7 +187,7 @@ def test_yolo9_onnx_int8_export_with_dynamic_batch(tmp_path):
         simplify=False,
         dynamic=True,
         int8=True,
-        data=str(_calibration_yaml(tmp_path)),
+        data=str(_calib_yaml),
     )
 
     backend = LibreYOLO(path, device="cpu")

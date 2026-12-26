@@ -97,9 +97,13 @@ def test_disk_cache_invalidates_on_source_change(tmp_path):
     disk.enable_image_cache("disk")
     _ = disk.load_image(0)  # populate cache
 
-    time.sleep(1.1)  # ensure a newer mtime than the .npy
+    import os
+
+    img0 = tmp_path / "images" / "train" / "img0.png"
     new = np.full((40, 50, 3), 123, dtype=np.uint8)
-    Image.fromarray(new).save(tmp_path / "images" / "train" / "img0.png")
+    Image.fromarray(new).save(img0)
+    future = time.time() + 5.0
+    os.utime(img0, (future, future))
 
     fresh = _build(tmp_path)
     fresh.enable_image_cache("disk")
@@ -177,9 +181,13 @@ def test_resized_disk_cache_invalidates_on_source_change(tmp_path):
     disk.enable_image_cache("disk")
     _ = disk.load_resized_img(0)  # populate cache
 
-    time.sleep(1.1)  # ensure a newer mtime than the .npy
+    import os
+
+    img0 = tmp_path / "images" / "train" / "img0.png"
     new = np.full((40, 50, 3), 123, dtype=np.uint8)
-    Image.fromarray(new).save(tmp_path / "images" / "train" / "img0.png")
+    Image.fromarray(new).save(img0)
+    future = time.time() + 5.0
+    os.utime(img0, (future, future))
 
     fresh_ref = _build(tmp_path)
     fresh_ref.enable_image_cache(False)

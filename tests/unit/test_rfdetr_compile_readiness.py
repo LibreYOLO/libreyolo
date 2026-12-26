@@ -55,9 +55,9 @@ def test_multi_scale_sizes_share_one_dynamic_compile(nano):
     counters.clear()
     compiled = torch.compile(nano, backend="eager", dynamic=True)
     with torch.no_grad():
-        compiled(torch.randn(1, 3, 320, 320))
+        compiled(torch.randn(1, 3, 128, 128))
         frames = counters["frames"]["total"]
-        for size in (352, 416, 448):
+        for size in (160, 192):
             compiled(torch.randn(1, 3, size, size))
     assert counters["frames"]["total"] == frames
 

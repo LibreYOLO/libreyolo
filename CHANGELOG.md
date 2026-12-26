@@ -5,6 +5,150 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
+## [1.9.0] - 2026-12-26
+
+This release adds Qualcomm QNN export and `QnnBackend` for Hexagon NPUs (93 validated `(family, task)` pairs across 14 tasks), three new model families (`LibreDDRNet`, `LibreDepthPro2`, `LibreLoopDVR`), D-FINE semantic segmentation and pose (`D-FINE-seg`), 33 additional Axelera Metis sizes with multi-part chains and learned INT8 rounding, custom pixel augmentations (`train(augmentations=[...])`), safe `weights_only=True` checkpoint loading everywhere, and a switch to `opencv-python-headless` with Tkinter desktop preview fallback. Several changes break old scripts or move numbers: `opencv-python-headless` replaces `opencv-python`, `load_trusted_torch_file` is removed, dataset YAML `nc`/`names` validation is strict, `predict(tiling=True)` raises on pose models, D-FINE `-seg` preprocessing/anchors match upstream, CoreML `val()` fixes pixel scaling, and Axelera defaults to `batch=8` and per-size `calibration_fraction`. Read **Changed** and `docs/upgrading.md` before upgrading.
+
+### Highlights
+
+- **Qualcomm QNN export and `QnnBackend` for Hexagon NPUs. (#1104, #1107)**
+  `export(format="qnn")` AOT-compiles static NHWC ONNX Runtime `EPContext` binaries across 13 canonical Hexagon HTP targets (v68-v85, SC8380XP/8480XP, IQ-8275/9075, QCS6490, SA8775P) in FP16, W8A16, and opt-in W8A8 (12 detector sizes across 6 families, including mixed 8/16-bit for `RF-DETR-n`). 93 validated `(family, task)` pairs across 14 tasks (79 W8A16, 14 FP16-only), plus `QnnBackend.prepare_aihub()`/`decode_aihub()` and detection `--verify`. Install `libreyolo[qnn]` (Linux/Windows Python 3.11+; excluded from `all`).
+
+- **Three new model families and two new D-FINE task heads. (#1058, #1070, #1072, #1080, #1106)**
+  `LibreDDRNet` (`s/m/l` semantic segmentation, Cityscapes checkpoints, trainable with OHEM), `LibreDepthPro2` (`s/b/l/h` Apple metric image and video depth with bundled `FOVEstimator`, inference + zero-shot `val`, non-commercial `apple-amlr` weights), `LibreLoopDVR` (`s/m/l/x` looped-transformer detect, segment, and pose, Apache-2.0, trainable across all three tasks), and `LibreDFINE` `task="semantic"` (`n/s/m/l/x` Cityscapes) + `task="pose"` (`s` COCO 17-keypoint) ported from `ArgoHA/D-FINE-seg`.
+
+- **Axelera Metis wave 2: 33 additional measured sizes (67 to 100), multi-part chains, and learned INT8 rounding. (#1077)**
+  Adds whole-graph and multi-part Metis exports (HRNet-w32/w48, FCOS-r50, RTMDet-x, RTMDet-Ins-x, Real-ESRGAN-x2/x4, PIDNet, DDRNet, UNet-s, DeepLabV3-r50/r101, PP-LiteSeg, DexiNed-b, PicoSAM3-pico, YOLO9-E2E/P2, YOLOv1, EfficientNetV2), AdaRound-style learned INT8 rounding, default `batch=8` pipelined host execution, and Axelera exports for `LibreFaceEmbedder` and `LibrePPOCR` (mobile detector).
+
+- **Safe `weights_only=True` checkpoint loading everywhere. (#1088, #1092)**
+  Every `.pt` load across LibreYOLO enforces `weights_only=True` with scoped inert-type allowlisting (`argparse.Namespace`, `pathlib` paths), plain-data `TrainConfig` serialization, a CI AST guard, and a once-per-process `RuntimeWarning` on vulnerable PyTorch versions (`<2.10` or `2.14`). `load_trusted_torch_file` is removed.
+
+- **Custom pixel augmentations for training. (#1089, #1091)**
+  `train(augmentations=[...])` accepts OpenCV-only `Blur` and `MedianBlur` (`libreyolo.data.augment`), custom Python callables, and Albumentations `ImageOnlyTransform` pipelines on shared detection, segmentation, OBB, and pose datasets.
+
+- **Headless OpenCV core dependency with desktop preview fallback. (#1068, #1113)**
+  Core dependency switched from `opencv-python` to `opencv-python-headless>=4.11.0.86,<5.1`, resolving headless container crashes and the `libreyolo[fiftyone]` conflict while preserving `show=True` via native Cocoa/Win32 OpenCV or Pillow + Tkinter fallback.
+
+### Added
+
+#### Models and tasks
+
+- **DDRNet semantic segmentation, `LibreDDRNet` (`s`, `m`, `l` = DDRNet-23-slim, DDRNet-23, DDRNet-39). (#1058, #1070, #1077, #1104)**
+  Ported from `ydhongHIT/DDRNet` (MIT, commit `de0db317`); `weights/parity_ddrnet.py` matches upstream bit for bit (`max_abs_diff == 0.0`). `LibreDDRNets-sem.pt` and `LibreDDRNetm-sem.pt` (Cityscapes 19-class, 77.8 and 79.5 val mIoU upstream, 1024x2048 canvas) are hosted under implied MIT and carry non-commercial Cityscapes dataset terms; size `l` has no released Cityscapes checkpoint and trains from its official ImageNet-1K backbone (`LibreYOLO/LibreDDRNet{s,m,l}-imagenet`). Trainable via `DDRNetTrainer` (SGD + poly power 0.9, OHEM cross-entropy + 0.4x aux; `val_loss=True` scores main-head OHEM). Exports: ONNX (`validated`), QNN (`validated`, W8A16 v68+/FP16), OpenVINO (`available`), Axelera Metis (`available`, 3 compiled parts at 1024x2048 for `s`/`m`). Not in RF1 (detection-only); upstream mIoU was not re-measured.
+
+- **Depth Pro 2 metric image and video depth, `LibreDepthPro2` (`s`, `b`, `l`, `h`). (#1072)**
+  Native port of `apple-aiml-research/ml-depth-pro-2` (commit `aa389cbb`, Apple Sample Code License subtree) supporting single images and multi-frame video (`mode="buffered"` windowed or `mode="unbuffered"` causal KV-cache, `SEQUENCE_INPUT = True`), bundled `FOVEstimator` (`fov=True`), EXIF focal-length extraction (`use_exif=True`), and `fp32`/`fp16`/`bf16`. Mirrored checkpoints `LibreDepthPro2{s,b,l,h}-depth.pt` carry Apple's **non-commercial** `apple-amlr` license (notice printed before every download). Inference and zero-shot `val()` only; `train()` and `export()` raise `NotImplementedError`. Install `libreyolo[depthpro2]` (`timm>=1.0.28,<1.1`, included in `all`).
+
+- **LoopDVR looped-transformer detection, instance segmentation, and pose, `LibreLoopDVR` (`s`, `m`, `l`, `x`). (#1080, #1104)**
+  Ported from `Intellindust-AI-Lab/LoopDVR` (Apache-2.0, commit `f2aba1f1`; reuses in-tree 2D RoPE helpers). Bit-identical inference (`max_abs_diff == 0.0`) verified against all 12 official v1.0 Apache-2.0 COCO checkpoints (`LibreLoopDVR{s,m,l,x}[|-seg|-pose].pt`, mirrored on HF) plus raw `loop{det,seg,pose}-*.pth` auto-conversion. Trainable across all three tasks (`LoopDVRTrainer`, `LoopDVRSegTrainer`, `LoopDVRPoseTrainer` with `looped_vit.*` LR grouping); limits: `lora=True` raises, segment/pose training require native 640 `imgsz`, pose training requires single-class (`nc=1`) 17-keypoint datasets, validation loss is detect-only, not yet in RF1. ONNX, TorchScript, and QNN exports are `validated` across all three tasks.
+
+- **D-FINE-seg semantic segmentation and pose on `LibreDFINE`: `task="semantic"` and `task="pose"`. (#1106, #1104)**
+  Ports the dense semantic head (`LibreDFINE{n,s,m,l,x}-sem.pt`, Cityscapes 19-class on 1024x2048, 77.99-84.84 val mIoU upstream; non-commercial Cityscapes dataset terms) and COCO 17-keypoint pose head (`LibreDFINEs-pose.pt`, size `s` published; `n/m/l/x` unpublished) from `ArgoHA/D-FINE-seg` (Apache-2.0, commit `87169a0`; upstream YOLOv5-lineage mosaic not ported). Pose `keypoints` column 3 reports presence probability (head's separate visibility output is not exposed). Network outputs match upstream bit for bit (`weights/parity_dfine_seg.py`). Trainable via `DFINESemTrainer` (Muon + Adan + OneCycle + scale jitter) and `DFINEPoseTrainer` (detection recipe + keypoint losses/denoising/OKS validation) with explicit transfer flags (`allow_detect_to_semantic_transfer=True`, `allow_detect_to_pose_transfer=True`). Training is unit-smoke tested only; upstream accuracy numbers were not re-measured. Exports: ONNX, TorchScript, and QNN FP16-only (`validated`).
+
+#### Export, inference, training, and packaging
+
+- **Qualcomm QNN export and `QnnBackend`. (#1104, #1107)**
+  Adds `format="qnn"`, `QnnBackend` (auto-routed by `LibreYOLO("*.onnx")` via content scan), `libreyolo[qnn]` extra (`onnxruntime>=1.24.1`, `onnxruntime-qnn>=2.0.0`, Linux/Windows Python 3.11+, excluded from `all`), `libreyolo export --verify-input`, `libreyolo formats` QNN target/precision/limit reporting, and `libreyolo checks` `onnxruntime-qnn` detection. Covers 13 Hexagon HTP targets, FP16 / W8A16 / opt-in W8A8 (12 detector sizes across 6 families: `yolo9` t/s/m/c, `yolo9_e2e` t/s/m/c, `picodet` l, `ppyoloe` s, `yolonas` s, and mixed 8/16-bit `rfdetr` n on HTP v69+), 93 validated `(family, task)` pairs across 14 tasks (79 W8A16: 67 v68+, 12 v69+; 14 FP16-only), 5 `available`, and `QnnBackend.prepare_aihub()`/`decode_aihub()` for single images or lists. Static shapes only; `nms=True` rejected; `--verify` supports detection only; physical RB3 Gen 2 (`qcs6490`) rejects `RF-DETR-n` W8A16/W8A8 due to `QNN_COMMON_ERROR_MEM_ALLOC`.
+
+- **Axelera Metis wave 2, plus UNet ONNX and DDRNet ONNX/OpenVINO exports. (#1077)**
+  Expands `docs/axelera.md` from 67 to 100 measured sizes (`support.py`: 23 validated / 14 available / 44 blocked). Adds multi-part Metis chains (`HRNet-w32` validated and `w48` supported in 14 parts, `FCOS-r50` 6 parts, `RTMDet-x` 4 parts, `RTMDet-Ins-x` 6 parts, `Real-ESRGAN-x2` and `x4` validated in 3 parts, `PIDNet-s/m/l` 3 parts, `DDRNet-s/m` 3 parts) and whole-graph Metis exports (`YOLO9-E2E` t/s/m/c, `YOLO9-P2-s`, `YOLOv1-b`, `EfficientNetV2-b1/b2/b3`, `UNet-s`, `DeepLabV3-r50/r101`, `PP-LiteSeg-t50/b50/t75/b75`, `DexiNed-b`, `PicoSAM3-pico`). Adds AdaRound-style learned INT8 rounding (`libreyolo/export/learned_rounding.py`, `rtmdet/quantize.py`), conv+PReLU equalization (`realesrgan/quantize.py`), `AxeleraBackend` prefetch + host thread pool (`_host_map`), pipeline Metis exports for `LibreFaceEmbedder` (`component="head"|"detector"`) and `LibrePPOCR` (`t` mobile DB detector + `text_detector=` parameter), UNet ONNX (`validated`), and DDRNet ONNX (`validated`) + OpenVINO (`available`).
+
+- **CoreML export for `YOLO9-P2` and `YOLO9-E2E` (`available`) and Core AI FP16 (`half=True`). (#1066)**
+  `YOLO9-P2` and `YOLO9-E2E` export to CoreML (`nms=True` blocked for `YOLO9-P2` and unsupported for NMS-free `YOLO9-E2E`). Core AI adds FP16 compute with float32 I/O restricted to `yolo9`, `yolo9_p2`, and `yolo9_e2e`.
+
+- **Custom pixel augmentations (`train(augmentations=[...])`). (#1089, #1091)**
+  Adds `Blur` and `MedianBlur` in `libreyolo.data.augment` plus Albumentations `ImageOnlyTransform` and custom callable support for shared detection, segmentation, OBB, and pose datasets (Python API only; pixel-only; not restored on `resume` or `cfg=`; rejected on classify, semantic, VLM, VLA, and event-histogram runs). See `docs/custom_augmentations.md`.
+
+- **Public API exports.**
+  `libreyolo.__all__` adds `LibreDDRNet`, `LibreDepthPro2`, `LibreLoopDVR`, and `QnnBackend` (zero removals); `libreyolo.export.__all__` adds `QNN_TARGETS`, `QnnTarget`, `export_qnn`, `resolve_qnn_precision`, and `resolve_qnn_target`; `libreyolo.utils.serialization` adds `CheckpointLoadError` and `checkpoint_safe_globals`.
+
+- **PyPI README rendering hook (`setup.py`) and CI LPT test sharding (`tools/ci/shard_pytest.py`). (#1057, #1064, #1105)**
+  `setup.py` strips Mermaid fences to GitHub section links and rewrites relative links/images to `release` URLs for PyPI. Unit CI now uses deterministic 4-shard Linux LPT packing plus cross-OS PR `os-compat` and 3-shard macOS/Windows push coverage.
+
+### Changed
+
+- **Core OpenCV dependency switched to `opencv-python-headless>=4.11.0.86,<5.1` (no `gui` extra). (#1068, #1113)**
+  Upgrade in a fresh virtual environment if your old environment had `opencv-python` (both wheels write to `cv2`). Direct `cv2.imshow` calls may stop working; `show=True` desktop previews now run on the main thread via native Cocoa/Win32 OpenCV or Pillow + Tkinter (`python3-tk`), raising `RuntimeError` off the main thread or without a display/Tk.
+
+- **All `.pt` checkpoint loads enforce `weights_only=True`. (#1088, #1092)**
+  Legacy checkpoints containing pickled NumPy scalars or custom Python objects now raise `CheckpointLoadError` (a `pickle.UnpicklingError`) unless trusted types are registered with `torch.serialization.add_safe_globals([...])`. Loading emits a once-per-process `RuntimeWarning` on PyTorch `< 2.10` or `2.14` (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83). `TrainConfig` now serializes configs as plain Python primitives.
+
+- **PyTorch 2.16+ compatibility (`coreml` / `ncnn` extras, RF-DETR/GTR eager fallback, and TorchScript guards). (#1122)**
+  PyTorch 2.16 removed `torch.jit.trace`, `torch.jit.script`, `torch.jit.load`, and `torch.jit.save`. `libreyolo[coreml]` and `libreyolo[ncnn]` (and therefore `libreyolo[all]`) pin `torch<2.16` while core `libreyolo` stays unpinned; RF-DETR and GTR fall back to eager execution when `torch.jit.script` is absent; TorchScript, CoreML, direct PNNX NCNN, PE TorchScript, and MHR rig helpers raise a clear `RuntimeError` naming `torch<2.16` when tracing/loading APIs are missing.
+
+- **Dataset YAML `nc` and `names` validation is strict. (#1083, #1096, #1098, #1099, #1101, #1102)**
+  `load_data_config()` now raises `ValueError` before downloads and before `single_cls`/`classes` apply when `nc != len(names)`, when `nc` is not a non-negative whole number, or when `names` dict keys are not contiguous `0..N-1` (valid decimal-digit string keys normalize to sorted `int` keys). 17 family `train()` wrappers propagate `ValueError` instead of wrapping it as `FileNotFoundError`.
+
+- **Validation resolves class count from `names` when `nc` is omitted; FOMO/point label parsing is stricter. (#1074, #1075, #1076, #1100, #1103)**
+  `DetectionValidator` and `PointValidator` take explicit `nc`, then `len(names)`, then model `nc` (changing confusion matrix shape and `results.box.maps` length when `nc` is omitted), and raise `ValueError` on invalid `nc`. `FOMOYOLODataset` and `PointValidator` filter out-of-range/malformed/zero-area boxes via the shared YOLO parser, and `FOMOValidator` ignores out-of-head classes (`-100`) in loss instead of raising `IndexError`.
+
+- **Dense target mappers replace only the last exact `images` directory. (#1082, #1095)**
+  Semantic, depth, edge, normal, and flow target mappers no longer rewrite prefix-matched folders like `images_v2/` -> `masks_v2/`. Self-targeting required targets raise `FileNotFoundError`; self-targeting optional validity masks return `None`.
+
+- **YOLO label lookup replaces only the last exact `images` directory. (#1120, #1124)**
+  A dataset under another `images` directory, such as `/data/images/ds/images/train/a.jpg`, now finds its labels in `/data/images/ds/labels/train/` instead of being read as background only. Labels kept in a tree where every `images` was renamed to `labels` are no longer found, and a relative path starting with `images/` is now mapped too.
+
+- **D-FINE instance segmentation (`task="segment"`) matches upstream D-FINE-seg. (#1106)**
+  Switched from PIL bilinear to OpenCV `INTER_LINEAR` resize and regenerates decoder anchors instead of loading EMA-drifted buffers (scores move by up to 0.15 on downscaled frames; `detect` is unchanged). Non-80-class D-FINE, DEIM, EC, and LoopDVR checkpoints now stay in `.eval()` mode after head rebuild instead of `.train()`.
+
+- **CoreML `val()` and `predict()` preprocessing fixed across 6 families. (#1059, #1066, #1067, #1069)**
+  `CoreMLBackend._forward` now converts validation tensors back to canonical RGB `[0, 255]` (`* 255.0` for YOLO9/YOLO9-P2/YOLO9-E2E/RT-DETR, BGR->RGB swap for YOLOX, ImageNet un-norm + `* 255.0` for RF-DETR), `_run_inference` uses `np.rint`, and `_preprocess` uses OpenCV `INTER_LINEAR` for RT-DETR and RF-DETR.
+
+- **`predict(tiling=True)` on pose models raises `ValueError`. (#1119)**
+  Previously returned boxes with `keypoints=None` silently because tile merging keeps only boxes, scores, and classes.
+
+- **Axelera Metis default `batch=8`, per-size `calibration_fraction`, and updated recipes for 7 existing sizes. (#1077)**
+  `BaseBackend.predict` default `batch` changed from `1` to `None` (`AxeleraBackend` and `AxeleraFaceDetector` default to `8`, others `1`; `batch < 1` raises `ValueError`). `export(format="axelera")` without `fraction=` now uses each size's measured `calibration_fraction` instead of `1.0`, and `quicksrnet-m2`, `realesrgan-x4t`, `mobilenetv4-s`, `rtmdet-s`, `rtmdet-ins-s`, `ppyoloe-m`, and `ppyoloe-x` use improved quantization/rounding recipes by default.
+
+- **Video files in source lists keep every frame; live `vid_stride` videos write at `fps / vid_stride`. (#1084, #1087)**
+  Local video files and countable non-HLS/non-YouTube HTTP(S) videos in a source list or `.streams` file now backpressure to keep every selected frame instead of dropping frames, and local files open by absolute path so a file named `0` never opens a camera.
+
+- **COCO JSON splits skip filesystem image scans in `load_data_config`. (#1078, #1110)**
+  Avoids multi-minute scans on large shared image folders; `{split}_img_files` and `{split}_label_files` are no longer populated for splits backed by a COCO JSON file (LibreLabel and INT8 calibration still scan on demand).
+
+- **LibreDoctor rejects COCO JSON datasets and tightens polygon/YAML checks. (#1060, #1061, #1071, #1073, #1098, #1099, #1101, #1102)**
+  `diagnose()` raises `DoctorError` (exit 3) on COCO JSON datasets (and `BaseTrainer` suppresses the doctor tip for COCO JSON training); malformed `>5`-field rows emit `labels.syntax` instead of counting as polygons; adds `config.invalid_nc` and `config.names_not_contiguous`.
+
+- **`libreyolo train` CLI applies per-task defaults, prints `best_metric_name`, and protects local weights. (#1106, #1117, #1118)**
+  Uses `BaseModel.train_config_for_task`, warns on task-ignored augmentation options, emits `best_metric_name` in human and JSON output, stops overwriting local custom weights with default `pretrained=True`, loads explicit `resume=<path>` directly without downloading `--model`, and rejects `--model`/`--resume` family mismatches.
+
+- **Additional behavioral updates. (#1058, #1104, #1105, #1121)**
+  DomeDETR batched eval masks padded query logits with `finfo.min`; exported EfficientDet and embedded-NMS parsers round class IDs with `np.rint`; `LibrePIDNet.can_load` no longer matches bare `spp.` keys; `LibreL2CS._get_preprocess_numpy()` returns ImageNet-normalized RGB instead of raising `NotImplementedError`; `pyproject.toml` uses `dynamic = ["readme"]`.
+
+### Fixed
+
+- **Face-recognition Hub IDs (`LibreYOLO/librefacerec-*`) download into the Hugging Face cache instead of `./LibreYOLO/`. (#1065)**
+- **FP16 export preserves pending `.grad` tensors and restores caller weights on `export_coreai` failure. (#1066)**
+- **LibreLabel stays writable when parent directories merely start with `images` (e.g. `images_v2/`), and no longer exports `names: []` alongside `nc > 0`. (#1085, #1086, #1096)**
+- **A broken `transformers`/`kernels` install (`ValueError`) no longer crashes `libreyolo train` or auto-conversion for unrelated families. (#1106)**
+- **Multi-GPU classify, semantic, and V-JEPA2 fine-tuning preserve `SyncBatchNorm` across dataset-driven head rebuilds. (#1106)**
+- **`libreyolo formats --family rfdetr` works without `transformers` installed. (#1104)**
+- **`increment_path(..., mkdir=False)` treats broken symlinks as occupied paths and preserves file extensions on non-directory symlinks. (#1121)**
+- **D-FINE pose `model.save()` preserves `num_keypoints`, `keypoint_dim`, and `oks_sigmas` metadata. (#1106)**
+- **Silenced Hugging Face Hub progress bar output during `ms_deform_attn` kernel snapshot resolution (keeping CLI `--json` stdout parseable) and stopped spurious unsupported-device warnings on `OnnxBackend(device="cpu")`. (#1123)**
+
+### Removed
+
+- **`libreyolo.utils.serialization.load_trusted_torch_file` removed. (#1088, #1092)**
+  All checkpoint loading now runs through `weights_only=True` (`load_untrusted_torch_file`).
+
+### Contributors
+
+- **DJSaunders1997**: headless OpenCV core dependency switch (#1068).
+- **massimiliano1991**: PyPI README rendering build hook (#1064).
+- **noxvix**: `increment_path` broken symlink fix (#1121).
+- **Panyapat Wongdee**: reject tiled pose inference (#1119) and last-`images`-directory YOLO label path lookup (#1124).
+- **picjul**: LibreDoctor guards, strict dataset YAML and validator checks, dense target and LibreLabel path fixes, and video stream backpressure.
+- **Xuban Ceccon**: DDRNet, Depth Pro 2, LoopDVR, D-FINE-seg semantic/pose, Qualcomm QNN export/runtime, Axelera Metis wave 2, custom augmentations, safe checkpointing, CoreML/Core AI, CI sharding, CLI train fixes, and PyTorch 2.16+ compatibility.
+
+### Stats
+
+326 commits, 462 files changed, 35 merged pull requests (#1058-#1124), 23 new test modules (22 unit, 1 e2e; 48 small unit test files consolidated in #1105).
+
+```
+pip install --upgrade libreyolo
+```
+
 ## [1.8.0] - 2026-11-15
 
 This release adds Axelera Metis export for 23 families, a new optical flow task with eight families, document OCR and layout parsing (DeepSeek-OCR, PaddleOCR-VL, GLM-OCR, Falcon OCR, PP-DocLayoutV3), eleven LibreGen families (image-to-mesh, image-to-Gaussians, text-to-image, image-to-depth), InstantHMR body meshes, RiO-DETRv2 oriented boxes, grayscale training, tracking on exported models and Ultralytics-style result indexing. 53 merged pull requests (#993 to #1055). Some calls return different numbers or shapes than in 1.7.4: `results[0]` and iteration over a single-image `Results`, `val()` on several exported families, relative dataset YAML paths, `SAMPLE_IMAGE` and RF-DETR training defaults. Read **Changed** before upgrading.

@@ -25,30 +25,32 @@ from ..birefnet.nn import SwinTransformer
 
 def _image_to_patches(x: torch.Tensor) -> torch.Tensor:
     """Split a ``(B,C,2H,2W)`` image into four spatial patches per image."""
-    b, c, height, width = x.shape
+    _, _, height, width = x.shape
     if height % 2 or width % 2:
         raise ValueError("BEN2 patch splitting requires even spatial dimensions.")
     h, w = height // 2, width // 2
-    return (
-        x.reshape(b, c, 2, h, 2, w)
-        .permute(2, 4, 0, 1, 3, 5)
-        .contiguous()
-        .reshape(4 * b, c, h, w)
-    )
+    # Pure-4D split/concat (avoids 6D Reshape/Transpose which break Hexagon HTP).
+    return torch.cat(
+        (
+            x[:, :, :h, :w],
+            x[:, :, :h, w:],
+            x[:, :, h:, :w],
+            x[:, :, h:, w:],
+        ),
+        dim=0,
+    ).contiguous()
 
 
 def _patches_to_image(x: torch.Tensor) -> torch.Tensor:
     """Reassemble four spatial patches per image into ``(B,C,2H,2W)``."""
-    patch_batch, c, h, w = x.shape
+    patch_batch = x.shape[0]
     if patch_batch % 4:
         raise ValueError("BEN2 patch reassembly requires a multiple of four patches.")
-    b = patch_batch // 4
-    return (
-        x.reshape(2, 2, b, c, h, w)
-        .permute(2, 3, 0, 4, 1, 5)
-        .contiguous()
-        .reshape(b, c, 2 * h, 2 * w)
-    )
+    # Pure-4D chunk/concat inverse of _image_to_patches.
+    p0, p1, p2, p3 = x.chunk(4, dim=0)
+    top = torch.cat((p0, p1), dim=3)
+    bot = torch.cat((p2, p3), dim=3)
+    return torch.cat((top, bot), dim=2).contiguous()
 
 
 def _to_sequence(x: torch.Tensor) -> torch.Tensor:

@@ -107,15 +107,18 @@ explicit scratch initialization clears inherited weight provenance.
 Pose checkpoints additionally include:
 
 - `nc` / `names`: pose is usually single-class (`nc: 1`, `person`), but the
-  YOLO-NAS and RF-DETR pose heads also support multi-class pose over one
-  `kpt_shape` skeleton; RF-DETR can give each class fewer of its keypoints
+  YOLO-NAS, RF-DETR, and D-FINE pose heads also support multi-class pose over
+  one `kpt_shape` skeleton; RF-DETR can give each class fewer of its keypoints
   (`num_keypoints_per_class`). `nc` and `names` then describe the classes as
-  in detection. Runtime pose exports emit `scores` with
-  shape `[batch, anchors, nc]`.
+  in detection. Anchor-based pose runtime exports (YOLO-NAS, RF-DETR) emit
+  `scores` with shape `[batch, anchors, nc]`, while D-FINE pose exports emit
+  `pred_logits`, `pred_boxes`, and `pred_keypoints` (decoded `keypoints`
+  carries `x,y,presence` in source pixels).
 - `num_keypoints`: positive integer keypoint count used by the pose head.
 - `keypoint_dim`: pose label dimension from the dataset contract, either `2`
-  for `x,y` labels or `3` for `x,y,visibility` labels. Model outputs always
-  expose keypoints as `x,y,visibility`.
+  for `x,y` labels or `3` for `x,y,visibility` labels. Model outputs expose
+  keypoints as `(N, K, 3)` (third column is visibility, or keypoint presence
+  probability for D-FINE pose).
 - `oks_sigmas`: optional list of per-keypoint OKS sigmas. When omitted, loaders
   and validators use the task default for `num_keypoints`.
 - `num_keypoints_per_class`: optional list of per-class keypoint counts for
@@ -215,6 +218,19 @@ does not establish a weight license. Fine-tunes and U-Net DDP bootstrap
 checkpoints preserve these fields. Explicit scratch training clears inherited
 weight terms. Other families retain their existing flat DDP bootstrap tensors.
 
+DDRNet semantic checkpoints use the same geometry and weight-provenance fields.
+Raw imports of the two official Cityscapes artifacts are identified by SHA-256
+and get `weight_license: "MIT"`, the upstream license URL, `weight_dataset:
+"Cityscapes"` and Cityscapes class names; `weight_commercial_use` is left unset
+because the dataset terms are separate. Any other DDRNet tensor layout gets no
+weight license. Fine-tunes and DDRNet DDP bootstrap checkpoints preserve these
+fields, as for U-Net.
+
+D-FINE semantic checkpoints use the same geometry fields: `imgsz` / `imgsz_h`
+/ `imgsz_w` hold the whole-frame canvas (2048 / 1024 / 2048 for the Cityscapes
+releases), and training checkpoints add `train_imgsz_h` / `train_imgsz_w`. A
+model fine-tuned on another canvas reloads at that canvas.
+
 The schema is intentionally flat. Existing LibreYOLO checkpoints and loaders
 already use top-level keys such as `model_family`, `size`, `nc`, `names`, and
 `task`; nesting the metadata would increase migration risk before release.
@@ -229,11 +245,13 @@ convention. Exporters write `imgsz_h` and `imgsz_w` next to the legacy scalar
 silently treat the scalar as a square runtime contract.
 
 Backend support for rectangular runtime metadata is family- and format-scoped.
-YOLO9-family, HRNet, NAFNet, QuickSRNet, and Real-ESRGAN exports may use non-square
+YOLO9-family, HRNet, NAFNet, QuickSRNet, Real-ESRGAN, PP-LiteSeg, U-Net,
+DDRNet, GTR (`semantic`), and D-FINE (`semantic`) exports may use non-square
 `imgsz_h/imgsz_w` in supported runtime formats; families or formats without
 explicit rectangular support must reject the metadata instead of preprocessing
-those artifacts as square inputs. HRNet exports are fixed, batch-one, FP32
-person-crop heads: W32 accepts 256x192 and W48 accepts 384x288. The native
+those artifacts as square inputs. HRNet exports are fixed, batch-one
+person-crop heads. W32 accepts 256x192 and W48 accepts 384x288. QNN uses
+FP16 or W8A16 for these heads. Other formats retain FP32. The native
 Python runner owns person detection and crop geometry and is not embedded in
 the exported graph.
 
@@ -302,6 +320,24 @@ model's preprocessing and the logits stay bit-identical:
 
 Exports written before `norm_mean` / `norm_std` / `resize_mode` existed keep
 their family's native values through a reader-side fallback.
+
+QNN exports embed an ONNX Runtime EPContext and flat metadata in the
+`.onnx` file. The graph has a static input shape. The exporter writes
+`format="qnn"`, `input_layout` (`nhwc` by default, or `nchw`), `qnn_target`
+(canonical chip name), `qnn_soc_model`, `qnn_htp_arch` (empty for automatic
+selection), and matching `precision` and `qnn_precision` values (`fp16`,
+`w8a16` or `w8a8`). The loader uses the graph and metadata to distinguish these
+files from portable ONNX exports. Renaming a file does not change its
+backend. See [QNN export](qnn.md) for target names and precision rules.
+
+W8A8 detection exports for YOLO9, YOLO9-E2E, YOLO-NAS, PP-YOLOE and PicoDet use the
+[raw-head contract](adr/0034-npu-raw-head-export-contract.md). The flat ONNX
+keys `output_layout`, `reg_max` and `grid_cell_offset` contain scalar strings.
+`strides`, `output_names` and `output_windows` are JSON strings. The runtime
+checks the layout against the family and task, orders tensors by name and
+decodes before applying the normal detection parser. PP-YOLOE lists strides
+in descending order. YOLO9-E2E exports the one-to-one head using the YOLO9
+layout. RF-DETRn W8A8 retains its separate box and logit outputs.
 
 ExecuTorch exports write the flat metadata to a required
 `<program>.pte.json` sidecar. The v1 contract is CPU, FP32, batch 1, and a
@@ -391,6 +427,59 @@ weight scale is tensorwise rather than per-output-channel. Loaders that see
   for bit, so finalized inference matches prepared inference exactly on the
   finalizing device. This layout is the stable contract for external
   exporters and runtimes.
+
+## Loading Safety
+
+LibreYOLO opens every `.pt` file with PyTorch's safe loader
+(`torch.load(..., weights_only=True)`). The `LibreYOLO()` factory, the
+model-family classes, `train(resume=...)` and its `best.pt`/`last.pt` reads,
+the Hugging Face loader and the backbone loaders go through
+`libreyolo.utils.serialization.load_untrusted_torch_file`. A few readers of
+auxiliary weights (ReID, weight averaging, generation models, pretrained
+backbone downloads) call `torch.load(..., weights_only=True)` directly.
+
+A file can only hold tensors, plain containers and numbers, plus two inert
+types real checkpoints carry: `argparse.Namespace` (upstream RF-DETR) and
+`pathlib` paths (training checkpoints written before paths were saved as
+text). `load_untrusted_torch_file` allows those two only for a file that
+holds one, and only while it loads it; PyTorch's own safe-globals list is left
+as it was, and an ordinary load never touches it. Anything else is refused, so
+opening a file does not unpickle arbitrary objects from it.
+Checkpoints write their config as plain data: paths as text, NumPy numbers and
+arrays as Python numbers and lists, enum members as their value.
+
+The loader raises `CheckpointLoadError` (a `pickle.UnpicklingError`). Callers
+above it, such as the `LibreYOLO()` factory, may wrap it in a `RuntimeError`
+that keeps it as the cause.
+
+Limits:
+
+- The protection is PyTorch's. PyTorch before 2.10, and 2.14, have known bugs
+  that let a crafted file run code or read local files even in this mode
+  (CVE-2025-32434, CVE-2026-24747, GHSA-v32g-mr63-3j83).
+  `load_untrusted_torch_file` warns once per process on those versions. Use
+  PyTorch 2.15 or newer for files you do not trust.
+- A training checkpoint written by an earlier version is refused when its
+  settings held NumPy values or other objects (for example
+  `lr0=np.float64(0.001)`). If you trust the file, register the types it needs
+  with `torch.serialization.add_safe_globals([...])` before loading it; new
+  checkpoints do not need this.
+- PyTorch's list of allowed types is one per process. While a file that needs
+  the two inert types is loading, other `torch.load(weights_only=True)` calls
+  in the same process accept them too, and a process forked at that moment
+  keeps them allowed.
+- A TorchScript export (`.torchscript`) is a program that `torch.jit.load`
+  runs, and it has no safe mode. Only open TorchScript files you trust.
+- Some families run code from what they load by design: VLMs that need
+  `trust_remote_code` run the Python modules of a local model directory, and
+  the external 3D runtimes (DetAny3D, MoOD3D, WildDet3D) hand their config
+  and checkpoint files to the upstream project's own loader. Only point those
+  at sources you trust.
+
+A unit test opens a file that would run code when unpickled through the
+`LibreYOLO()` factory and the main model-family classes, and an AST check
+fails CI on any `torch.load` or `load_state_dict_from_url` call in
+`libreyolo/` without `weights_only=True`.
 
 ## Training Checkpoints
 

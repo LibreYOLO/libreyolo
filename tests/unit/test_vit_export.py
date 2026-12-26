@@ -29,7 +29,7 @@ def test_random_tiny_onnx_round_trip_matches_eager(tmp_path):
 
     output_path = tmp_path / "LibreViTti-cls.onnx"
     exported = eager.export(
-        format="onnx", imgsz=224, half=False, output_path=str(output_path)
+        format="onnx", imgsz=224, half=False, simplify=False, output_path=str(output_path)
     )
     session = ort.InferenceSession(exported, providers=["CPUExecutionProvider"])
     assert [output.name for output in session.get_outputs()] == ["output"]
@@ -60,7 +60,7 @@ def test_pretrained_tiny_onnx_backend_matches_native_predict(tmp_path):
 
     output_path = tmp_path / "LibreViTti-cls.onnx"
     exported = native.export(
-        format="onnx", imgsz=224, half=False, output_path=str(output_path)
+        format="onnx", imgsz=224, half=False, simplify=False, output_path=str(output_path)
     )
     backend = OnnxBackend(exported, device="cpu")
     actual_logits = backend.session.run(

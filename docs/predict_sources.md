@@ -50,10 +50,15 @@ Install the YouTube resolver only when needed:
 pip install "libreyolo[stream]"
 ```
 
-By default each capture thread keeps only its newest frame. This bounds memory
-and latency when inference is slower than capture. Set `stream_buffer=True` to
-preserve every captured frame at the cost of a growing queue and increasing
-latency.
+By default each live capture thread keeps only its newest frame. This bounds
+memory and latency when inference is slower than capture. Set
+`stream_buffer=True` to preserve every captured frame at the cost of a growing
+queue and increasing latency. This applies to webcams, RTSP/RTMP/TCP/UDP, HLS
+(`.m3u8`), and YouTube, and to HTTP(S) videos in a source list that report no
+frame count. Recorded YouTube videos and HLS playlists are read with the same
+policy, so they can still drop frames unless `stream_buffer=True`. Video files
+in a source list are read differently; see
+[Multiple cameras](#multiple-cameras).
 
 ## Multiple cameras
 
@@ -85,6 +90,17 @@ Capture is concurrent, while inference and result delivery remain ordered by
 availability. Each result carries a per-source `frame_idx`. Credentials in a
 stream URL are redacted from `result.path`.
 
+A local video file in a source list or `.streams` file is a recording, not a
+live feed: its reader waits until inference takes the previous frame, so every
+frame selected by `vid_stride` is kept with at most one queued, with or
+without `stream_buffer`. An HTTP(S) video URL other than HLS or YouTube is
+treated the same way when OpenCV reports a frame count for it; otherwise it is
+read as a live feed. The URL has to end in a video extension to be accepted in
+a source list, so a signed URL with a query string after the extension
+(`clip.mp4?sig=...`) is not recognized as a video there. A waiting reader keeps its file open until the source is
+released, so when stopping early use the source in a `with` block or call
+`release()`; for `model(..., stream=True)`, close the results generator.
+
 ## CLI
 
 The CLI enables lazy streaming automatically for live inputs. It emits one JSON
@@ -95,6 +111,11 @@ libreyolo predict source=0 model=LibreYOLO9t.pt show=true
 libreyolo predict source=rtsp://127.0.0.1:8554/camera model=LibreRFDETRn.pt
 libreyolo predict source=cameras.streams model=LibreYOLO9t.pt --json
 ```
+
+Run `show=True` on the main thread with a desktop display. Previews use
+OpenCV's Cocoa or Win32 windows when available. Other builds use Pillow and
+Tkinter (on Debian or Ubuntu, install `python3-tk` for the system Python).
+On a server without a display, use `save=True` and leave `show` off.
 
 Use `q` to stop a displayed stream or `Ctrl+C` otherwise.
 
@@ -109,13 +130,13 @@ ffmpeg -re -stream_loop -1 -i clip.mp4 -c copy -rtsp_transport tcp -f rtsp rtsp:
 ```
 
 Then consume `rtsp://127.0.0.1:8554/camera`. OpenCV must have the corresponding
-video backend enabled; the standard `opencv-python` wheels include FFmpeg.
+video backend enabled; the standard `opencv-python-headless` wheels include FFmpeg.
 
 ## Saving video output
 
 Saved videos are written as MP4. LibreYOLO tries the H.264 encoder (`avc1`)
 first and falls back to `mp4v` when the OpenCV build has no H.264 encoder,
-which is the case for the standard Linux `opencv-python` wheels. During that
+which is the case for the standard Linux `opencv-python-headless` wheels. During that
 probe, OpenCV's FFmpeg backend may print lines such as
 `h264_v4l2m2m` or `Failed to initialize VideoWriter` directly to stderr. These
 come from OpenCV and FFmpeg, not LibreYOLO, and do not indicate a failure:

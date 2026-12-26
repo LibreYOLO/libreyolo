@@ -102,11 +102,15 @@ class DINOv3STAs(nn.Module):
         hidden_dim=None,
     ):
         super(DINOv3STAs, self).__init__()
+        from .....utils.serialization import load_untrusted_torch_file
+
         if "dinov3" in name:
             self.dinov3 = DinoVisionTransformer(name=name)
             if weights_path is not None and os.path.exists(weights_path):
                 print(f"Loading ckpt from {weights_path}...")
-                self.dinov3.load_state_dict(torch.load(weights_path))
+                self.dinov3.load_state_dict(
+                    load_untrusted_torch_file(weights_path, context="DINOv3 weights")
+                )
             else:
                 print("Training DINOv3 from scratch...")
         else:
@@ -117,7 +121,9 @@ class DINOv3STAs(nn.Module):
             )
             if weights_path is not None and os.path.exists(weights_path):
                 print(f"Loading ckpt from {weights_path}...")
-                self.dinov3._model.load_state_dict(torch.load(weights_path))
+                self.dinov3._model.load_state_dict(
+                    load_untrusted_torch_file(weights_path, context="DINOv3 weights")
+                )
             else:
                 print("Training ViT-Tiny from scratch...")
 

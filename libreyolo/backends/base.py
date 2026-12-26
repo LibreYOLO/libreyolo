@@ -171,13 +171,18 @@ _RECTANGULAR_BACKEND_FAMILIES = {
     # Every PP-LiteSeg size is natively rectangular (512x1024 / 768x1536), so
     # its exported artifacts always carry a rectangular imgsz_h/imgsz_w pair.
     "ppliteseg",
+    # U-Net exports at its 1024x2048 frame or its 512x1024 training crop.
+    "unet",
+    # DDRNet evaluates whole 1024x2048 frames (direct resize, no padding).
+    "ddrnet",
     "realesrgan",
     "quicksrnet",
 }
 
 # (family, task) pairs with a rectangular runtime canvas although the family's
-# other tasks are square. GTR semantic slides square windows over 1024x2048.
-_RECTANGULAR_BACKEND_TASKS = {("gtr", "semantic")}
+# other tasks are square. GTR semantic slides square windows over 1024x2048;
+# D-FINE-seg semantic runs dense on the whole 1024x2048 frame.
+_RECTANGULAR_BACKEND_TASKS = {("gtr", "semantic"), ("dfine", "semantic")}
 
 
 def _allows_rectangular_backend(model_family, task=None) -> bool:
@@ -491,6 +496,7 @@ def _is_nms_free_family(model_family: Optional[str]) -> bool:
         "deimv2",
         "tinyformer",
         "ec",
+        "loopdvr",
         "faster_rcnn",
         "mask_rcnn",
         "lwdetr",
@@ -891,7 +897,13 @@ class BaseBackend(ABC):
                 color_format=color_format,
             )
         elif self.model_family == "fcos":
-            return self._preprocess_fcos(image, effective_imgsz, color_format)
+            return self._preprocess_fcos(
+                image,
+                effective_imgsz,
+                color_format,
+                # Fixed-shape artifacts (Axelera) take one square canvas.
+                fixed_canvas=getattr(self, "_fixed_input_hw", None) is not None,
+            )
         elif self.model_family in {"deformable_detr", "dinodetr"}:
             tensor, img, size = self._preprocess_deformable_detr(
                 image, effective_imgsz, color_format
@@ -901,7 +913,12 @@ class BaseBackend(ABC):
             return self._preprocess_centernet(image, effective_imgsz, color_format)
         elif self.model_family in ("dfine", "rtdetrv4"):
             tensor, img, size = self._preprocess_dfine(
-                image, effective_imgsz, color_format
+                image,
+                effective_imgsz,
+                color_format,
+                # The D-FINE-seg models resize as their training did.
+                cv2_resize=self.model_family == "dfine"
+                and self.task in ("segment", "pose"),
             )
             return tensor, img, size, 1.0
         elif self.model_family == "deim":
@@ -925,7 +942,7 @@ class BaseBackend(ABC):
                 image, effective_imgsz, color_format
             )
             return tensor, img, size, 1.0
-        elif self.model_family == "ec":
+        elif self.model_family in ("ec", "loopdvr"):
             tensor, img, size = self._preprocess_ec(
                 image, effective_imgsz, color_format
             )
@@ -1332,7 +1349,7 @@ class BaseBackend(ABC):
         return torch.from_numpy(chw).unsqueeze(0), img.copy(), original_size, 1.0
 
     @staticmethod
-    def _preprocess_fcos(image, input_size, color_format):
+    def _preprocess_fcos(image, input_size, color_format, fixed_canvas=False):
         """Apply the out-of-graph torchvision FCOS transform."""
         from ..models.fcos.utils import preprocess_image
 
@@ -1343,6 +1360,7 @@ class BaseBackend(ABC):
             image,
             input_size=input_h,
             color_format=color_format,
+            fixed_canvas=fixed_canvas,
         )
 
     @staticmethod
@@ -1385,15 +1403,24 @@ class BaseBackend(ABC):
         return img_tensor, original_img, original_size
 
     @staticmethod
-    def _preprocess_dfine(image, input_size, color_format):
-        """D-FINE preprocessing: plain resize + RGB + /255, no ImageNet norm."""
+    def _preprocess_dfine(image, input_size, color_format, cv2_resize=False):
+        """D-FINE preprocessing: plain resize + RGB + /255, no ImageNet norm.
+
+        ``cv2_resize`` selects OpenCV linear resampling (the D-FINE-seg
+        segment and keypoint models) instead of the PIL resize of the
+        original D-FINE.
+        """
+        from ..preprocess.dfine import preprocess_cv2_numpy
         from ..preprocess.dfine import preprocess_numpy as dfine_preprocess_numpy
 
         img = ImageLoader.load(image, color_format=color_format)
         original_size = img.size
         original_img = img.copy()
 
-        img_chw, _ = dfine_preprocess_numpy(np.array(img), input_size)
+        if cv2_resize:
+            img_chw, _ = preprocess_cv2_numpy(np.asarray(img.convert("RGB")), input_size)
+        else:
+            img_chw, _ = dfine_preprocess_numpy(np.array(img), input_size)
         img_tensor = as_batched_input(img_chw)
 
         return img_tensor, original_img, original_size
@@ -1703,6 +1730,10 @@ class BaseBackend(ABC):
                 return self._parse_dfine_segment(
                     all_outputs, orig_w, orig_h, conf, max_det=max_det
                 )
+            if self.model_family == "dfine" and self.task == "pose":
+                return self._parse_dfine_pose(
+                    all_outputs, orig_w, orig_h, conf, max_det=max_det
+                )
             boxes, scores, cls = self._parse_dfine(
                 all_outputs, orig_w, orig_h, conf, max_det=max_det
             )
@@ -1740,7 +1771,7 @@ class BaseBackend(ABC):
                 all_outputs, orig_w, orig_h, conf, max_det=max_det
             )
             return boxes, scores, cls, None
-        elif self.model_family == "ec":
+        elif self.model_family in ("ec", "loopdvr"):
             if self.task == "segment":
                 return self._parse_ec_segment(
                     all_outputs, orig_w, orig_h, conf, max_det=max_det
@@ -2201,7 +2232,7 @@ class BaseBackend(ABC):
     ):
         """Parse ``(B, 5000, 6)`` decoded EfficientDet candidates."""
         candidates = np.asarray(all_outputs[0])[0]
-        keep = (candidates[:, 4] > conf) & (candidates[:, 5] >= 0)
+        keep = (candidates[:, 4] > conf) & (candidates[:, 5] > -0.5)
         candidates = candidates[keep]
         if candidates.shape[0] == 0:
             return (
@@ -2213,7 +2244,9 @@ class BaseBackend(ABC):
         input_h, input_w = _imgsz_hw(effective_imgsz)
         boxes = candidates[:, :4].astype(np.float32, copy=True)
         scores = candidates[:, 4].astype(np.float32, copy=False)
-        class_ids = candidates[:, 5].astype(np.int64, copy=False)
+        # Class ids travel in a float column; quantized runtimes (QNN W8A16)
+        # return 2.0 as 1.9999, which truncation would turn into class 1.
+        class_ids = np.rint(candidates[:, 5]).astype(np.int64)
         boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, input_w)
         boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, input_h)
         if ratio is None or ratio <= 0:
@@ -2242,7 +2275,7 @@ class BaseBackend(ABC):
 
         boxes = det[:, :4].copy()
         scores = det[:, 4].astype(np.float32)
-        class_ids = det[:, 5].astype(np.int64)
+        class_ids = np.rint(det[:, 5]).astype(np.int64)
 
         input_h, input_w = _imgsz_hw(effective_imgsz)
         ratio, _, _, dx, dy = letterbox_geometry(
@@ -2543,7 +2576,9 @@ class BaseBackend(ABC):
             raise ValueError(
                 f"FCOS backend parsing requires a scalar/square imgsz, got {effective_imgsz}"
             )
-        resized_h, resized_w, _ = resize_dimensions(orig_h, orig_w, input_h)
+        resized_h, resized_w, _ = resize_dimensions(
+            orig_h, orig_w, input_h, getattr(self, "_fixed_input_hw", None) is not None
+        )
         boxes[:, [0, 2]] = np.clip(boxes[:, [0, 2]], 0, resized_w)
         boxes[:, [1, 3]] = np.clip(boxes[:, [1, 3]], 0, resized_h)
         boxes[:, [0, 2]] *= orig_w / resized_w
@@ -3220,6 +3255,52 @@ class BaseBackend(ABC):
             masks_out = (masks_t >= 0.5).numpy()
 
         return boxes, scores, class_ids.astype(np.int64), masks_out
+
+    def _parse_dfine_pose(self, all_outputs, orig_w, orig_h, conf, max_det=300):
+        """Parse D-FINE-seg keypoint exports the way ``postprocess_pose`` does.
+
+        Outputs are ``pred_logits`` ``[B, Q, C]`` (already rescored by the
+        keypoint quality in the graph), ``pred_boxes`` ``[B, Q, 4]`` as
+        normalized cxcywh and ``pred_keypoints`` ``[B, Q, K, 4]`` as normalized
+        x, y, then presence and visibility probabilities. Top-K over
+        (query x class), boxes clamped to the image, boxes left without area
+        dropped; keypoints are ``(N, K, 3)`` x, y in source pixels and the
+        presence probability.
+        """
+        pred_logits = all_outputs[0][0]
+        pred_boxes = all_outputs[1][0]
+        pred_keypoints = all_outputs[2][0]
+        num_keypoints = int(pred_keypoints.shape[-2])
+
+        query_idx, class_ids, scores = self._ec_topk(pred_logits, max_det=max_det)
+        boxes = self._scale_cxcywh_boxes(
+            pred_boxes[query_idx], orig_w, orig_h, clip=True
+        )
+        box_ok = np.all(boxes[:, 2:] > boxes[:, :2], axis=1)
+        keep = (scores > conf) & box_ok
+        query_idx = query_idx[keep]
+        if query_idx.size == 0:
+            return (
+                np.zeros((0, 4), dtype=np.float32),
+                np.zeros((0,), dtype=np.float32),
+                np.zeros((0,), dtype=np.int64),
+                None,
+                None,
+                np.zeros((0, num_keypoints, 3), dtype=np.float32),
+            )
+        kpts = pred_keypoints[query_idx].astype(np.float32, copy=False)
+        keypoints = np.stack(
+            (kpts[..., 0] * float(orig_w), kpts[..., 1] * float(orig_h), kpts[..., 2]),
+            axis=-1,
+        ).astype(np.float32, copy=False)
+        return (
+            boxes[keep],
+            scores[keep],
+            class_ids[keep].astype(np.int64),
+            None,
+            None,
+            keypoints,
+        )
 
     def _parse_ec_segment(
         self, all_outputs, orig_w, orig_h, conf, max_det=300
@@ -4360,6 +4441,7 @@ class BaseBackend(ABC):
                 "rtmdet",
                 "ssd",
                 "yolo9",
+                "yolo9_p2",
                 "yolonas",
                 "yolox",
             ):
@@ -4578,6 +4660,7 @@ class BaseBackend(ABC):
             "dinodetr": DeformableDETRValPreprocessor,
             "dfine": DFINEValPreprocessor,
             "ec": ECValPreprocessor,
+            "loopdvr": ECValPreprocessor,
             "efficientdet": EfficientDetValPreprocessor,
             "lwdetr": LWDETRValPreprocessor,
             "picodet": PICODETValPreprocessor,
@@ -4627,7 +4710,7 @@ class BaseBackend(ABC):
             # normalization, stride pad; the parser undoes that geometry.
             "fcos": FCOSValPreprocessor,
         }.get(self.model_family, StandardValPreprocessor)
-        if preprocessor_cls is RetinaNetValPreprocessor:
+        if preprocessor_cls in (RetinaNetValPreprocessor, FCOSValPreprocessor):
             return preprocessor_cls(
                 img_size=_imgsz_hw(img_size),
                 fixed_canvas=getattr(self, "_fixed_input_hw", None) is not None,
@@ -4981,6 +5064,16 @@ class BaseBackend(ABC):
     # =========================================================================
     # Inference pipeline
     # =========================================================================
+    #: ``predict(batch=None)`` for list, directory and video-file sources: images per
+    #: inference call. Backends whose runtime gains from a batched submission raise it.
+    default_predict_batch: int = 1
+
+    def _resolve_predict_batch(self, batch: Optional[int]) -> int:
+        if batch is None:
+            return int(self.default_predict_batch)
+        if int(batch) < 1:
+            raise ValueError(f"batch must be >= 1, got {batch}")
+        return int(batch)
 
     @staticmethod
     def _keep_source(result, original_img, source=None):
@@ -4999,22 +5092,29 @@ class BaseBackend(ABC):
         max_det: int = 300,
         color_format: str = "auto",
         save_stem: Optional[str] = None,
+        preprocessed: Optional[tuple] = None,
+        *,
+        inference_outputs: Optional[list] = None,
     ) -> Results:
         """Run inference on a single image.
 
         ``save_stem`` overrides the saved filename stem for in-memory images
-        (which have no path to derive one from).
+        (which have no path to derive one from). ``preprocessed`` is this
+        image's ``_preprocess`` result when the caller already computed it.
+        A backend with remote results may supply ``inference_outputs`` in
+        its normal ``_run_inference`` layout to reuse the same postprocessing.
         """
         image_path = image if isinstance(image, (str, Path)) else None
         effective_imgsz = self._resolve_predict_imgsz(imgsz)
 
-        input_tensor, original_img, original_size, ratio = self._preprocess(
-            image, effective_imgsz, color_format
-        )
+        if preprocessed is None:
+            preprocessed = self._preprocess(image, effective_imgsz, color_format)
+        input_tensor, original_img, original_size, ratio = preprocessed
 
-        blob = _to_blob(input_tensor)
-
-        all_outputs = self._run_inference(self._fold_channels(blob))
+        all_outputs = inference_outputs
+        if all_outputs is None:
+            blob = _to_blob(input_tensor)
+            all_outputs = self._run_inference(self._fold_channels(blob))
 
         orig_w, orig_h = original_size
         orig_shape = (orig_h, orig_w)
@@ -5309,6 +5409,34 @@ class BaseBackend(ABC):
                 **kwargs,
             )
 
+    def _map_images(self, function, images: List, stage: str = "preprocess") -> List:
+        """``[function(image) for image in images]``, in order.
+
+        ``stage`` is ``"preprocess"`` or ``"results"``. Sequential here; a
+        backend whose host steps run between device calls may spread the
+        per-image work over threads (results are unchanged).
+        """
+        return [function(image) for image in images]
+
+    def _prepare_batch(
+        self, chunk: List, imgsz: Optional[ImageSize], color_format: str
+    ) -> List:
+        """Preprocess a chunk for :meth:`_predict_batch` (``preprocessed=``).
+
+        One ``(input_tensor, original_img, original_size, ratio, image_path)``
+        tuple per image, in order.
+        """
+        effective_imgsz = self._resolve_predict_imgsz(imgsz)
+
+        def prepare(image):
+            input_tensor, original_img, original_size, ratio = self._preprocess(
+                image, effective_imgsz, color_format
+            )
+            image_path = image if isinstance(image, (str, Path)) else None
+            return (input_tensor, original_img, original_size, ratio, image_path)
+
+        return self._map_images(prepare, list(chunk))
+
     def _predict_batch(
         self,
         chunk: List,
@@ -5322,6 +5450,7 @@ class BaseBackend(ABC):
         classes: Optional[List[int]] = None,
         max_det: int = 300,
         color_format: str = "auto",
+        preprocessed: Optional[List] = None,
     ) -> List[Results]:
         """Run one stacked forward pass over a chunk of images.
 
@@ -5333,16 +5462,8 @@ class BaseBackend(ABC):
         rejects the batched call.
         """
         effective_imgsz = self._resolve_predict_imgsz(imgsz)
-
-        preprocessed = []
-        for image in chunk:
-            input_tensor, original_img, original_size, ratio = self._preprocess(
-                image, effective_imgsz, color_format
-            )
-            image_path = image if isinstance(image, (str, Path)) else None
-            preprocessed.append(
-                (input_tensor, original_img, original_size, ratio, image_path)
-            )
+        if preprocessed is None:
+            preprocessed = self._prepare_batch(chunk, imgsz, color_format)
 
         tensors = [item[0] for item in preprocessed]
         all_outputs = None
@@ -5383,16 +5504,11 @@ class BaseBackend(ABC):
                 for offset, image in enumerate(chunk)
             ]
 
-        results = []
-        for offset, (_, original_img, original_size, ratio, image_path) in enumerate(
-            preprocessed
-        ):
+        def finish(item):
+            offset, (_, original_img, original_size, ratio, image_path) = item
             per_image = [
                 np.asarray(output)[offset : offset + 1] for output in all_outputs
             ]
-            save_name = (
-                image_path if image_path is not None else f"image{start_idx + offset}"
-            )
             orig_w, orig_h = original_size
             orig_shape = (orig_h, orig_w)
 
@@ -5496,7 +5612,16 @@ class BaseBackend(ABC):
                     reading_order=self._parsed_reading_order(parsed),
                 )
 
+            return result
+
+        built = self._map_images(finish, list(enumerate(preprocessed)), stage="results")
+        results = []
+        for offset, result in enumerate(built):
+            _, original_img, _, _, image_path = preprocessed[offset]
             if save:
+                save_name = (
+                    image_path if image_path is not None else f"image{start_idx + offset}"
+                )
                 self._save_annotated(result, original_img, save_name, output_path)
             results.append(self._keep_source(result, original_img, image_path))
         return results
@@ -5525,7 +5650,7 @@ class BaseBackend(ABC):
         classes: Optional[List[int]] = None,
         max_det: int = 300,
         save: bool = False,
-        batch: int = 1,
+        batch: Optional[int] = None,
         # video parameters
         stream: bool = False,
         stream_buffer: bool = False,
@@ -5541,7 +5666,14 @@ class BaseBackend(ABC):
         ``agnostic_nms`` keeps only the highest-scoring box among boxes that
         overlap above ``iou``, whatever their classes, exactly as native
         ``predict()`` does (detect, segment, pose and OBB).
+
+        ``batch`` is how many images of a list, a directory or a video file
+        run per inference call. ``None`` takes the backend's default
+        (:attr:`default_predict_batch`: 1, or 8 on the Axelera Metis, whose
+        runtime keeps several cores busy on a batch); ``batch=1`` runs image
+        by image. Results do not depend on it.
         """
+        batch = self._resolve_predict_batch(batch)
         if agnostic_nms and check_agnostic_nms(True, getattr(self, "task", None)):
             # Re-enter with the request held in a context variable instead of
             # an argument (see _AGNOSTIC_NMS).
@@ -5599,6 +5731,7 @@ class BaseBackend(ABC):
                 show=show,
                 vid_stride=vid_stride,
                 output_path=output_path,
+                batch=batch,
             )
             if stream:
                 return gen
@@ -5792,8 +5925,13 @@ class BaseBackend(ABC):
         vid_stride: int = 1,
         output_path: Optional[str] = None,
         source_label: Optional[str] = None,
+        batch: int = 1,
     ) -> Generator[Results, None, None]:
-        """Run inference on a video file, yielding per-frame Results."""
+        """Run inference on a video file, yielding per-frame Results.
+
+        With ``batch > 1`` and a runtime that takes batched calls, frames run
+        ``batch`` at a time through :meth:`_process_in_batches` (same results).
+        """
         source_label = str(source) if source_label is None else source_label
         effective_imgsz = self._resolve_predict_imgsz(imgsz)
 
@@ -5907,6 +6045,27 @@ class BaseBackend(ABC):
         def predict_frame(pil_img):
             return self._keep_source(predict_frame_result(pil_img), pil_img)
 
+        predict_frames = None
+        if batch > 1 and self._supports_batched_inference():
+
+            def predict_frames(pil_imgs):
+                results = list(
+                    self._process_in_batches(
+                        pil_imgs,
+                        batch=len(pil_imgs),
+                        conf=conf,
+                        iou=iou,
+                        imgsz=imgsz,
+                        classes=classes,
+                        max_det=max_det,
+                        color_format="rgb",
+                    )
+                )
+                for result, pil_img in zip(results, pil_imgs):
+                    result.path = source_label
+                    self._keep_source(result, pil_img)
+                return results
+
         yield from run_video_inference(
             source,
             predict_frame,
@@ -5914,6 +6073,8 @@ class BaseBackend(ABC):
             save=save,
             show=show,
             output_path=output_path,
+            predict_frames_fn=predict_frames,
+            batch=batch,
         )
 
     def _predict_screen(

@@ -24,7 +24,10 @@ import torch.nn.functional as F  # noqa: N812
 from torch import Tensor, nn
 from torch.nn.init import constant_, xavier_uniform_
 
-from ...kernels.attention.ms_deform_attn import maybe_ms_deform_attn
+from ...kernels.attention.ms_deform_attn import (
+    maybe_ms_deform_attn,
+    ms_deform_attn_available,
+)
 from .keypoints import KEYPOINT_PRED_DIM, ConditionalQueryInitializer
 from .math import MLP
 from .tensors import _bilinear_grid_sample
@@ -662,36 +665,42 @@ class MSDeformAttn(nn.Module):
         if input_padding_mask is not None:
             value = value.masked_fill(input_padding_mask[..., None], float(0))
 
-        sampling_offsets = self.sampling_offsets(query).view(
-            batch_size, len_query, self.n_heads, self.n_levels, self.n_points, 2
-        )
-        attention_weights = self.attention_weights(query).view(
-            batch_size, len_query, self.n_heads, self.n_levels * self.n_points
+        attention_weights = F.softmax(
+            self.attention_weights(query).view(
+                batch_size, len_query, self.n_heads, self.n_levels * self.n_points
+            ),
+            -1,
         )
 
-        if reference_points.shape[-1] == 2:
-            offset_normalizer = torch.stack([input_spatial_shapes[..., 1], input_spatial_shapes[..., 0]], -1)
-            sampling_locations = (
-                reference_points[:, :, None, :, None, :]
-                + sampling_offsets / offset_normalizer[None, None, None, :, None, :]
+        if not self._export and ms_deform_attn_available():
+            sampling_offsets = self.sampling_offsets(query).view(
+                batch_size, len_query, self.n_heads, self.n_levels, self.n_points, 2
             )
-        elif reference_points.shape[-1] == 4:
-            sampling_locations = (
-                reference_points[:, :, None, :, None, :2]
-                + sampling_offsets / self.n_points * reference_points[:, :, None, :, None, 2:] * 0.5
-            )
-        else:
-            raise ValueError(
-                "Last dim of reference_points must be 2 or 4, but get {} instead.".format(reference_points.shape[-1])
-            )
-        attention_weights = F.softmax(attention_weights, -1)
-
-        if not self._export:
+            if reference_points.shape[-1] == 2:
+                offset_normalizer = torch.stack(
+                    [input_spatial_shapes[..., 1], input_spatial_shapes[..., 0]], -1
+                )
+                sampling_locations = (
+                    reference_points[:, :, None, :, None, :]
+                    + sampling_offsets / offset_normalizer[None, None, None, :, None, :]
+                )
+            elif reference_points.shape[-1] == 4:
+                sampling_locations = (
+                    reference_points[:, :, None, :, None, :2]
+                    + sampling_offsets
+                    / self.n_points
+                    * reference_points[:, :, None, :, None, 2:]
+                    * 0.5
+                )
+            else:
+                raise ValueError(
+                    "Last dim of reference_points must be 2 or 4, but get {} instead.".format(
+                        reference_points.shape[-1]
+                    )
+                )
             # Consult the accelerated slot with the classic Deformable-DETR
             # layout while ``value`` is still (bs, Len_in, d_model): one
             # zero-copy view away from the slot's (bs, Len_in, heads, c).
-            # Export mode always takes the portable core below, whose
-            # ``value_spatial_shapes_hw`` int pairs keep it traceable.
             accelerated = maybe_ms_deform_attn(
                 value.view(
                     batch_size, len_input, self.n_heads, self.d_model // self.n_heads
@@ -703,15 +712,83 @@ class MSDeformAttn(nn.Module):
             if accelerated is not None:
                 return self.output_proj(accelerated)
 
-        value = (
-            value.transpose(1, 2).contiguous().view(batch_size, self.n_heads, self.d_model // self.n_heads, len_input)
+        # Pure <=4D portable/export path (zero 5D/6D intermediate tensors so
+        # Hexagon HTP and other 4D NPU compilers avoid CPU fallbacks).
+        ref_dim = reference_points.shape[-1]
+        if ref_dim not in (2, 4):
+            raise ValueError(
+                "Last dim of reference_points must be 2 or 4, but get {} instead.".format(
+                    ref_dim
+                )
+            )
+        head_dim = self.d_model // self.n_heads
+        shapes = (
+            input_spatial_shapes_hw
+            if input_spatial_shapes_hw is not None
+            else input_spatial_shapes
         )
-        output = ms_deform_attn_core_pytorch(
-            value,
-            input_spatial_shapes,
-            sampling_locations,
-            attention_weights,
-            value_spatial_shapes_hw=input_spatial_shapes_hw,
+        value_4d = (
+            value.transpose(1, 2)
+            .contiguous()
+            .view(batch_size, self.n_heads, head_dim, len_input)
+        )
+        value_list = (
+            [value_4d]
+            if self.n_levels == 1
+            else value_4d.split([height * width for height, width in shapes], dim=3)
+        )
+        offsets_4d = self.sampling_offsets(query).reshape(
+            batch_size * len_query, self.n_heads, self.n_levels, self.n_points * 2
+        )
+        offset_normalizer = (
+            torch.stack(
+                [input_spatial_shapes[..., 1], input_spatial_shapes[..., 0]], -1
+            )
+            if ref_dim == 2
+            else None
+        )
+        sampling_value_list = []
+        for level_index, (height, width) in enumerate(shapes):
+            value_l_ = value_list[level_index].view(
+                batch_size * self.n_heads, head_dim, height, width
+            )
+            off_l = offsets_4d[:, :, level_index, :].reshape(
+                batch_size * len_query, self.n_heads, self.n_points, 2
+            )
+            ref_l = reference_points[:, :, level_index, :].reshape(
+                batch_size * len_query, 1, 1, ref_dim
+            )
+            if ref_dim == 2:
+                norm_l = offset_normalizer[level_index].reshape(1, 1, 1, 2)
+                loc_l = ref_l + off_l / norm_l
+            else:
+                loc_l = ref_l[..., :2] + off_l / self.n_points * ref_l[..., 2:] * 0.5
+            grid_l = (
+                loc_l.reshape(
+                    batch_size, len_query, self.n_heads, self.n_points * 2
+                )
+                .transpose(1, 2)
+                .reshape(batch_size * self.n_heads, len_query, self.n_points, 2)
+            )
+            sampling_grid_l_ = 2.0 * grid_l - 1.0
+            sampling_value_l_ = _bilinear_grid_sample(
+                value_l_, sampling_grid_l_, padding_mode="zeros", align_corners=False
+            )
+            sampling_value_list.append(sampling_value_l_)
+        attn_w = attention_weights.transpose(1, 2).reshape(
+            batch_size * self.n_heads, 1, len_query, self.n_levels * self.n_points
+        )
+        sampling_values = (
+            sampling_value_list[0]
+            if self.n_levels == 1
+            else torch.cat(sampling_value_list, dim=-1)
+        )
+        output = (
+            (sampling_values * attn_w)
+            .sum(-1)
+            .view(batch_size, self.n_heads * head_dim, len_query)
+            .transpose(1, 2)
+            .contiguous()
         )
         output = self.output_proj(output)
         return output

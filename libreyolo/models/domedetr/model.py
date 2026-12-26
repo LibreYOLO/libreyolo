@@ -317,8 +317,10 @@ class LibreDOMEDETR(BaseModel):
         try:
             data_config = load_data_config(data, autodownload=True)
             data = data_config.get("yaml_file", data)
+        except ValueError:
+            raise
         except Exception as e:
-            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}") from e
 
         yaml_nc = data_config.get("nc")
         yaml_names = data_config.get("names")

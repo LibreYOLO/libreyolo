@@ -17,20 +17,22 @@ def cpu_threads():
 
     import numpy as np
 
-    previous = torch.get_num_threads()
     python_rng, numpy_rng, torch_rng = (
         random.getstate(),
         np.random.get_state(),
         torch.get_rng_state(),
     )
-    torch.set_num_threads(2)
     try:
         yield
     finally:
-        torch.set_num_threads(previous)
         random.setstate(python_rng)
         np.random.set_state(numpy_rng)
         torch.set_rng_state(torch_rng)
+
+
+@pytest.fixture(scope="module")
+def _gtr_s_2cls_sd():
+    return LibreGTRModel(nb_classes=2).state_dict()
 
 
 def test_recurrence_matches_explicit_causal_sum_and_gradients():
@@ -78,10 +80,9 @@ def test_sizes_and_bidirectional_recognition(size):
     assert all(torch.isfinite(v).all() for v in out.values())
 
 
-def test_checkpoint_roundtrip_and_missing_weight_rejected(tmp_path):
-    model = LibreGTRModel(nb_classes=2)
+def test_checkpoint_roundtrip_and_missing_weight_rejected(tmp_path, _gtr_s_2cls_sd):
     ckpt = wrap_libreyolo_checkpoint(
-        model.state_dict(),
+        dict(_gtr_s_2cls_sd),
         model_family="gtr",
         size="s",
         nc=2,
@@ -95,7 +96,7 @@ def test_checkpoint_roundtrip_and_missing_weight_rejected(tmp_path):
     assert isinstance(loaded, LibreGTR)
     assert not loaded.model.training
     assert loaded.names == {0: "a", 1: "b"}
-    for key, value in model.state_dict().items():
+    for key, value in _gtr_s_2cls_sd.items():
         torch.testing.assert_close(
             value, loaded.model.state_dict()[key], rtol=0, atol=0
         )
@@ -175,6 +176,54 @@ def test_export_gate_is_stable_for_extreme_logits(monkeypatch):
     torch.testing.assert_close(actual, expected)
 
 
+def test_chunk_parallel_gla_matches_recurrent_and_exports_loop_free():
+    import io
+
+    import onnx
+
+    from libreyolo.models.gtr.attention import (
+        GatedLinearAttention,
+        _PREFER_PARALLEL_GLA,
+        _chunk_parallel_gla,
+        _recurrent_gla,
+    )
+
+    torch.manual_seed(0)
+    for shape in ((1, 64, 3, 16, 32), (1, 37, 3, 16, 32), (2, 5, 4, 8, 16)):
+        b, t, h, dk, dv = shape
+        q = torch.randn(b, t, h, dk) * 0.5
+        k = torch.randn(b, t, h, dk) * 0.5
+        v = torch.randn(b, t, h, dv) * 0.5
+        logits = torch.randn(b, t, h, dk) * 20.0 - 15.0
+        g = torch.nn.functional.logsigmoid(logits) / 16.0
+        ref = _recurrent_gla(q, k, v, g)
+        got = _chunk_parallel_gla(q, k, v, g)
+        assert torch.isfinite(got).all()
+        torch.testing.assert_close(got, ref, atol=1e-4, rtol=1e-4)
+
+    attention = GatedLinearAttention(hidden_size=64, num_heads=2).eval()
+    x = torch.randn(1, 32, 64)
+    buf = io.BytesIO()
+    token = _PREFER_PARALLEL_GLA.set(True)
+    try:
+        torch.onnx.export(attention, (x,), buf, opset_version=20, dynamo=False)
+    finally:
+        _PREFER_PARALLEL_GLA.reset(token)
+    graph = onnx.shape_inference.infer_shapes(onnx.load_from_string(buf.getvalue()))
+    op_types = {node.op_type for node in graph.graph.node}
+    assert "Loop" not in op_types
+    assert "SequenceEmpty" not in op_types
+    assert "CumSum" not in op_types
+    max_rank = max(
+        len(vi.type.tensor_type.shape.dim)
+        for vi in list(graph.graph.value_info)
+        + list(graph.graph.input)
+        + list(graph.graph.output)
+        if vi.type.tensor_type.HasField("shape")
+    )
+    assert max_rank <= 4
+
+
 @pytest.mark.parametrize(
     "size,weight_decay,backbone_lr",
     [
@@ -220,7 +269,9 @@ def test_gtr_scheduler_matches_upstream_recipe():
     assert short.update_lr(1) == pytest.approx(0.0005)
 
 
-def test_resume_restores_saved_config_then_explicit_overrides(tmp_path, monkeypatch):
+def test_resume_restores_saved_config_then_explicit_overrides(
+    tmp_path, monkeypatch, _gtr_s_2cls_sd
+):
     import yaml
 
     from libreyolo.models.gtr.trainer import GTRTrainer
@@ -236,9 +287,8 @@ def test_resume_restores_saved_config_then_explicit_overrides(tmp_path, monkeypa
             }
         )
     )
-    model = LibreGTRModel(nb_classes=2)
     checkpoint = wrap_libreyolo_checkpoint(
-        model.state_dict(),
+        _gtr_s_2cls_sd,
         model_family="gtr",
         size="s",
         nc=2,
@@ -284,7 +334,7 @@ def test_resume_restores_saved_config_then_explicit_overrides(tmp_path, monkeypa
     assert captured["source"] == str(path)
 
 
-def _saved_gtr_run_checkpoint(tmp_path, **saved_overrides):
+def _saved_gtr_run_checkpoint(tmp_path, state_dict, **saved_overrides):
     import yaml
 
     data = tmp_path / "data.yaml"
@@ -298,9 +348,8 @@ def _saved_gtr_run_checkpoint(tmp_path, **saved_overrides):
             }
         )
     )
-    model = LibreGTRModel(nb_classes=2)
     checkpoint = wrap_libreyolo_checkpoint(
-        model.state_dict(),
+        state_dict,
         model_family="gtr",
         size="s",
         nc=2,
@@ -340,10 +389,12 @@ def _capture_gtr_resume(monkeypatch):
 
 
 @pytest.mark.parametrize("saved_exist_ok", [False, True])
-def test_resume_continues_the_checkpoint_run_dir(tmp_path, monkeypatch, saved_exist_ok):
+def test_resume_continues_the_checkpoint_run_dir(
+    tmp_path, monkeypatch, _gtr_s_2cls_sd, saved_exist_ok
+):
     """The saved name is the base name (gtr_exp); resuming gtr_exp2 must not
     start gtr_exp3 or, with a saved exist_ok=True, overwrite gtr_exp."""
-    path = _saved_gtr_run_checkpoint(tmp_path, exist_ok=saved_exist_ok)
+    path = _saved_gtr_run_checkpoint(tmp_path, _gtr_s_2cls_sd, exist_ok=saved_exist_ok)
     captured = _capture_gtr_resume(monkeypatch)
 
     LibreYOLO(str(path), device="cpu").train(resume=True, device="cpu")
@@ -351,10 +402,10 @@ def test_resume_continues_the_checkpoint_run_dir(tmp_path, monkeypatch, saved_ex
     assert captured["save_dir"] == path.parent.parent
 
 
-def test_resume_exist_ok_false_starts_a_new_run(tmp_path, monkeypatch):
+def test_resume_exist_ok_false_starts_a_new_run(tmp_path, monkeypatch, _gtr_s_2cls_sd):
     """An explicit exist_ok=False resumes into a new numbered run beside the
     checkpoint's run, as the other families do."""
-    path = _saved_gtr_run_checkpoint(tmp_path)
+    path = _saved_gtr_run_checkpoint(tmp_path, _gtr_s_2cls_sd)
     captured = _capture_gtr_resume(monkeypatch)
 
     LibreYOLO(str(path), device="cpu").train(resume=True, exist_ok=False, device="cpu")
@@ -365,10 +416,10 @@ def test_resume_exist_ok_false_starts_a_new_run(tmp_path, monkeypatch):
     assert captured["save_dir"].name.startswith(run_dir.name)
 
 
-def test_resume_does_not_restore_saved_device(tmp_path, monkeypatch):
+def test_resume_does_not_restore_saved_device(tmp_path, monkeypatch, _gtr_s_2cls_sd):
     """A saved multi-GPU device never reaches the DDP launcher, which only
     reads the device passed to train(); the call's device (auto) applies."""
-    path = _saved_gtr_run_checkpoint(tmp_path, device="0,1")
+    path = _saved_gtr_run_checkpoint(tmp_path, _gtr_s_2cls_sd, device="0,1")
     captured = _capture_gtr_resume(monkeypatch)
 
     LibreYOLO(str(path), device="cpu").train(resume=True)
@@ -505,12 +556,14 @@ def test_validation_matches_prediction_pixels_and_boxes(tmp_path):
         np.testing.assert_allclose(boxes[0], [40, 40, 120, 120, 0], atol=1e-5)
 
 
-def test_resume_with_val_true_turns_validation_back_on(tmp_path, monkeypatch):
+def test_resume_with_val_true_turns_validation_back_on(
+    tmp_path, monkeypatch, _gtr_s_2cls_sd
+):
     """A run saved with val=False stores eval_interval=0; val=True on resume
     (as the CLI forwards it) must turn validation back on."""
     from libreyolo.models.gtr.config import GTRConfig
 
-    path = _saved_gtr_run_checkpoint(tmp_path, eval_interval=0)
+    path = _saved_gtr_run_checkpoint(tmp_path, _gtr_s_2cls_sd, eval_interval=0)
     captured = _capture_gtr_resume(monkeypatch)
 
     LibreYOLO(str(path), device="cpu").train(resume=True, val=True, device="cpu")

@@ -207,8 +207,10 @@ class LibreYOLO7(BaseModel):
                 allow_scripts=allow_download_scripts,
             )
             data = data_config.get("yaml_file", data)
+        except ValueError:
+            raise
         except Exception as e:
-            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}")
+            raise FileNotFoundError(f"Failed to load dataset config '{data}': {e}") from e
 
         if resume and pretrained:
             raise ValueError("pretrained transfer cannot be combined with resume=True.")

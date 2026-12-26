@@ -172,6 +172,7 @@ class PointValidator(BaseValidator):
         """Build a point-label dataloader from a YOLO data.yaml."""
         from libreyolo.data import load_data_config, get_img_files, img2label_paths
         from libreyolo.data.dataset import YOLODataset
+        from libreyolo.data.utils import resolve_dataset_nc
 
         if not self.config.data and not self.config.data_dir:
             raise ValueError(
@@ -194,7 +195,15 @@ class PointValidator(BaseValidator):
                 self.config.data,
                 allow_scripts=self.config.allow_download_scripts,
             )
-            self.nc = data_cfg.get("nc", self.nc)
+            model_nc = int(self.nc)
+            self.nc = resolve_dataset_nc(data_cfg, model_nc)
+            if model_nc != self.nc:
+                logger.warning(
+                    "Checkpoint/model class count (%d) differs from dataset class "
+                    "count (%d). Validation will continue, but metrics may be invalid.",
+                    model_nc,
+                    self.nc,
+                )
 
             split = self.config.split
             img_files_key = f"{split}_img_files"
@@ -219,11 +228,13 @@ class PointValidator(BaseValidator):
             split=self.config.split,
             img_size=img_size,
             preproc=self.val_preproc,
+            num_classes=int(self.nc),
         ) if img_files is None else YOLODataset(
             img_files=img_files,
             label_files=label_files,
             img_size=img_size,
             preproc=self.val_preproc,
+            num_classes=int(self.nc),
         )
 
         use_cuda = self.device.type == "cuda"

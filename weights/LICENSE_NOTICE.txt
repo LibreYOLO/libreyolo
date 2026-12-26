@@ -589,6 +589,21 @@ project the weights were derived from. Per-family summary:
              the Apache-2.0 license mmsegmentation declares for it. The
              Cityscapes dataset has separate terms and is not redistributed.
 
+    DDRNet (LibreDDRNet{s,m}-sem)                      MIT (implied)
+             upstream: ydhongHIT/DDRNet (MIT, commit de0db317, Copyright
+             2020 xingkong). Weights: the official DDRNet-23-slim and
+             DDRNet-23 Cityscapes checkpoints linked from the upstream README
+             (SHA-256 pinned in libreyolo/models/ddrnet/convert.py), hosted
+             under the repository's MIT license on an implied basis: upstream
+             states no separate weight terms, so this is LibreYOLO's
+             disclosed interpretation, not a publisher-confirmed license.
+             They were trained on Cityscapes, whose license restricts the
+             dataset and its derivatives to NON-COMMERCIAL use; the dataset
+             is not redistributed. The ImageNet-1K backbones used to
+             initialize training (LibreDDRNet{s,m,l}-imagenet) are byte-for-
+             byte mirrors of the upstream files on the same implied basis.
+             Upstream released no Cityscapes DDRNet-39 checkpoint.
+
     LingBot-Vision (LibreLingBotVision{s,b,l}-sem)     Apache-2.0
              upstream: robbyant/lingbot-vision (code and released backbone
              weights Apache-2.0, Copyright 2026 LingBot-Vision Contributors; backbone
@@ -1551,6 +1566,25 @@ The August 20 replacement is commit e0656d44b80ecb97ba96bb8a804a741169431e0f;
 August 24 commit 124cb0922ebe4af55c025af448312c2374210815 only renamed the file.
 See docs/provenance/edgecrafter.md for links and the chronology.
 
+
+LoopDVR COCO weights (detection, segmentation and pose; s/m/l/x)
+----------------------------------------------------------------
+License: Apache-2.0, reproduced in licenses/Apache-2.0.txt.
+Code:   https://github.com/Intellindust-AI-Lab/LoopDVR
+        (commit f2aba1f122029e4db757b69cd37fc5a4909db34e)
+Source: https://github.com/Siruuui/LoopDVR/releases/tag/v1.0
+        (formerly linked as Siruuui/LoopDVR_Weights; GitHub redirects to
+        Siruuui/LoopDVR, which carries Apache-2.0 in LICENSE)
+Assets: loopdet-{s,m,l,x}.pth, loopseg-{s,m,l,x}.pth, looppose-{s,m,l,x}.pth.
+Copyright (c) 2026 The LoopDVR Authors (Great Bay University / Intellindust AI Lab).
+
+All 12 checkpoints are COCO-trained (not Objects365). Conversion adds
+LibreYOLO v1.0 metadata without modifying learned tensors. Backbone
+distillation follows EdgeCrafter's COCO recipe from a frozen DINOv3 teacher;
+upstream releases the resulting LoopDVR checkpoints under Apache-2.0.
+Converted checkpoints: LibreYOLO/LibreLoopDVR{s,m,l,x},
+LibreYOLO/LibreLoopDVR{s,m,l,x}-seg, and LibreYOLO/LibreLoopDVR{s,m,l,x}-pose.
+
 GTR detection and pose (s/m/l/x)
 Upstream: https://huggingface.co/Phoenix8125/GTR
 Code: https://github.com/Intellindust-AI-Lab/GTR
@@ -1594,3 +1628,52 @@ The checkpoints are fine-tuned on Cityscapes. Conversion (weights/convert_gtr_se
 LibreYOLO metadata without changing learned tensors.
 Converted checkpoints: LibreYOLO/LibreGTR{s,m,l,x}-sem. Download revisions are
 listed in LibreGTR.HF_TASK_REVISIONS.
+
+Depth Pro 2 (LibreDepthPro2{s,b,l,h}-depth)            apple-amlr (non-commercial)
+Upstream code: https://github.com/apple-aiml-research/ml-depth-pro-2
+               commit aa389cbb0b74341664ed663a0966c859905cd6c0
+               (Apple Sample Code License; see libreyolo/models/depthpro2/LICENSE)
+Upstream weights: Official Apple Hugging Face repositories at pinned commits:
+               apple/DepthPro2-S (903a1c1ade918831d138adcc4aedbcc8f4da0078)
+               apple/DepthPro2-B (85e67fdfb7f5b36a6f6c4495e6789d331b1d8a04)
+               apple/DepthPro2-L (849dc5461267e0bc006ec63ab46920ea1ed98702)
+               apple/DepthPro2-H (68426c789f75a7c760273e857222625b4fe69576)
+               apple/DepthPro2-focal (622659d44a2002cf9ae4333f2569afa938290d9a)
+Apple Machine Learning Research Model is licensed under the Apple Machine
+Learning Research Model License Agreement (apple-amlr), Copyright (C) 2026
+Apple Inc. All Rights Reserved.
+Under apple-amlr (see libreyolo/models/depthpro2/LICENSE_MODEL), redistribution
+is permitted exclusively for non-commercial Research Purposes with verbatim
+license text, attribution, and modification disclosure. Converted checkpoints
+(bundling apple/DepthPro2-focal under fov.* and LibreYOLO v1.0 metadata;
+learned tensors unchanged) are mirrored on LibreYOLO's Hugging Face org:
+LibreYOLO/LibreDepthPro2{s,b,l,h}-depth (checksum-pinned in
+libreyolo/models/depthpro2/convert.py, with non-commercial notices on every
+card and before every auto-download). Downstream users are solely responsible
+for complying with apple-amlr. Conversion/upload:
+weights/convert_depthpro2_weights.py, weights/upload_depthpro2_hf.py.
+
+
+D-FINE detection (LibreDFINE{n,s,m,l,x})               Apache-2.0
+Upstream code and weights: https://github.com/Peterande/D-FINE
+Copyright (c) 2024 The D-FINE Authors. Licensed under the Apache License 2.0
+(see licenses/Apache-2.0.txt). Conversion (weights/convert_dfine_weights.py)
+wraps EMA state dicts with LibreYOLO v1.0 metadata without modifying learned
+tensors. Converted checkpoints: LibreYOLO/LibreDFINE{n,s,m,l,x}.
+
+D-FINE-seg instance segmentation, pose, and semantic segmentation
+-----------------------------------------------------------------
+Upstream code:    https://github.com/ArgoHA/D-FINE-seg (commit 87169a0)
+Upstream weights: https://huggingface.co/ArgoSA/D-FINE-seg
+License:          Apache-2.0 (reproduced in licenses/Apache-2.0.txt).
+Copyright (c) 2026 The D-FINE-seg Authors.
+Conversion (weights/convert_dfine_weights.py) wraps EMA tensors with
+LibreYOLO v1.0 metadata and drops EMA-drifted anchor buffers (rebuilt at
+inference) without modifying learned weights.
+- COCO instance segmentation (`LibreYOLO/LibreDFINE{n,s,m,l,x}-seg`): Apache-2.0.
+- COCO person pose (`LibreYOLO/LibreDFINEs-pose`, size s only): Apache-2.0.
+- Cityscapes semantic segmentation (`LibreYOLO/LibreDFINE{n,s,m,l,x}-sem`):
+  Apache-2.0 code/release trained on the Cityscapes dataset; Cityscapes terms
+  restrict dataset-derived weights to non-commercial use. Downstream users are
+  responsible for complying with Cityscapes terms (or training from scratch /
+  on a commercial dataset).

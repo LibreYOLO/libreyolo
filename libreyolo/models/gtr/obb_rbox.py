@@ -103,6 +103,18 @@ def _safe_atan2(y: torch.Tensor, x: torch.Tensor, eps: float = 1e-12) -> torch.T
     degenerate side is undefined as well, so use angle zero and stop its angle
     gradient until either component becomes non-degenerate.
     """
+    if torch.onnx.is_in_onnx_export():
+        # All callers pass non-negative first-quadrant inputs (y >= 0, x >= 0).
+        # Avoid PyTorch's ONNX atan2 lowering which computes y / x directly
+        # (dividing by zero when x == 0 and overflowing FP16 Atan on Hexagon
+        # HTP). Evaluating atan(min / max) keeps the argument strictly in [0, 1].
+        m = torch.maximum(x, y)
+        n = torch.minimum(x, y)
+        export_degenerate = m <= max(eps, 1e-6)
+        r = n / torch.where(export_degenerate, torch.ones_like(m), m)
+        ang = torch.atan(r)
+        ang = torch.where(y > x, HALF_PI - ang, ang)
+        return torch.where(export_degenerate, torch.zeros_like(ang), ang)
     degenerate = x.abs() + y.abs() <= eps
     safe_x = torch.where(degenerate, torch.ones_like(x), x)
     safe_y = torch.where(degenerate, torch.zeros_like(y), y)

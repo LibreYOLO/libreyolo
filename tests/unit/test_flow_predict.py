@@ -319,6 +319,64 @@ def test_live_source_without_stream_is_an_error():
         InferenceRunner(_StubFlowModel())(0)
 
 
+def test_live_vid_stride_scales_the_saved_video_fps(monkeypatch, tmp_path):
+    # #1084: the live source reports its raw fps and applies vid_stride itself,
+    # so the saved video divides the fps by vid_stride, as for a video file.
+    from libreyolo.models.base import inference as inference_module
+    from libreyolo.utils.source import StreamFrame
+
+    calls = {}
+
+    class FakeLiveSource:
+        fps = 30.0
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return None
+
+        def __iter__(self):
+            for i in range(3):
+                yield StreamFrame(
+                    frame_bgr=_frame(10 * i),
+                    frame_idx=3 * i,
+                    source_index=0,
+                    source_label="0",
+                    fps=10.0,
+                )
+
+    def fake_build(spec, *, vid_stride, stream_buffer):
+        calls["vid_stride"] = vid_stride
+        return FakeLiveSource()
+
+    class FakeWriter:
+        def __init__(self, path, fps, width, height):
+            calls["fps"] = fps
+
+        def write_frame(self, frame):
+            pass
+
+        def release(self):
+            pass
+
+    monkeypatch.setattr(inference_module, "build_stream_source", fake_build)
+    monkeypatch.setattr(inference_module, "VideoWriter", FakeWriter)
+    results = list(
+        InferenceRunner(_StubFlowModel())(
+            0,
+            stream=True,
+            vid_stride=3,
+            save=True,
+            output_path=str(tmp_path / "live.mp4"),
+        )
+    )
+
+    assert [r.frame_idx for r in results] == [0, 3]
+    assert calls["vid_stride"] == 3
+    assert calls["fps"] == pytest.approx(10.0)
+
+
 def test_multiple_streams_are_rejected():
     with pytest.raises(NotImplementedError, match="one live source"):
         InferenceRunner(_StubFlowModel())([0, 1], stream=True)
@@ -328,10 +386,11 @@ def test_show_previews_every_pair_of_a_sequence(monkeypatch):
     import cv2
 
     shown = []
+    monkeypatch.setattr("libreyolo.utils.preview._native_windows", lambda: True)
     monkeypatch.setattr(cv2, "imshow", lambda name, img: shown.append((name, img.shape)))
     monkeypatch.setattr(cv2, "waitKey", lambda delay: 0)
     closed = []
-    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: closed.append(True))
+    monkeypatch.setattr(cv2, "destroyWindow", lambda name: closed.append(True))
     results = InferenceRunner(_StubFlowModel())(_frames(3), show=True)
     assert len(results) == 2
     assert [name for name, _ in shown] == ["LibreYOLO", "LibreYOLO"]
@@ -342,8 +401,9 @@ def test_show_previews_every_pair_of_a_sequence(monkeypatch):
 def test_show_q_stops_the_sequence(monkeypatch):
     import cv2
 
+    monkeypatch.setattr("libreyolo.utils.preview._native_windows", lambda: True)
     monkeypatch.setattr(cv2, "imshow", lambda name, img: None)
     monkeypatch.setattr(cv2, "waitKey", lambda delay: ord("q"))
-    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
+    monkeypatch.setattr(cv2, "destroyWindow", lambda name: None)
     results = InferenceRunner(_StubFlowModel())(_frames(4), show=True)
     assert results == []

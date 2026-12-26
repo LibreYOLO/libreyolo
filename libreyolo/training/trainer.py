@@ -41,7 +41,7 @@ from ..utils.image_size import imgsz_to_hw, round_imgsz_to_stride
 from ..utils.serialization import (
     SCHEMA_VERSION,
     build_class_names,
-    load_trusted_torch_file,
+    load_untrusted_torch_file,
     validate_checkpoint_metadata,
     wrap_libreyolo_checkpoint,
 )
@@ -106,6 +106,12 @@ RECTANGULAR_TRAINING_FAMILIES = {
     # U-Net S5-D16 is natively rectangular (512x1024 Cityscapes canvas);
     # encoder stride product is 16, not 32.
     "unet": 16,
+    # DDRNet's high-resolution branch runs at stride 8 and every fusion
+    # resizes the context branch to it, so any multiple of 8 lines them up.
+    "ddrnet": 8,
+    # D-FINE-seg trains its Cityscapes semantic models on the whole 1024x2048
+    # frame; the encoder's deepest map is stride 32. Detection stays square.
+    "dfine": 32,
 }
 # Tasks each family may train on rectangularly. Detection is the historical
 # case and stays the default; a family whose rectangular support is not
@@ -113,6 +119,8 @@ RECTANGULAR_TRAINING_FAMILIES = {
 RECTANGULAR_TRAINING_TASKS = {
     "ppliteseg": frozenset({"semantic"}),
     "unet": frozenset({"semantic"}),
+    "ddrnet": frozenset({"semantic"}),
+    "dfine": frozenset({"semantic"}),
 }
 _DEFAULT_RECTANGULAR_TRAINING_TASKS = frozenset({"detect"})
 
@@ -301,10 +309,12 @@ class BaseTrainer(ABC):
         self.current_epoch = 0
         self.current_iter = 0
 
-        # Metric tracking
+        # Metric tracking. best_mAP50_95 holds the best value of the task's
+        # selection metric (mIoU, top-1, ...), named by best_metric_name.
         self.best_mAP50_95 = 0.0
         self.best_mAP50 = 0.0
         self.best_epoch = 0
+        self.best_metric_name: Optional[str] = None
         self.final_loss = 0.0
         self.epoch_losses: List[float] = []
         self.epoch_events: List[TrainEpochEvent] = []
@@ -910,6 +920,41 @@ class BaseTrainer(ABC):
         """Family-specific loader settings; other families keep their defaults."""
         return {}
 
+    def _attach_custom_augmentations(self) -> None:
+        """Hand ``config.augmentations`` to the train dataset's image loader.
+
+        The hook lives in the shared loaders (``YOLODataset``/``COCODataset``
+        ``pull_item`` and ``YOLOPoseDataset``), which the family pipelines wrap.
+        A family whose train pipeline does not go through one of them cannot
+        honor the option, so it is refused instead of silently ignored.
+        """
+        from ..data.augment.custom import validate_augmentations
+
+        entries = validate_augmentations(getattr(self.config, "augmentations", None))
+        if not entries:
+            return
+        targets = _custom_augmentation_targets(
+            getattr(getattr(self, "train_loader", None), "dataset", None)
+        )
+        if not targets:
+            family = getattr(getattr(self, "wrapper_model", None), "FAMILY", None)
+            raise ValueError(
+                f"augmentations is not supported for "
+                f"{family or type(self).__name__} training yet: its train "
+                "pipeline does not load images through the shared dataset hook."
+            )
+        if any(getattr(dataset, "input_profile", None) for dataset in targets):
+            raise ValueError(
+                "augmentations is not supported for event-histogram inputs: "
+                "the entries take RGB images, not histogram count channels."
+            )
+        for dataset in targets:
+            dataset.custom_augmentations = tuple(entries)
+        if is_main_process():
+            logger.info(
+                "Custom augmentations: %s", ", ".join(repr(e) for e in entries)
+            )
+
     def _setup_data(self):
         wrapper_task = getattr(getattr(self, "wrapper_model", None), "task", "detect")
         if wrapper_task == "classify":
@@ -1070,6 +1115,15 @@ class BaseTrainer(ABC):
         else:
             raise ValueError("Either 'data' or 'data_dir' must be specified")
 
+        # LibreDoctor reads YOLO .txt labels only. Decide here, before the
+        # mosaic wrapper hides which dataset class was picked.
+        uses_coco_json = isinstance(train_dataset, COCODataset) or (
+            bool(self.config.data)
+            and any(
+                get_coco_annotation_file(data_cfg, s) for s in ("train", "val", "test")
+            )
+        )
+
         self.config.num_classes = int(self.num_classes)
 
         mosaic_enabled = not load_obb
@@ -1155,7 +1209,7 @@ class BaseTrainer(ABC):
             _hint_task = getattr(
                 getattr(self, "wrapper_model", None), "task", "detect"
             )
-            if _hint_task == "detect" and self.config.data:
+            if _hint_task == "detect" and self.config.data and not uses_coco_json:
                 logger.info(
                     f"Tip: sanity-check your dataset for common issues first with "
                     f"`libreyolo doctor {self.config.data}`"
@@ -1209,12 +1263,7 @@ class BaseTrainer(ABC):
 
         wrapper = self.wrapper_model
         if wrapper is not None:
-            if (
-                getattr(wrapper, "nb_classes", None) != num_classes
-                and hasattr(wrapper, "_rebuild_for_new_classes")
-            ):
-                wrapper._rebuild_for_new_classes(num_classes)
-                self.model = wrapper.model.to(self.device)
+            self._rebuild_for_dataset_classes(num_classes)
             wrapper.nb_classes = num_classes
             wrapper.names = {i: name for i, name in enumerate(classes)}
 
@@ -1381,12 +1430,7 @@ class BaseTrainer(ABC):
 
         wrapper = self.wrapper_model
         if wrapper is not None:
-            if (
-                getattr(wrapper, "nb_classes", None) != num_classes
-                and hasattr(wrapper, "_rebuild_for_new_classes")
-            ):
-                wrapper._rebuild_for_new_classes(num_classes)
-                self.model = wrapper.model.to(self.device)
+            self._rebuild_for_dataset_classes(num_classes)
             wrapper.nb_classes = num_classes
             wrapper.names = dict(train_dataset.names)
 
@@ -1643,6 +1687,36 @@ class BaseTrainer(ABC):
             return {i: str(name) for i, name in enumerate(names)}
         return None
 
+    def _apply_sync_batchnorm(self) -> None:
+        """Use SyncBatchNorm under DDP when ``sync_bn=True``.
+
+        Single-GPU runs skip this regardless of the flag, so they are unchanged.
+        """
+        if getattr(self, "is_distributed", False) and getattr(
+            self.config, "sync_bn", False
+        ):
+            self.model = nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
+            if is_main_process():
+                logger.info("Converted BatchNorm to SyncBatchNorm")
+
+    def _rebuild_for_dataset_classes(self, num_classes: int) -> None:
+        """Rebuild the wrapper's head for the class count its dataset declares.
+
+        Classification and semantic trainers learn that count while building
+        their dataset, after ``setup()`` converted BatchNorm for ``sync_bn``,
+        so the replacement network is converted again here.
+        """
+        wrapper = getattr(self, "wrapper_model", None)
+        if (
+            wrapper is None
+            or getattr(wrapper, "nb_classes", None) == num_classes
+            or not hasattr(wrapper, "_rebuild_for_new_classes")
+        ):
+            return
+        wrapper._rebuild_for_new_classes(num_classes)
+        self.model = wrapper.model.to(self.device)
+        self._apply_sync_batchnorm()
+
     def _sync_wrapped_model_num_classes(self, num_classes: int) -> None:
         """Rebuild wrapper-owned heads or fail before criterion/head desync."""
         num_classes = int(num_classes)
@@ -1796,13 +1870,7 @@ class BaseTrainer(ABC):
             self.wrapper_model.device = self.device
 
         self.on_num_classes_resolved()
-
-        # SyncBatchNorm conversion: only meaningful under DDP. Single-GPU
-        # runs skip this regardless of the flag so single-GPU is unchanged.
-        if self.is_distributed and getattr(self.config, "sync_bn", False):
-            self.model = nn.SyncBatchNorm.convert_sync_batchnorm(self.model)
-            if is_main_process():
-                logger.info("Converted BatchNorm to SyncBatchNorm")
+        self._apply_sync_batchnorm()
 
         self.validate_validation_loss_config()
         self.on_setup()
@@ -1878,6 +1946,7 @@ class BaseTrainer(ABC):
         with dataset_input_channels(model_channels(self.wrapper_model)):
             self._setup_data()
         self._assert_class_balanced_honored()
+        self._attach_custom_augmentations()
 
         # DDP loader invariant: trainers that own their data pipeline must
         # shard like BaseTrainer._setup_data does (issue #484: three trainers
@@ -2403,6 +2472,7 @@ class BaseTrainer(ABC):
             "epoch_metrics": epoch_metrics,
             "best_mAP50": self.best_mAP50,
             "best_mAP50_95": self.best_mAP50_95,
+            "best_metric_name": getattr(self, "best_metric_name", None),
             "best_epoch": self.best_epoch,
             "save_dir": str(self.save_dir),
             "best_checkpoint": (
@@ -2682,6 +2752,7 @@ class BaseTrainer(ABC):
         is_best = self.best_epoch == 0 or best_metric > self.best_mAP50_95
         if is_best:
             self.best_mAP50_95 = best_metric
+            self.best_metric_name = self._best_metric_name(val_metrics)
             mAP50 = self._as_float(val_metrics.get("mAP50", 0.0))
             self.best_mAP50 = mAP50 if mAP50 is not None else 0.0
             self.best_epoch = epoch + 1
@@ -3717,7 +3788,7 @@ class BaseTrainer(ABC):
                     checkpoint_error = f"best checkpoint not found: {best_path}"
                 else:
                     try:
-                        checkpoint = load_trusted_torch_file(
+                        checkpoint = load_untrusted_torch_file(
                             best_path,
                             map_location="cpu",
                             context="precise BN best checkpoint",
@@ -4067,7 +4138,7 @@ class BaseTrainer(ABC):
         self, path: Path
     ) -> Optional[Tuple[Dict[str, torch.Tensor], float]]:
         try:
-            blob = load_trusted_torch_file(
+            blob = load_untrusted_torch_file(
                 path, map_location="cpu", context="average_best seed checkpoint"
             )
         except Exception as exc:
@@ -4285,7 +4356,7 @@ class BaseTrainer(ABC):
             raise FileNotFoundError(f"Resume checkpoint not found: {checkpoint_path}")
 
         logger.info(f"Resuming from {checkpoint_path}")
-        checkpoint = load_trusted_torch_file(
+        checkpoint = load_untrusted_torch_file(
             checkpoint_path,
             map_location=self.device,
             context="training resume checkpoint",
@@ -4395,6 +4466,7 @@ class BaseTrainer(ABC):
                 )
                 self.best_mAP50 = checkpoint.get("best_mAP50", 0.0)
                 self.best_epoch = checkpoint.get("best_epoch", 0)
+                self.best_metric_name = checkpoint_metric_key
                 logger.info(
                     f"Restored best metrics: mAP50={self.best_mAP50:.4f}, "
                     f"mAP50-95={self.best_mAP50_95:.4f} (epoch {self.best_epoch})"
@@ -4466,3 +4538,22 @@ class BaseTrainer(ABC):
         # idempotent and fast-forwards to the correct schedule position.
         if self.lr_scheduler is not None and self.train_loader is not None:
             self._initialize_scheduler_lr()
+
+
+def _custom_augmentation_targets(dataset, _depth: int = 0) -> list:
+    """Shared-loader datasets under ``dataset`` (through wrappers and subsets)."""
+    from ..data.cache import ImageCacheMixin
+    from ..data.pose_dataset import YOLOPoseDataset
+
+    if dataset is None or _depth > 8:
+        return []
+    if isinstance(dataset, (ImageCacheMixin, YOLOPoseDataset)):
+        return [dataset]
+    found = []
+    for child in getattr(dataset, "datasets", None) or ():
+        found += _custom_augmentation_targets(child, _depth + 1)
+    for attr in ("dataset", "_dataset", "base_dataset"):
+        child = getattr(dataset, attr, None)
+        if child is not None and child is not dataset:
+            found += _custom_augmentation_targets(child, _depth + 1)
+    return found

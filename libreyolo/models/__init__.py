@@ -47,6 +47,7 @@ _METADATA_CONVERSION_HELP = (
 # one2one_cv2 / one2one_cv3, current one_to_one_anchor_convs /
 # one_to_one_class_convs) must win first.
 from .ec.model import LibreEC  # noqa: E402
+from .loopdvr.model import LibreLoopDVR  # noqa: E402
 from .yolox.model import LibreYOLOX  # noqa: E402
 from .yolo9_e2e.model import LibreYOLO9E2E  # noqa: E402
 from .yolo9_p2.model import LibreYOLO9P2  # noqa: E402  (must precede LibreYOLO9: P2 checkpoints also match the base backbone/neck patterns)
@@ -124,6 +125,7 @@ from .depth_anything3.model import (  # noqa: E402,F401  (import registers famil
     LibreDepthAnything3,
 )
 from .video_depth_anything.model import LibreVideoDepthAnything  # noqa: E402,F401  (depth sequence family; can_load keyed on head.motion_modules)
+from .depthpro2.model import LibreDepthPro2  # noqa: E402,F401  (metric image/video depth; can_load keyed on encoder.reassemble + decoder.fusions.0.deconv + head.1)
 from .searaft.model import LibreSEARAFT  # noqa: E402,F401  (flow-only; can_load keyed on 6-channel cnet + init_conv + 6-channel flow_head)
 from .unimatch.model import LibreUniMatch  # noqa: E402,F401  (flow-only; can_load keyed on GMFlow feature_flow_attn + transformer)
 from .dpflow.model import LibreDPFlow  # noqa: E402,F401  (flow-only; can_load keyed on the bidirectional fnet GRUs + lowres_stem)
@@ -142,6 +144,7 @@ from .swinir.model import LibreSwinIR  # noqa: E402,F401  (restore/super-resolut
 from .fcn.model import LibreFCN  # noqa: E402,F401  (semantic-only; FCN head + embedded ResNet fingerprint)
 from .eomt.model import LibreEoMT  # noqa: E402,F401  (semantic-only; EoMT query/mask keys are unique)
 from .deeplabv3.model import LibreDeepLabv3  # noqa: E402,F401  (semantic-only; ASPP branch/project keys are unique)
+from .ddrnet.model import LibreDDRNet  # noqa: E402,F401  (semantic-only; can_load needs down3/down4 + DAPPM + layer5_ and vetoes PIDNet's pag/diff/dfm modules)
 from .pidnet.model import LibrePIDNet  # noqa: E402,F401  (semantic-only; can_load uses PIDNet fusion keys)
 from .ppliteseg.model import LibrePPLiteSeg  # noqa: E402,F401  (semantic-only; can_load needs SPPM branches + UAFM 4->2->1 attention + PP-LiteSeg proj convs together)
 from .unet.model import LibreUNet  # noqa: E402,F401  (semantic-only; can_load needs encoder.4.1.convs + decoder interp_upsample + FCN heads together)
@@ -233,11 +236,31 @@ def _needs_rfdetr_extra(filename: str) -> bool:
     return Path(filename).name.lower().startswith(_RFDETR_EXTRA_PREFIXES)
 
 
+_RFDETR_IMPORT_FAILURE_LOGGED = False
+
+
 def try_ensure_rfdetr():
-    """Try to register RF-DETR. Returns the model class or ``None`` if unavailable."""
+    """Try to register RF-DETR. Returns the model class or ``None`` if unavailable.
+
+    An optional install whose import fails with another error (a
+    transformers / kernels version clash raises ``ValueError``) is also
+    unavailable here, so discovery and auto-conversion of other families keep
+    working; it is logged once. Loading RF-DETR or DINOv2 weights still raises.
+    """
+    global _RFDETR_IMPORT_FAILURE_LOGGED
     try:
         _ensure_rfdetr()
     except (ImportError, ModuleNotFoundError):
+        return None
+    except Exception as exc:
+        if not _RFDETR_IMPORT_FAILURE_LOGGED:
+            _RFDETR_IMPORT_FAILURE_LOGGED = True
+            logger.warning(
+                "RF-DETR and DINOv2 are unavailable: importing them failed "
+                "with %s: %s",
+                type(exc).__name__,
+                exc,
+            )
         return None
     for cls in BaseModel._registry:
         if cls.__name__ == "LibreRFDETR":
@@ -422,6 +445,15 @@ def LibreYOLO(
 
     # Non-PyTorch formats: delegate to inference backends
     if model_path.endswith(".onnx"):
+        from ..backends.qnn import is_qnn_onnx_model
+
+        if is_qnn_onnx_model(model_path):
+            from ..backends.qnn import QnnBackend
+
+            return QnnBackend(
+                model_path, nb_classes=nb_classes, device=device, task=task
+            )
+
         # Face embedding (facial-recognition) is an inference-only, two-stage
         # ONNX task with no detection-shaped output, so it routes to its own
         # runner rather than the detection ONNX backend.
@@ -773,7 +805,7 @@ def LibreYOLO(
         # and DEIMv2 legitimately match D-FINE/DEIM-ish decoder keys and should
         # be allowed to win via their more-specific detectors.
         if {"dfine", "deim"}.issubset(matching_families) and not (
-            matching_families & {"ec", "deimv2", "tinyformer"}
+            matching_families & {"ec", "loopdvr", "deimv2", "tinyformer"}
         ):
             raise ValueError(
                 "Ambiguous D-FINE/DEIM checkpoint: both families share the same "
@@ -957,6 +989,7 @@ __all__ = [
     "LibreDeformableDETR",
     "LibreDINODETR",
     "LibreEC",
+    "LibreLoopDVR",
     "LibreGTR",
     "LibrePICODET",
     "LibreRTMDet",
@@ -983,6 +1016,7 @@ __all__ = [
     "LibreDexiNed",
     "LibreDepthAnything3",
     "LibreVideoDepthAnything",
+    "LibreDepthPro2",
     "LibreUniMatch",
     "LibreDPFlow",
     "LibreNAFNet",
@@ -1004,6 +1038,7 @@ __all__ = [
     "LibrePIDNet",
     "LibreRAFT",
     "LibreUNet",
+    "LibreDDRNet",
     "LibreSegformer",
     "LibreLingBotVision",
     "LibreViT",

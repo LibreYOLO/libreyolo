@@ -49,7 +49,7 @@ Libre<FAMILY><size>[-<task>].pt
 
 The model families registered into the model factory (the VLM tier is a
 separate category, covered in the note below). Most are detectors; `hrnet` is
-pose-only; `deeplabv3`, `fcn`, `pidnet`, `segformer`, and `lingbotvision` are
+pose-only; `deeplabv3`, `fcn`, `pidnet`, `ddrnet`, `segformer`, and `lingbotvision` are
 semantic-only; `eomt` supports semantic, instance, and panoptic segmentation;
 the `alexnet` / `deit` / `mobilenetv4` / `convnext` / `efficientnetv2` /
 `resnet` / `swin` / `vgg` / `vit` families are classify-only:
@@ -96,12 +96,14 @@ the `alexnet` / `deit` / `mobilenetv4` / `convnext` / `efficientnetv2` /
 | `eomt`      | `LibreEoMT`     | Mixed-case upstream brand preserved (`EoMT`) - semantic + instance + panoptic segmentation transformer family |
 | `pidnet`    | `LibrePIDNet`   | All-caps acronym + `Net` brand casing - semantic-only real-time family |
 | `ppliteseg` | `LibrePPLiteSeg` | Upstream brand casing preserved (`PP-LiteSeg`, hyphen dropped) - semantic-only real-time family; rectangular canvases; weights are non-commercial |
+| `ddrnet`    | `LibreDDRNet`   | All-caps acronym + `Net` brand casing - semantic-only real-time two-branch CNN; whole-frame 1024x2048 canvas (1024x1024 is the train crop) |
 | `unet`      | `LibreUNet`     | Mixed-case brand (`U-Net` hyphen dropped) - semantic-only encoder-decoder; modern same-padded S5-D16 + FCN head, not the 2015 Caffe graph; whole-frame 1024x2048 canvas (512x1024 is the train crop) |
 | `segformer` | `LibreSegformer` | CamelCase preserved (upstream brand casing) — semantic-only transformer family; weights are non-commercial |
 | `lingbotvision` | `LibreLingBotVision` | Upstream brand casing preserved (`LingBot-Vision`, hyphen dropped) — semantic-only ViT family; Apache-2.0 backbone weights |
 | `picodet`   | `LibrePICODET`  | All-caps (`PicoDet` rendered uppercase) |
 | `ppyoloe`   | `LibrePPYOLOE`  | All-caps, hyphen dropped (`PP-YOLOE` rendered uppercase) |
 | `ec`     | `LibreEC`    | Short form of EdgeCrafter — used as the family alias for the three sibling upstream models `ECDet`, `ECPose`, `ECSeg` |
+| `loopdvr` | `LibreLoopDVR` | Upstream mixed-case acronym preserved (`LoopDVR`) — looped transformer family covering `LoopDet`, `LoopSeg`, and `LoopPose` (`s`/`m`/`l`/`x`), with native inference, export, and fine-tuning |
 | `l2cs`      | `LibreL2CS`     | All-caps acronym (`L2CS` gaze estimation) — inference-only |
 | `fomo`      | `LibreFOMO`     | All-caps acronym (Faster Objects, More Objects) |
 | `mobilenetv4` | `LibreMobileNetV4` | CamelCase preserved (MobileNet is not an acronym) — first classify-only family |
@@ -131,6 +133,7 @@ the `alexnet` / `deit` / `mobilenetv4` / `convnext` / `efficientnetv2` /
 | `depth_anything` | `LibreDepthAnythingV2` | CamelCase preserved + version (Depth Anything V2), depth-only |
 | `depth_anything3` | `LibreDepthAnything3` | CamelCase preserved + version (Depth Anything 3), depth-only |
 | `video_depth_anything` | `LibreVideoDepthAnything` | CamelCase preserved (Video Depth Anything); depth-only sequence family, one depth map per frame |
+| `depthpro2` | `LibreDepthPro2` | CamelCase preserved (`DepthPro2`); metric image & video depth with focal-length estimation (`s`/`b`/`l`/`h`), Apple Sample Code License code and `apple-amlr` non-commercial research weights |
 | `waft` | `LibreWAFT` | All-caps acronym (Warping-Alone Field Transforms), flow-only |
 | `dpflow`    | `LibreDPFlow` | All-caps acronym `DP` (dual pyramid) + `Flow`; flow-only, inference-only. Canonical `LibreDPFlowm-flow.pt` is the FlyingThings3D stage; benchmark fine-tunes use the `WEIGHT_VARIANTS` suffixes `-sintel`, `-kitti`, `-spring` |
 | `zipdepth`  | `LibreZipDepth` | CamelCase preserved (`ZipDepth` brand casing); depth-only lightweight CNN (speed/edge tier) |
@@ -258,12 +261,14 @@ ships:
 | `eomt`      | `s`, `b`, `l` — semantic: ADE20K 150-class at 512 (l only); segment: COCO 80-class at 640 (l only, also 1280); panoptic: COCO 133-class at 640 (s/b/l) |
 | `pidnet`    | `s`, `m`, `l` (PIDNet Small/Medium/Large, Cityscapes checkpoints at 1024) |
 | `ppliteseg` | `t50`, `b50`, `t75`, `b75` (`t`/`b` is the STDC1/STDC2 backbone; `50`/`75` is the source validation scale against Cityscapes' 1024x2048, giving native canvases of 512x1024 and 768x1536 - not a width multiplier) |
+| `ddrnet`    | `s`, `m`, `l` (DDRNet-23-slim / DDRNet-23 / DDRNet-39; evaluate whole Cityscapes frames at 1024x2048, train on 1024x1024 crops) |
 | `unet`      | `s` (UNet-S5-D16, base 64 channels; evaluates whole Cityscapes frames at 1024x2048, trains on 512x1024 crops) |
 | `segformer` | `b0`, `b1`, `b2`, `b3`, `b4`, `b5` (MiT-b0..b5 encoder depth/width tiers; ADE20K at 512, b5 at 640) |
 | `lingbotvision` | `s`, `b`, `l`, `g` (ViT-S/B/L distilled from the ViT-g teacher; g is the 1.1B teacher, loadable but no hosted weights; all at 512) |
 | `picodet`   | `s`, `m`, `l` (320 / 416 / 640 input) |
 | `ppyoloe`   | `s`, `m`, `l`, `x` (all at 640) |
 | `ec`     | `s`, `m`, `l`, `x` |
+| `loopdvr` | `s`, `m`, `l`, `x` (all at 640; detect, segment, pose) |
 | `l2cs`      | `r18`, `r34`, `r50`, `r101`, `r152` (ResNet backbone depth) |
 | `instanthmr` | `n`, `t`, `s`, `m` (HGNetV2-B0/B1/B2/B4 backbone; all at a fixed 288 person crop) |
 | `fomo`      | `s`, `m`, `l` |
@@ -289,6 +294,7 @@ ships:
 | `depth_anything` | `s`, `b`, `l`, `g` (ViT-S/B/L/G, all at 518) |
 | `depth_anything3` | `l` (DA3MONO-LARGE ViT-L, native upper-bound 504) |
 | `video_depth_anything` | `s`, `b`, `l` (ViT-S/B/L, 518 short side lower-bound, smaller for frames wider than 16:9; `b` and `l` weights are CC BY-NC 4.0) |
+| `depthpro2` | `s`, `b`, `l`, `h` (ViT-S/B/L/H+-16 DINOv3 EVA presets; metric depth + FoV estimator, single image or buffered/unbuffered video; `apple-amlr` non-commercial weights) |
 | `waft` | `t`, `s`, `m`, `l` by parameter count: `t` a2 DINOv3 ViT-S/16 (56.5 M), `s` a2 Depth Anything V2 ViT-S (56.9 M), `m` a1 Depth Anything V2 ViT-S (64.2 M, upstream's recommended checkpoint), `l` a2 Twins-SVT-Large (136.0 M); native resolution by default (`imgsz` caps the long side), the backbone is the weight variant (`-dinov3`, `-dav2`, `-twins`); `m` has no variant suffix |
 | `dpflow`    | `m` (the single published DPFlow graph, 10.0M parameters; runs at the native frame size by default, pyramid depth chosen from the image diagonal; `imgsz` caps the long side) |
 | `zipdepth`  | `b` (base, GPU/CPU convex upsampling), `bnpu` (base capacity with the separately trained unfold-free upsampling head for NPU/edge compilers); both at short-side 384 |
@@ -595,7 +601,7 @@ Detector-factory family support follows:
 | `yolo9`     | `("detect",)`                       | detect | detect-only (non-detect flagship variants removed in #436) |
 | `yolo9_e2e` | `("detect",)` (default)             | detect | detect-only |
 | `yolo9_p2`  | `("detect",)`                       | detect | detect-only |
-| `dfine`     | `("detect", "segment")`             | detect | segment uses the D-FINE-seg mask head; same sizes as detect; COCO `-seg` weights on HF (detect-to-segment fine-tune needs an explicit transfer flag) |
+| `dfine`     | `("detect", "segment", "semantic", "pose")` | detect | segment uses the D-FINE-seg mask head; semantic the D-FINE-seg dense head on the 1024x2048 Cityscapes canvas (19 classes); pose the D-FINE-seg keypoint head (COCO 17-keypoint person); COCO `-seg`, Cityscapes `-sem` (all sizes) and COCO `-pose` (size `s` only) weights on HF; fine-tuning another task from detect weights needs an explicit transfer flag |
 | `deim`      | `("detect",)` (default)             | detect | detect-only |
 | `deimv2`    | `("detect",)` (default)             | detect | detect-only |
 | `gtr`       | `("detect", "segment", "pose", "obb", "depth", "semantic")` | detect | all tasks trainable; segment adds the GTRSeg mask head, pose is COCO 17-keypoint person, OBB uses the upstream DOTA v1.0 class order with `s`/`x` only, depth returns inverse depth, semantic is Cityscapes 19-class |
@@ -623,6 +629,7 @@ Detector-factory family support follows:
 | `eomt`      | `("semantic", "segment", "panoptic")` | semantic | DINOv2 backbone; sizes s/b/l. Semantic: ADE20K 150-class at 512. Instance segment: COCO 80-class at 640 (l also at 1280). Panoptic: COCO 133-class at 640. Upstream ships no COCO instance checkpoint at s/b. DINOv3 variants excluded |
 | `pidnet`    | `("semantic",)`                     | semantic | real-time PIDNet semantic segmentation; s/m/l at 1024; Cityscapes 19-class checkpoints; inference + `val`; not trainable in LibreYOLO |
 | `ppliteseg` | `("semantic",)`                     | semantic | real-time PP-LiteSeg (STDC backbone + SPPM + UAFM decoder); t50/b50 at 512x1024 and t75/b75 at 768x1536, Cityscapes 19-class. Pretrained weights are NON-COMMERCIAL (Cityscapes dataset terms); trainable, and weights trained from scratch carry no such restriction. The 75 recipe trains on a 768x768 crop and validates on 768x1536 |
+| `ddrnet`    | `("semantic",)`                     | semantic | official DDRNet port; s/m ship Cityscapes 19-class checkpoints (MIT implied, trained on non-commercial Cityscapes), l has no released Cityscapes checkpoint; fresh models train from the official ImageNet backbone; trainable |
 | `unet`      | `("semantic",)`                     | semantic | UNet-S5-D16 + FCN head (mmseg same-padded 2D graph, not the 2015 Caffe valid-convolution U-Net); size `s` evaluates at 1024x2048 and trains on 512x1024 crops, Cityscapes 19-class, Apache-2.0 weights; trainable |
 | `segformer` | `("semantic",)`                     | semantic | SegFormer MiT-b0..b5 encoder + all-MLP decode head; ADE20K 150-class at 512 (b5 at 640). Pretrained weights are NON-COMMERCIAL (NVIDIA Source Code License, research/evaluation only); also trainable from scratch via `model.train(...)` for unrestricted use |
 | `lingbotvision` | `("semantic",)`                 | semantic | LingBot-Vision self-supervised ViT (Apache-2.0, arXiv:2607.05247) + 1x1 dense head (the report's linear probe); s/b/l/g at 512; ADE20K 150-class hosted weights for s/b/l; head-only training by default (`freeze_backbone=False` for full fine-tune) |
@@ -630,11 +637,13 @@ Detector-factory family support follows:
 | `hrnet`     | `("pose",)`                          | pose   | inference-only top-down COCO-17 pose; `w32` uses 256x192 crops, `w48` uses 384x288; configurable person detector |
 | `dekr`      | `("pose",)`                          | pose   | inference-only bottom-up COCO-17 pose; no person detector; `LibreDEKRw32-pose.pt` at 640; person boxes are derived from decoded keypoints, not predicted |
 | `ec`     | `("detect", "pose", "segment")`     | detect | all three tasks |
+| `loopdvr` | `("detect", "pose", "segment")`    | detect | looped ViT + recurrent decoder (Apache-2.0 code and COCO weights); trainable on all three tasks; ONNX, TorchScript, and QNN export validated |
 | `l2cs`      | `("gaze",)`                         | gaze   | inference-only; two-stage (face detector + gaze head); not trainable in LibreYOLO |
 | `instanthmr` | `("mesh",)`                     | mesh   | best-effort fine-tuning from a pretrained checkpoint on YOLO-pose COCO-17 person keypoints (no from-scratch training, no `val`); two-stage (person detector, RF-DETR by default, + per-crop MHR regression); ONNX export of the crop network with the MHR body; `n`/`t`/`s`/`m` weights CC BY-NC 4.0, `m` `-commercial` variant Apache-2.0 |
 | `fomo`      | `("point",)`                        | point  | point-only localizer model |
 | `depth_anything` | `("depth",)`                   | depth  | Depth Anything V2 (DINOv2 + DPT); sizes `s`/`b`/`l`/`g` all at 518; predict + zero-shot `val`; not trainable in LibreYOLO |
 | `depth_anything3` | `("depth",)`                  | depth  | Depth Anything 3 mono (ViT-L + DPT); size `l` at upper-bound 504; recommended quality default; Apache-2.0 code/weights; predict + zero-shot `val`; not trainable in LibreYOLO |
+| `depthpro2` | `("depth",)`                        | depth  | Apple Depth Pro 2 metric image and video depth + FoV estimator (`s`/`b`/`l`/`h`, `SEQUENCE_INPUT = True`); Apple Sample Code License subtree + `apple-amlr` non-commercial weights; predict + zero-shot `val`; not trainable or exportable in LibreYOLO |
 | `zipdepth`  | `("depth",)`                        | depth  | ZipDepth lightweight CNN (RepVGG encoder + FPN decoder, DA2-L distilled); sizes `b`/`bnpu` at short-side 384; predict + zero-shot `val` + fixed-resolution ONNX/TorchScript export; MIT code and weights; not trainable in LibreYOLO |
 | `midas`     | `("depth",)`                        | depth  | MiDaS relative inverse depth, defined only up to a per-image scale and shift; higher means closer and values have no metric unit. Sizes `s`/`l`; predict + zero-shot `val` + fixed-resolution ONNX/TorchScript/TensorRT/OpenVINO export; inference-only |
 | `flowseek`  | `("flow",)`                         | flow   | FlowSeek (ICCV 2025) optical flow; `FLOW_CONTEXT = (0, 0)`; predict + `val`; Apache-2.0 code; m/l embed the CC BY-NC 4.0 DAv2 Base encoder (non-commercial); not trainable in LibreYOLO |
@@ -730,9 +739,11 @@ LibreYOLONASs-obb.pt       # obb (YOLO-NAS-R, DOTA2; s/m/l only)
 LibreYOLONASm-obb.pt
 LibreYOLONASl-obb.pt
 
-# dfine - detect + segment
+# dfine - detect + segment + semantic + pose
 LibreDFINEn.pt            # detect (default)
 LibreDFINEn-seg.pt        # segment
+LibreDFINEn-sem.pt        # semantic (Cityscapes, 1024x2048 canvas)
+LibreDFINEs-pose.pt       # pose (COCO person; only size s ships)
 
 # mask_rcnn - segment default + detect from one shared checkpoint
 LibreMaskRCNNr50.pt       # segment (default); pass task="detect" for boxes only
@@ -787,6 +798,10 @@ LibreGTRm-sem.pt           # GTR-M, Cityscapes 19-class semantic
 LibreGTRl-sem.pt           # GTR-L, Cityscapes 19-class semantic
 LibreGTRx-sem.pt           # GTR-X, Cityscapes 19-class semantic
 
+# ddrnet - real-time two-branch semantic segmentation on a native 1024x2048 canvas
+LibreDDRNets-sem.pt        # DDRNet-23-slim, Cityscapes 19-class, 1024x2048
+LibreDDRNetm-sem.pt        # DDRNet-23, Cityscapes 19-class, 1024x2048
+
 # unet - encoder-decoder semantic segmentation on a native 1024x2048 canvas
 LibreUNets-sem.pt          # UNet-S5-D16 + FCN head, Cityscapes 19-class, 1024x2048
 
@@ -814,6 +829,11 @@ LibreLingBotVisionl-sem.pt
 LibreECs.pt             # detect (default)
 LibreECs-pose.pt        # pose
 LibreECs-seg.pt         # segment
+
+# loopdvr — detect + pose + segment (Apache-2.0 weights)
+LibreLoopDVRs.pt        # detect (default)
+LibreLoopDVRs-pose.pt   # pose
+LibreLoopDVRs-seg.pt    # segment
 
 # depth_anything — Depth Anything V2 (depth-only)
 LibreDepthAnythingV2s-depth.pt   # ViT-S (Apache-2.0 weights)
@@ -865,6 +885,12 @@ LibreMoGe3l-depth.pt             # ViT-L/14, metric depth, point map, intrinsics
 LibreMoGe3l-normal.pt            # ViT-L/14, surface normals (same tensors as -depth)
 LibreMoGe3g-depth.pt             # ViT-g/14, metric depth, point map, intrinsics
 LibreMoGe3g-normal.pt            # ViT-g/14, surface normals (same tensors as -depth)
+
+# depthpro2 - Apple Depth Pro 2 metric image & video depth + focal length (apple-amlr non-commercial research weights, mirrored on LibreYOLO HF)
+LibreDepthPro2s-depth.pt         # ViT-S/16 DINOv3 + DPT + FoV estimator
+LibreDepthPro2b-depth.pt         # ViT-B/16 DINOv3 + DPT + FoV estimator
+LibreDepthPro2l-depth.pt         # ViT-L/16 DINOv3 + DPT + FoV estimator
+LibreDepthPro2h-depth.pt         # ViT-H+/16 DINOv3 + DPT + FoV estimator
 
 # edge specialists - architecture code is MIT; no released weights are mirrored
 LibreTEEDt-edge.pt               # tiny TEED, local compatible checkpoint

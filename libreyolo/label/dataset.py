@@ -20,7 +20,12 @@ from typing import List, Optional, Tuple
 
 import yaml
 
-from libreyolo.data.utils import get_img_files, img2label_paths, load_data_config
+from libreyolo.data.utils import (
+    get_coco_annotation_file,
+    get_img_files,
+    img2label_paths,
+    load_data_config,
+)
 
 from .labelio import (
     format_annotations,
@@ -390,6 +395,12 @@ class DatasetSession:
         label_clash: Optional[Tuple[str, str]] = None   # two DIFFERENT images, one label file
         for split in ("train", "val", "test"):
             imgs = cfg.get(f"{split}_img_files") or []
+            if not imgs and get_coco_annotation_file(cfg, split) and cfg.get(split):
+                # load_data_config does not scan a COCO split's image root.
+                try:
+                    imgs = get_img_files(cfg[split])
+                except (FileNotFoundError, ValueError):
+                    imgs = []
             labels = cfg.get(f"{split}_label_files") or img2label_paths(
                 [Path(i) for i in imgs]
             )
@@ -452,12 +463,15 @@ class DatasetSession:
 
     # -- safety ------------------------------------------------------------
     def _check_writable(self) -> Tuple[bool, str]:
-        """Guard against the greedy ``images``->``labels`` substring swap.
+        """Guard against label paths that may not be where the user expects.
 
-        ``img2label_paths`` replaces *every* ``images`` path segment, so a root
-        that itself contains ``images`` (e.g. ``my/images/proj/images/train``)
-        derives a wrong label path and would silently corrupt the dataset.
-        Detect the ambiguity up front and make the session read-only.
+        ``img2label_paths`` replaces the last whole ``images`` directory
+        component with ``labels``. With more than one (e.g.
+        ``my/images/proj/images/train``) the layout is ambiguous, and an
+        ``images`` folder above the root sends labels out of the dataset.
+        Detect both up front and make the session read-only. Components that
+        only start with ``images`` (``images_v2``, ``images_0001.jpg``) are left
+        alone by the rewrite and are safe.
         """
         if self.linked:
             return True, ""   # labels live in the managed dir; no derivation traps apply
@@ -468,17 +482,17 @@ class DatasetSession:
             except Exception:  # noqa: BLE001
                 root = None
         for ip, lp, _ in self._items:
-            # img2label_paths rewrites every "<sep>images" prefix, so a component that
-            # *starts with* "images" (e.g. "images_2026" -> "labels_2026") mis-derives
-            # the label path. A component that merely *contains* "images" but doesn't
-            # start with it (e.g. "my_images") is NOT rewritten -> still writable.
-            risky = [p for p in ip.parts if p.startswith("images")]
-            if len(risky) > 1 or (len(risky) == 1 and risky[0] != "images"):
+            # img2label_paths replaces only a whole "images" directory component
+            # (e.g. "images_2026" or "images_0001.jpg" stay as they are). More than
+            # one is kept read-only as a conservative policy, even inside the root:
+            # it is the only guard for splits outside the root.
+            risky = [p for p in ip.parts[:-1] if p == "images"]
+            if len(risky) > 1:
                 return (
                     False,
-                    "Ambiguous dataset layout: a path segment contains 'images' in a "
-                    "way that makes the label path ambiguous, so saving could write "
-                    "outside the dataset. Rename the ancestor (e.g. to 'imgs/') and reopen.",
+                    "Ambiguous dataset layout: the image path has more than one 'images' "
+                    "folder, so saving could write labels to the wrong place. Rename "
+                    "the outer 'images' folder (e.g. to 'imgs/') and reopen.",
                 )
             if lp == ip:
                 return False, f"Could not derive a label path for {ip}."

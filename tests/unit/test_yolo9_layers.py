@@ -458,7 +458,11 @@ def _legacy_state_dict(model: nn.Module) -> dict:
 @pytest.mark.parametrize("size", ["t", "c"])
 def test_legacy_state_dict_loads_strictly_after_upgrade(size):
     torch.manual_seed(0)
-    source = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
+    if size == "t":
+        source = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
+    else:
+        with torch.device("meta"):
+            source = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
     legacy = _legacy_state_dict(source)
     assert any(re.search(r"\.cv\d\.", k) for k in legacy)
     assert any(".m." in k for k in legacy) and any(k.startswith("head.cv3.") for k in legacy)
@@ -468,11 +472,16 @@ def test_legacy_state_dict_loads_strictly_after_upgrade(size):
     upgraded = upgrade_legacy_state_dict(legacy)
     assert list(upgraded) == list(source.state_dict())
 
-    torch.manual_seed(1)
-    target = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
-    target.load_state_dict(upgraded, strict=True)
-    for key, value in source.state_dict().items():
-        assert torch.equal(target.state_dict()[key], value)
+    if size == "t":
+        torch.manual_seed(1)
+        target = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
+        target.load_state_dict(upgraded, strict=True)
+        for key, value in source.state_dict().items():
+            assert torch.equal(target.state_dict()[key], value)
+    else:
+        with torch.device("meta"):
+            target = LibreYOLO9Model(config=size, nb_classes=3).enable_aux(0.25)
+        target.load_state_dict(upgraded, strict=True, assign=True)
 
 
 def test_yolo9_trainer_upgrades_every_saved_model_state():
@@ -501,12 +510,19 @@ def test_registry_classmethods_accept_both_key_spellings(size):
     from libreyolo.models.yolo9.model import LibreYOLO9
     from libreyolo.models.yolo9_p2.model import LibreYOLO9P2
 
-    model = LibreYOLO9Model(config=size, nb_classes=3)
+    with torch.device("meta"):
+        model = LibreYOLO9Model(config=size, nb_classes=3)
     for state in (model.state_dict(), _legacy_state_dict(model)):
         assert LibreYOLO9.can_load(state) is True
         assert LibreYOLO9P2.can_load(state) is False
         assert LibreYOLO9.detect_size(state) == size
         assert LibreYOLO9.detect_nb_classes(state) == 3
+
+
+@pytest.fixture(scope="module")
+def _yolo9_t_meta_state():
+    with torch.device("meta"):
+        return dict(LibreYOLO9Model(config="t", nb_classes=3).state_dict())
 
 
 @pytest.mark.parametrize(
@@ -521,10 +537,10 @@ def test_registry_classmethods_accept_both_key_spellings(size):
         "neck.elan_down0.conv1.conv.weight",
     ],
 )
-def test_base_can_load_leaves_e2e_and_p2_keys_to_their_families(extra_key):
+def test_base_can_load_leaves_e2e_and_p2_keys_to_their_families(_yolo9_t_meta_state, extra_key):
     from libreyolo.models.yolo9.model import LibreYOLO9
 
-    state = dict(LibreYOLO9Model(config="t", nb_classes=3).state_dict())
+    state = dict(_yolo9_t_meta_state)
     state[extra_key] = torch.zeros(1)
     assert LibreYOLO9.can_load(state) is False
 

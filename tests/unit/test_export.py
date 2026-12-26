@@ -1928,3 +1928,50 @@ class TestExportArgumentChecks:
         assert {"nms", "max_det", "compute_units"} <= CoreMLExporter._accepted_export_kwargs()
         assert "workspace" in TensorRTExporter._accepted_export_kwargs()
         assert "workspace" not in OnnxExporter._accepted_export_kwargs()
+
+
+def test_onnx_backend_cpu_device_does_not_warn(tmp_path, monkeypatch, caplog):
+    """Explicit device='cpu' is supported by OnnxBackend and must not warn."""
+    import sys
+    import types
+
+    from libreyolo.backends.onnx import OnnxBackend
+
+    seen_providers = []
+
+    class _FakeSession:
+        def __init__(self, _path, providers=None):
+            seen_providers.append(providers)
+
+        def get_inputs(self):
+            return [
+                types.SimpleNamespace(
+                    name="images", shape=[1, 3, 64, 64], type="tensor(float)"
+                )
+            ]
+
+        def get_outputs(self):
+            return [types.SimpleNamespace(name="output0")]
+
+        def get_modelmeta(self):
+            return types.SimpleNamespace(
+                custom_metadata_map={"model_family": "yolo9", "imgsz": "64"}
+            )
+
+    fake_ort = types.ModuleType("onnxruntime")
+    fake_ort.get_available_providers = lambda: [
+        "CUDAExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    fake_ort.InferenceSession = _FakeSession
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake_ort)
+
+    onnx_path = tmp_path / "dummy.onnx"
+    onnx_path.write_bytes(b"")
+
+    with caplog.at_level("WARNING", logger="libreyolo.backends.onnx"):
+        backend = OnnxBackend(str(onnx_path), device="cpu")
+
+    assert backend.device == "cpu"
+    assert seen_providers == [["CPUExecutionProvider"]]
+    assert not any("not supported" in rec.getMessage() for rec in caplog.records)

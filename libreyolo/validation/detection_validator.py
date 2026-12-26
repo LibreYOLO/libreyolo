@@ -16,7 +16,7 @@ from .loss import ValidationLossMixin
 
 logger = logging.getLogger(__name__)
 
-COCO_TOPK_FAMILIES = {"dfine", "deim", "deimv2", "tinyformer", "ec", "rfdetr", "rtdetr", "rtdetrv2", "rtdetrv4"}
+COCO_TOPK_FAMILIES = {"dfine", "deim", "deimv2", "tinyformer", "ec", "loopdvr", "rfdetr", "rtdetr", "rtdetrv2", "rtdetrv4"}
 BEST_CONF_KEY = "metrics/best_conf"
 BEST_CONF_F1_KEY = "metrics/best_conf_f1"
 
@@ -185,6 +185,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             load_data_config,
         )
         from libreyolo.data.dataset import YOLODataset, COCODataset
+        from libreyolo.data.utils import resolve_dataset_nc
         from torch.utils.data import DataLoader
 
         actual_imgsz = self._resolve_imgsz()
@@ -211,7 +212,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             class_remap = data_cfg.get("_class_remap")
             data_dir = data_cfg["root"]
             model_nc = int(self.nc)
-            self.nc = int(data_cfg.get("nc", self.nc))
+            self.nc = resolve_dataset_nc(data_cfg, model_nc)
 
             original_nc = data_cfg.get("_original_nc")
             original_names = data_cfg.get("_original_names")
@@ -255,7 +256,8 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
             if img_files_key in data_cfg:
                 img_files = data_cfg[img_files_key]
                 label_files = data_cfg.get(label_files_key)
-            else:
+            elif not explicit_coco_annotation:
+                # A COCO split's JSON lists its images (#1078).
                 split_path_str = data_cfg.get(
                     self.config.split, f"images/{self.config.split}"
                 )
@@ -1386,7 +1388,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
         try:
             import cv2  # noqa: PLC0415
         except ImportError:
-            logger.warning("opencv-python not found — skipping image plots")
+            logger.warning("opencv-python-headless not found — skipping image plots")
             return None
         if getattr(self.model, "input_profile", None) is not None:
             from ..utils.event_histogram import visualize_histogram

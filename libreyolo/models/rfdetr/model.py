@@ -18,7 +18,7 @@ from ...tasks import normalize_task, task_to_suffix
 from ...training.callbacks import TrainCallbacks
 from ...utils.coco import COCO91_TO_COCO80
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_trusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file
 from ...validation.preprocessors import RFDETRValPreprocessor
 from ..base import BaseModel
 from ..base.model import _drop_disabled_eval_interval
@@ -528,7 +528,7 @@ class LibreRFDETR(BaseModel):
             return None
         if isinstance(model_path, str):
             try:
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR size detection",
@@ -560,7 +560,7 @@ class LibreRFDETR(BaseModel):
         )
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR task detection",
@@ -591,7 +591,7 @@ class LibreRFDETR(BaseModel):
         """Check if weights contain a segmentation head."""
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR segmentation detection",
@@ -610,7 +610,7 @@ class LibreRFDETR(BaseModel):
         """Check if weights contain a keypoint head."""
         try:
             if isinstance(model_path, str):
-                ckpt = load_trusted_torch_file(
+                ckpt = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR pose detection",
@@ -965,7 +965,7 @@ class LibreRFDETR(BaseModel):
                     from ...utils.download import download_weights
 
                     download_weights(model_path, self.size)
-                loaded = load_trusted_torch_file(
+                loaded = load_untrusted_torch_file(
                     model_path,
                     map_location="cpu",
                     context="RF-DETR weights",
@@ -1190,8 +1190,13 @@ class LibreRFDETR(BaseModel):
     # Public API
     # =========================================================================
 
-    def export(self, format: str = "onnx", *, opset: int = 17, **kwargs) -> str:
+    def export(
+        self, format: str = "onnx", *, opset: int | None = None, **kwargs
+    ) -> str:
         """Export model. RF-DETR requires opset >= 17 for LayerNormalization."""
+        fmt_lower = str(format).lower()
+        if opset is None and fmt_lower != "qnn":
+            opset = 17
         if kwargs.get("imgsz") is not None:
             kwargs["imgsz"] = self._validate_imgsz(
                 kwargs["imgsz"],
@@ -1200,7 +1205,7 @@ class LibreRFDETR(BaseModel):
         export_imgsz = kwargs.get("imgsz", self._get_input_size())
         native_obb_canvas = export_imgsz in {384, (384, 384)}
         if (
-            str(format).lower() == "executorch"
+            fmt_lower == "executorch"
             and self._is_obb
             and not native_obb_canvas
         ):
@@ -1209,7 +1214,9 @@ class LibreRFDETR(BaseModel):
                 "Other sizes retain an antialiased bicubic positional-embedding "
                 "resize that ExecuTorch 1.2 cannot lower."
             )
-        return super().export(format, opset=opset, **kwargs)
+        if opset is not None:
+            kwargs["opset"] = opset
+        return super().export(format, **kwargs)
 
     def val(self, *args, workers: int = 0, **kwargs) -> Dict:
         """Run RF-DETR validation with a Windows-safe worker default.
@@ -1260,7 +1267,7 @@ class LibreRFDETR(BaseModel):
         if not path.exists():
             return False
 
-        checkpoint = load_trusted_torch_file(
+        checkpoint = load_untrusted_torch_file(
             path,
             map_location="cpu",
             context="RF-DETR resume checkpoint probe",

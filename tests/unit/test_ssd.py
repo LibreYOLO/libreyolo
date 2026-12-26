@@ -103,3 +103,169 @@ def test_validation_preprocessor_matches_native_input_and_geometry():
         [10.0 * 300 / 119, 11.0 * 300 / 73, 60.0 * 300 / 119, 50.0 * 300 / 73, 4.0],
     )
     assert not padded_targets[1:].any()
+
+
+# --- Consolidated from test_ssd_can_load.py ---
+
+import pytest
+import torch
+
+
+
+def _ssd_state(num_classes: int = 91) -> dict[str, torch.Tensor]:
+    return {
+        "backbone.extra.4.2.weight": torch.zeros(256, 128, 3, 3),
+        "head.classification_head.module_list.0.weight": torch.zeros(
+            4 * num_classes, 512, 3, 3
+        ),
+        "head.regression_head.module_list.5.weight": torch.zeros(16, 256, 3, 3),
+    }
+
+
+def test_ssd_recognizes_its_structural_signature():
+    from libreyolo import LibreSSD
+
+    state = _ssd_state()
+    assert LibreSSD.can_load(state) is True
+    assert LibreSSD.detect_size(state) == "300"
+    assert LibreSSD.detect_nb_classes(state) == 80
+
+
+@pytest.mark.parametrize(
+    "state",
+    [
+        {"head.stems.0.conv.weight": torch.zeros(1)},
+        {"head.cls_convs.0.0.conv.weight": torch.zeros(1)},
+        {"head.cls_conv_dw.0.weight": torch.zeros(1)},
+        {"head.heads.0.weight": torch.zeros(1)},
+    ],
+)
+def test_ssd_rejects_other_nms_detector_layouts(state):
+    from libreyolo import LibreSSD
+
+    assert LibreSSD.can_load(state) is False
+
+
+# --- Consolidated from test_ssd_postprocess.py ---
+
+import inspect
+
+import numpy as np
+import pytest
+import torch
+
+from libreyolo.postprocess.ssd import _default_boxes, postprocess
+from libreyolo.utils.coco import COCO91_TO_COCO80
+
+
+
+def _raw_outputs() -> dict[str, torch.Tensor]:
+    logits = torch.full((1, 8732, 91), -20.0)
+    logits[..., 0] = 0.0
+    return {
+        "bbox_regression": torch.zeros(1, 8732, 4),
+        "cls_logits": logits,
+    }
+
+
+def test_postprocess_uses_upstream_detection_defaults():
+    parameters = inspect.signature(postprocess).parameters
+    assert parameters["conf_thres"].default == 0.01
+    assert parameters["iou_thres"].default == 0.45
+    assert parameters["topk_candidates"].default == 400
+    assert parameters["max_det"].default == 200
+
+
+def test_default_box_inventory_and_first_pair():
+    boxes = _default_boxes(device=torch.device("cpu"), dtype=torch.float32)
+    assert boxes.shape == (8732, 4)
+    np.testing.assert_allclose(
+        boxes[0].numpy(),
+        np.array([-6.5, -6.5, 14.5, 14.5], dtype=np.float32),
+        atol=1e-6,
+    )
+
+
+def test_postprocess_maps_sparse_coco_ids_and_scales_direct_resize():
+    outputs = _raw_outputs()
+    outputs["cls_logits"][0, 100, 13] = 20.0
+    result = postprocess(
+        outputs,
+        conf_thres=0.5,
+        original_size=(600, 150),
+        class_map=COCO91_TO_COCO80,
+    )
+
+    assert result["num_detections"] == 1
+    assert result["classes"].tolist() == [11]
+    expected = _default_boxes(device=torch.device("cpu"), dtype=torch.float32)[100]
+    expected[[0, 2]] *= 2.0
+    expected[[1, 3]] *= 0.5
+    expected[0::2].clamp_(0, 600)
+    expected[1::2].clamp_(0, 150)
+    np.testing.assert_allclose(result["boxes"][0], expected.numpy(), atol=1e-5)
+
+
+def test_postprocess_drops_unassigned_coco_head_slots():
+    outputs = _raw_outputs()
+    outputs["cls_logits"][0, 200, 12] = 20.0
+    result = postprocess(
+        outputs,
+        conf_thres=0.5,
+        class_map=COCO91_TO_COCO80,
+    )
+
+    assert result["num_detections"] == 0
+    assert result["boxes"].shape == (0, 4)
+
+
+def test_postprocess_applies_per_class_nms_and_max_det():
+    outputs = _raw_outputs()
+    outputs["cls_logits"][0, 0, 1] = 20.0
+    outputs["cls_logits"][0, 1, 1] = 19.0
+    outputs["bbox_regression"][0, 1, 0] = -0.35
+    outputs["bbox_regression"][0, 1, 1] = -0.35
+    result = postprocess(
+        outputs,
+        conf_thres=0.5,
+        iou_thres=0.45,
+        max_det=1,
+        class_map=COCO91_TO_COCO80,
+    )
+
+    assert result["num_detections"] == 1
+    assert result["scores"][0] > 0.99
+
+
+def test_postprocess_preserves_upstream_detection_ceiling(monkeypatch):
+    outputs = _raw_outputs()
+    outputs["cls_logits"][0, :250, 1] = 20.0
+    decoded = torch.zeros(8732, 4)
+    index = torch.arange(250, dtype=torch.float32)
+    decoded[:250, 0] = (index % 25) * 2
+    decoded[:250, 1] = torch.floor(index / 25) * 2
+    decoded[:250, 2] = decoded[:250, 0] + 1
+    decoded[:250, 3] = decoded[:250, 1] + 1
+    monkeypatch.setattr(
+        "libreyolo.postprocess.ssd._decode_boxes",
+        lambda regression, anchors: decoded.clone(),
+    )
+
+    result = postprocess(
+        outputs,
+        conf_thres=0.5,
+        max_det=300,
+        class_map={1: 0},
+    )
+
+    assert result["num_detections"] == 200
+
+
+def test_postprocess_rejects_non_ssd_raw_shapes():
+    with pytest.raises(ValueError, match="8,732 anchors"):
+        postprocess(
+            {
+                "bbox_regression": torch.zeros(1, 10, 4),
+                "cls_logits": torch.zeros(1, 10, 91),
+            }
+        )

@@ -1,5 +1,6 @@
 """Unit tests for surface-normal decoding and validation."""
 
+import os
 from pathlib import Path
 
 import cv2
@@ -9,7 +10,12 @@ import torch
 import torch.nn as nn
 from PIL import Image
 
-from libreyolo.data.normal_dataset import NormalDataset, load_normal_png
+from libreyolo.data.normal_dataset import (
+    NormalDataset,
+    img2normal_mask_paths,
+    img2normal_paths,
+    load_normal_png,
+)
 from libreyolo.validation import NormalValidator, ValidationConfig
 from libreyolo.validation.normal_validator import angular_errors
 
@@ -203,6 +209,25 @@ def test_optional_mask_excludes_invalid_ground_truth_pixels(tmp_path):
 
     assert metrics["metrics/mean_angular_error"] == pytest.approx(0.0, abs=1e-4)
     assert metrics["metrics/within_11_25"] == pytest.approx(100.0)
+
+
+def test_normal_paths_never_resolve_to_the_image_itself(tmp_path):
+    image = tmp_path / "val" / "wall.png"
+    _write_image(image)
+
+    with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+        img2normal_paths([image])
+    assert img2normal_mask_paths([image]) == [None]
+
+
+def test_normal_validity_mask_ignores_a_hardlinked_alias_of_the_image(tmp_path):
+    image = tmp_path / "images" / "val" / "wall.png"
+    _write_image(image)
+    alias = tmp_path / "masks" / "val" / "wall.png"
+    alias.parent.mkdir(parents=True)
+    os.link(image, alias)
+
+    assert img2normal_mask_paths([image]) == [None]
 
 
 def test_all_invalid_mask_raises(tmp_path):

@@ -483,3 +483,74 @@ def test_collected_video_frame_plots_by_decoding_its_frame(sample_video, tmp_pat
     monkeypatch.chdir(tmp_path)
     result.plot(save=True)
     assert (tmp_path / "results_test_video_4.jpg").exists()
+
+
+def test_run_video_inference_batches_frames_in_order(sample_video):
+    import types
+
+    calls = []
+
+    def one(pil_img):
+        raise AssertionError("the batched path must not call the per-frame function")
+
+    def many(pil_imgs):
+        calls.append(len(pil_imgs))
+        return [types.SimpleNamespace(mean=float(np.asarray(p).mean())) for p in pil_imgs]
+
+    results = list(run_video_inference(sample_video, one, predict_frames_fn=many, batch=4, progress=False))
+    assert calls == [4, 4, 2]
+    assert [r.frame_idx for r in results] == list(range(10))
+    means = [r.mean for r in results]
+    assert means == sorted(means)
+
+
+def test_preview_failure_releases_source(sample_video, monkeypatch):
+    from types import SimpleNamespace
+
+    source = VideoSource(sample_video)
+    monkeypatch.setattr("libreyolo.utils.preview._native_windows", lambda: True)
+
+    def unavailable(*args):
+        raise cv2.error("No display")
+
+    monkeypatch.setattr(cv2, "imshow", unavailable)
+    with pytest.raises(RuntimeError, match="desktop display"):
+        next(
+            run_video_inference(
+                source,
+                lambda image: SimpleNamespace(),
+                annotate_fn=lambda image, result: image,
+                show=True,
+                progress=False,
+            )
+        )
+    assert source._cap is None
+
+
+def test_tk_preview_reuses_windows_and_stops(monkeypatch):
+    import sys
+    from unittest.mock import Mock
+
+    import PIL
+
+    from libreyolo.utils.preview import Preview
+
+    tk = Mock()
+    image_tk = Mock()
+    monkeypatch.setitem(sys.modules, "tkinter", tk)
+    monkeypatch.setattr(PIL, "ImageTk", image_tk, raising=False)
+    monkeypatch.setattr(cv2, "getBuildInformation", lambda: "  GUI: NONE")
+    preview = Preview()
+    frame = np.zeros((2, 2, 3), dtype=np.uint8)
+    frame[:, :, 0] = 255
+    assert not preview.show("one", frame)
+    assert image_tk.PhotoImage.call_args.args[0].getpixel((0, 0)) == (0, 0, 255)
+    assert not preview.show("one", frame)
+    assert not preview.show("two", frame)
+    assert tk.Toplevel.call_count == 2
+    event, callback = tk.Toplevel.return_value.bind.call_args.args
+    assert event == "<KeyPress-q>"
+    callback(None)
+    assert preview.show("one", frame)
+    preview.close()
+    tk.Tk.return_value.destroy.assert_called_once()

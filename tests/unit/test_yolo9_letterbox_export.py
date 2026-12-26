@@ -31,14 +31,17 @@ CONF = 0.8
 
 
 def _image() -> np.ndarray:
-    """Synthetic 1280x720 RGB frame with some structure."""
-    yy, xx = np.mgrid[0:720, 0:1280]
+    """Synthetic 320x180 (16:9) RGB frame with some structure."""
+    yy, xx = np.mgrid[0:180, 0:320]
     img = np.stack(
-        [xx * 255 // 1279, yy * 255 // 719, (xx + yy) % 256], axis=-1
+        [xx * 255 // 319, yy * 255 // 179, (xx + yy) % 256], axis=-1
     ).astype(np.uint8)
-    img[200:500, 300:700] = (255, 40, 40)
-    img[100:300, 900:1200] = (20, 200, 60)
+    img[50:125, 75:175] = (255, 40, 40)
+    img[25:75, 225:300] = (20, 200, 60)
     return img
+
+
+_CACHED_IMAGE = _image()
 
 
 def _tiny_yolo9(letterbox_pad: str):
@@ -64,7 +67,7 @@ def _tiny_yolo9(letterbox_pad: str):
         )
         for conv in finals
     ]
-    canvas, _ = preprocess_numpy(_image(), IMG, letterbox_pad=letterbox_pad)
+    canvas, _ = preprocess_numpy(_CACHED_IMAGE, IMG, letterbox_pad=letterbox_pad)
     with torch.no_grad():
         model.model(torch.from_numpy(canvas)[None])
     for hook in hooks:
@@ -79,6 +82,19 @@ def _tiny_yolo9(letterbox_pad: str):
         # Favor short DFL distances so boxes do not all clip to the frame.
         seq[-1].bias.data = (-0.5 * torch.arange(16.0)).repeat(4)
     return model
+
+
+@pytest.fixture(scope="module")
+def _models_by_pad():
+    return {pad: _tiny_yolo9(pad) for pad in ("center", "topleft")}
+
+
+@pytest.fixture(scope="module")
+def _center_onnx(tmp_path_factory, _models_by_pad):
+    if not _HAS_ORT:
+        pytest.skip("onnx/onnxruntime not installed")
+    out_dir = tmp_path_factory.mktemp("yolo9_lb_onnx")
+    return _export(_models_by_pad["center"], "onnx", out_dir)
 
 
 def _rows(result) -> np.ndarray:
@@ -129,14 +145,21 @@ def _export(model, fmt, tmp_path):
         pytest.param("torchscript", marks=pytest.mark.torchscript),
     ],
 )
-def test_center_pad_export_matches_pt_on_non_square_image(tmp_path, fmt):
+def test_center_pad_export_matches_pt_on_non_square_image(
+    tmp_path, _models_by_pad, request, fmt
+):
     from libreyolo import LibreYOLO
 
-    model = _tiny_yolo9("center")
-    image = _image()
+    model = _models_by_pad["center"]
+    image = _CACHED_IMAGE
     expected = model.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
 
-    backend = LibreYOLO(_export(model, fmt, tmp_path), device="cpu")
+    exported = (
+        request.getfixturevalue("_center_onnx")
+        if fmt == "onnx"
+        else _export(model, fmt, tmp_path)
+    )
+    backend = LibreYOLO(exported, device="cpu")
     actual = backend.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
 
     _assert_same_detections(expected, actual)
@@ -148,11 +171,11 @@ def test_center_pad_export_matches_pt_on_non_square_image(tmp_path, fmt):
 @pytest.mark.skipif(sys.platform != "darwin", reason="CoreML inference needs macOS")
 @pytest.mark.skipif(not _HAS_COREML, reason="coremltools not installed")
 @pytest.mark.parametrize("pad", ["topleft", "center"])
-def test_coreml_export_matches_pt_on_non_square_image(tmp_path, pad):
+def test_coreml_export_matches_pt_on_non_square_image(tmp_path, _models_by_pad, pad):
     from libreyolo import LibreYOLO
 
-    model = _tiny_yolo9(pad)
-    image = _image()
+    model = _models_by_pad[pad]
+    image = _CACHED_IMAGE
     expected = model.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
 
     path = model.export(
@@ -167,26 +190,28 @@ def test_coreml_export_matches_pt_on_non_square_image(tmp_path, pad):
 
 @pytest.mark.onnx
 @pytest.mark.skipif(not _HAS_ORT, reason="onnx/onnxruntime not installed")
-def test_onnx_metadata_records_letterbox_pad(tmp_path):
+def test_onnx_metadata_records_letterbox_pad(tmp_path, _models_by_pad, _center_onnx):
     import onnx
 
-    for pad in ("center", "topleft"):
-        path = _export(_tiny_yolo9(pad), "onnx", tmp_path)
-        meta = {p.key: p.value for p in onnx.load(path).metadata_props}
-        assert meta["letterbox_pad"] == pad
+    center_meta = {p.key: p.value for p in onnx.load(_center_onnx).metadata_props}
+    assert center_meta["letterbox_pad"] == "center"
+
+    topleft_path = _export(_models_by_pad["topleft"], "onnx", tmp_path)
+    topleft_meta = {p.key: p.value for p in onnx.load(topleft_path).metadata_props}
+    assert topleft_meta["letterbox_pad"] == "topleft"
 
 
 @pytest.mark.onnx
 @pytest.mark.skipif(not _HAS_ORT, reason="onnx/onnxruntime not installed")
-def test_export_without_letterbox_pad_metadata_stays_topleft(tmp_path):
+def test_export_without_letterbox_pad_metadata_stays_topleft(
+    tmp_path, _models_by_pad, _center_onnx
+):
     """Artifacts written before the key existed keep top-left geometry."""
     import onnx
 
     from libreyolo import LibreYOLO
 
-    model = _tiny_yolo9("center")
-    path = _export(model, "onnx", tmp_path)
-    proto = onnx.load(path)
+    proto = onnx.load(_center_onnx)
     kept = [p for p in proto.metadata_props if p.key != "letterbox_pad"]
     del proto.metadata_props[:]
     proto.metadata_props.extend(kept)
@@ -196,9 +221,13 @@ def test_export_without_letterbox_pad_metadata_stays_topleft(tmp_path):
     backend = LibreYOLO(str(legacy), device="cpu")
     assert backend.letterbox_pad == "topleft"
 
-    image = _image()
-    model.letterbox_pad = "topleft"
-    expected = model.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
+    image = _CACHED_IMAGE
+    center_model = _models_by_pad["center"]
+    center_model.letterbox_pad = "topleft"
+    try:
+        expected = center_model.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
+    finally:
+        center_model.letterbox_pad = "center"
     actual = backend.predict(image, conf=CONF, imgsz=IMG, color_format="rgb")
     _assert_same_detections(expected, actual)
 
@@ -213,11 +242,11 @@ def test_invalid_letterbox_pad_metadata_is_rejected():
         _validate_letterbox_pad("middle")
 
 
-def test_int8_calibration_uses_checkpoint_pad():
+def test_int8_calibration_uses_checkpoint_pad(_models_by_pad):
     from libreyolo.preprocess.yolo9 import preprocess_numpy
 
-    model = _tiny_yolo9("center")
-    image = _image()
+    model = _models_by_pad["center"]
+    image = _CACHED_IMAGE
     calibrated, _ = model._get_preprocess_numpy()(image, IMG)
     expected, _ = preprocess_numpy(image, IMG, letterbox_pad="center")
     np.testing.assert_array_equal(calibrated, expected)

@@ -131,6 +131,7 @@ def _validate(tmp_path, model, imgsz=32, sequences=("seq",), **extra):
         batch_size=2,
         imgsz=imgsz,
         device="cpu",
+        num_workers=0,
         verbose=False,
         save_dir=str(tmp_path / "run"),
         **extra,

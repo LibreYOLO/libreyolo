@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import numpy as np
 import pytest
 import torch
@@ -85,6 +87,27 @@ class TestDepthPaths:
 
         paths = img2depth_paths([img])
         assert paths[0] == target
+
+    def test_img2depth_paths_never_returns_the_image_itself(self, tmp_path):
+        img = tmp_path / "val" / "indoors" / "a.png"
+        _write_image(img)
+
+        with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+            img2depth_paths([img])
+
+    def test_img2depth_paths_skips_a_hardlinked_alias_of_the_image(self, tmp_path):
+        img = tmp_path / "images" / "val" / "a.png"
+        _write_image(img)
+        alias = tmp_path / "depths" / "val" / "a.png"
+        alias.parent.mkdir(parents=True)
+        os.link(img, alias)
+
+        with pytest.raises(FileNotFoundError, match="resolves to the image itself"):
+            img2depth_paths([img])
+
+        target = tmp_path / "depths" / "val" / "a_depth.npy"
+        np.save(target, np.ones((30, 40), dtype=np.float32))
+        assert img2depth_paths([img]) == [target]
 
     def test_img2depth_mask_paths_finds_depth_mask_suffix(self, tmp_path):
         depth = tmp_path / "val" / "indoors" / "a_depth.npy"

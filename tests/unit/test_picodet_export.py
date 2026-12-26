@@ -39,7 +39,7 @@ def test_export_onnx_round_trip_matches_eager():
     # Round-trip through ONNX
     with tempfile.TemporaryDirectory() as d:
         out = os.path.join(d, "picodet_s.onnx")
-        path = eager.export(format="onnx", imgsz=320, half=False, output_path=out)
+        path = eager.export(format="onnx", imgsz=320, half=False, simplify=False, output_path=out)
         assert os.path.exists(path)
 
         m = LibreYOLO(path)

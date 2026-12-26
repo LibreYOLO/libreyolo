@@ -20,16 +20,20 @@ from libreyolo.postprocess.yolo7 import decode_v7_head, postprocess
 pytestmark = pytest.mark.unit
 
 
-def test_model_builds_and_forward_shapes():
-    model = YOLOv7Model(num_classes=80).eval()
-    assert len(model.state_dict()) == 564  # matches upstream v7.pt tensor count
+@pytest.fixture(scope="module")
+def _yolov7_model():
+    return YOLOv7Model(num_classes=80).eval()
+
+
+def test_model_builds_and_forward_shapes(_yolov7_model):
+    assert len(_yolov7_model.state_dict()) == 564  # matches upstream v7.pt tensor count
     with torch.no_grad():
-        outs = model(torch.zeros(1, 3, 640, 640))
+        outs = _yolov7_model(torch.zeros(1, 3, 128, 128))
     assert [tuple(o.shape) for o in outs] == [
-        (1, 255, 80, 80), (1, 255, 40, 40), (1, 255, 20, 20)
+        (1, 255, 16, 16), (1, 255, 8, 8), (1, 255, 4, 4)
     ]
-    assert model.strides == [8, 16, 32]
-    assert len(model.anchors) == 3
+    assert _yolov7_model.strides == [8, 16, 32]
+    assert len(_yolov7_model.anchors) == 3
 
 
 def test_repconv_two_branch_sum():
@@ -68,8 +72,8 @@ def test_postprocess_recovers_box():
     assert res["scores"][0] > 0.9
 
 
-def test_can_load_unique_and_rejects_siblings():
-    v7_sd = YOLOv7Model(num_classes=80).state_dict()
+def test_can_load_unique_and_rejects_siblings(_yolov7_model):
+    v7_sd = _yolov7_model.state_dict()
     assert LibreYOLO7.can_load(v7_sd)
     assert LibreYOLO7.detect_size(v7_sd) == "b"
     assert LibreYOLO7.detect_nb_classes(v7_sd) == 80
@@ -80,41 +84,43 @@ def test_can_load_unique_and_rejects_siblings():
 
     # v7 rejects a YOLOX checkpoint
     from libreyolo.models.yolox.nn import LibreYOLOXModel
-    assert not LibreYOLO7.can_load(LibreYOLOXModel(config="s", nb_classes=80).state_dict())
+    with torch.device("meta"):
+        yolox_sd = LibreYOLOXModel(config="s", nb_classes=80).state_dict()
+    assert not LibreYOLO7.can_load(yolox_sd)
 
 
 def test_detect_nb_classes_custom():
-    sd = YOLOv7Model(num_classes=7).state_dict()
+    with torch.device("meta"):
+        sd = YOLOv7Model(num_classes=7).state_dict()
     assert LibreYOLO7.detect_nb_classes(sd) == 7
 
 
-def test_factory_load_and_predict(tmp_path):
+def test_factory_load_and_predict(_yolov7_model, tmp_path):
     import numpy as np
     from PIL import Image
     from libreyolo.utils.serialization import build_class_names, wrap_libreyolo_checkpoint
 
-    model = YOLOv7Model(num_classes=80).eval()
     ckpt = wrap_libreyolo_checkpoint(
-        model.state_dict(), model_family="yolo7", size="b", task="detect",
-        nc=80, names=build_class_names(80), imgsz=640,
+        _yolov7_model.state_dict(), model_family="yolo7", size="b", task="detect",
+        nc=80, names=build_class_names(80), imgsz=128,
     )
     path = tmp_path / "LibreYOLO7b.pt"
     torch.save(ckpt, path)
 
-    m = LibreYOLO(str(path))
+    m = LibreYOLO(str(path), device="cpu")
     assert type(m).__name__ == "LibreYOLO7"
     assert m.size == "b" and m.nb_classes == 80 and m.task == "detect"
 
-    img = Image.fromarray((np.random.rand(360, 640, 3) * 255).astype(np.uint8))
-    res = m.predict(img, conf=0.001)
+    img = Image.fromarray((np.random.rand(96, 128, 3) * 255).astype(np.uint8))
+    res = m.predict(img, conf=0.001, imgsz=128)
     r = res[0] if isinstance(res, list) else res
     assert hasattr(r, "boxes")
 
 
-def test_convert_upstream_recognizes_raw_v7():
+def test_convert_upstream_recognizes_raw_v7(_yolov7_model):
     # Native state dict is layers.*-prefixed; strip it to emulate the raw
     # upstream v7.pt (numbered keys, no prefix).
-    native = YOLOv7Model(num_classes=80).state_dict()
+    native = _yolov7_model.state_dict()
     raw = {k[len("layers."):]: v for k, v in native.items()}
     assert not any(k.startswith("layers.") for k in raw)
 
@@ -129,17 +135,16 @@ def test_convert_upstream_recognizes_raw_v7():
     assert LibreYOLO7.convert_upstream_state_dict({"backbone.stem.weight": 1}) is None
 
 
-def test_factory_loads_raw_upstream_v7(tmp_path):
+def test_factory_loads_raw_upstream_v7(_yolov7_model, tmp_path):
     # Regression for the P1 fix: a metadata-less raw v7.pt (numbered keys) must
     # auto-convert and load, not fail strict loading on the missing prefix.
     from libreyolo import LibreYOLO
 
-    native = YOLOv7Model(num_classes=80)
-    raw = {k[len("layers."):]: v for k, v in native.state_dict().items()}
+    raw = {k[len("layers."):]: v for k, v in _yolov7_model.state_dict().items()}
     path = tmp_path / "v7.pt"
     torch.save(raw, path)
 
-    m = LibreYOLO(str(path))
+    m = LibreYOLO(str(path), device="cpu")
     assert type(m).__name__ == "LibreYOLO7"
     assert m.nb_classes == 80
 
@@ -151,6 +156,6 @@ def test_train_is_supported_not_stubbed():
     the call reaches the real training entrypoint rather than raising
     NotImplementedError.
     """
-    m = LibreYOLO7(size="b")
+    m = LibreYOLO7(size="b", device="cpu")
     with pytest.raises(FileNotFoundError):
         m.train(data="does_not_exist_zzz.yaml", epochs=1, device="cpu", workers=0)
