@@ -2174,6 +2174,8 @@ class BaseModel(ABC):
                 ``DeepOCSortConfig`` (Deep OC-SORT) instance, or None to build
                 one from **tracker_kwargs. Cannot be combined with a custom
                 tracker instance; configure that instance before passing it.
+            augment: Run test-time augmentation on every frame, as in
+                predict(). It multiplies the forward passes per frame.
             persist: Keep the tracker, and so the track IDs, from the previous
                 ``track()`` call on this model, for per-frame loops such as
                 ``model.track(frame, persist=True)``. The tracker still
@@ -2192,7 +2194,9 @@ class BaseModel(ABC):
         from ...tracking.run import run_track
 
         def predict_frame(pil_img, **predict_kwargs):
-            return self._runner(pil_img, color_format="rgb", **predict_kwargs)
+            return self._runner(
+                pil_img, color_format="rgb", augment=augment, **predict_kwargs
+            )
 
         yield from run_track(
             self,
