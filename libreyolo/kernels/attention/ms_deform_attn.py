@@ -165,12 +165,19 @@ def _load_pinned_snapshot():
     if variant is None:
         return None
     from huggingface_hub import snapshot_download
+    from huggingface_hub.utils import tqdm as _hf_tqdm
+
+    class _SilentTqdm(_hf_tqdm):
+        def __init__(self, *args, **kwargs):
+            kwargs["disable"] = True
+            super().__init__(*args, **kwargs)
 
     root = Path(
         snapshot_download(
             _HUB_REPO,
             revision=_HUB_REVISION,
             allow_patterns=[f"build/{variant}/*"],
+            tqdm_class=_SilentTqdm,
         )
     )
     package = root / "build" / variant
