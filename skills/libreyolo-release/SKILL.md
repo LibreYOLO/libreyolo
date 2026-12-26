@@ -3,12 +3,14 @@ name: libreyolo-release
 description: >-
   Cut a LibreYOLO version release end to end: evidence-backed changelog built
   by fan-out agents over the release..dev diff, a gate scoreboard (unit CI,
-  GPU e2e on Modal reusing the nightly, weight autodownload probe, wheel
-  smoke, notices sync, docs drift, breaking-change sweep), the branch/tag/PyPI
-  mechanics, post-publish verification, and the handoff to the marketing
-  repo's announcement pipeline. Use whenever the user says "release",
-  "cut vX.Y.Z", "ship a version", "prepare the changelog for the release",
-  or "is dev ready to release?".
+  install smoke, dependency resolution, GPU e2e preferring Vast.ai with Modal
+  fallback, weight autodownload probe, wheel smoke, notices sync, docs drift,
+  breaking-change sweep), the branch/tag/PyPI mechanics with tested 1-click
+  links, post-publish verification (PyPI install, optional Vast.ai new-models
+  smoke, release nightly dispatch, release->dev sync), and the handoff to the
+  marketing repo's announcement pipeline. Use whenever the user says
+  "release", "cut vX.Y.Z", "ship a version", "prepare the changelog for the
+  release", or "is dev ready to release?".
 ---
 
 # LibreYOLO release
@@ -37,15 +39,23 @@ change that caused them.
   not a decision: the team may ship a large feature range under a patch
   label (e.g. everything since v1.3.0 released as **v1.3.1**), or hold
   features and cut a narrow patch. Ask; see "Minor vs patch" below.
-- CI gotcha: `unit-tests.yml` and `install-smoke.yml` trigger only on
-  push/PR to **`dev`** (plus `workflow_dispatch`). A `dev -> release` PR
-  shows **no checks**; the real gate is CI on the dev push. Do not read the
-  empty checks list as green; "no checks" on a release PR means untested.
+- CI checks and concurrency: since #1105, `unit-tests.yml`,
+  `install-smoke.yml`, and `dependency-resolution.yml` trigger on push and PR
+  to **both `dev` and `release`** (including full 3-OS
+  `unit-tests-cross-os-full` on PRs targeting `release`). Still verify full
+  3-OS CI on `dev` before cutting, and never read an empty or cancelled check
+  list as green (the one-green-OS dev PR rule does **not** apply to a release
+  cut). Watch for GitHub's 5-macOS-runner cap: `dev` pushes set
+  `cancel-in-progress: false`, so superseded `dev` runs or lingering runs on
+  already-merged PRs can starve macOS slots and keep the latest `dev` HEAD
+  stuck in `pending`. Cancelling those superseded/already-merged runs with
+  `gh run cancel` unblocks `dev` immediately.
 - `publish.yml` fires on `v*` tags, rejects tags not reachable from
   `release`, and ends in a manual approval on the **`pypi` GitHub
   Environment** (the job shown as "Publish to PyPI"). It builds with
   `uv build` and publishes via Trusted Publishing / OIDC; there is no PyPI
-  token anywhere.
+  token anywhere. Once the tag is cut, hand the user the direct `Publish to
+  PyPI` Actions run URL so approval is one click.
 
 ### Minor vs patch (decide with the user, up front)
 
@@ -65,9 +75,12 @@ that is the common case. A **patch/hotfix (`X.Y.Z`, Z>0)** differs:
 
 Confirm which of these you are doing before Phase 1, because it changes
 what the changelog contains and which branch you cut from.
-- GPU e2e lives on Modal. `tools/ci/modal_nightly.py` takes `--ref <sha>`,
-  so the same harness that runs the nightly can test the exact release
-  candidate commit.
+- GPU e2e: prefer **Vast.ai** (`skills/launch-serverless-gpu-job/scripts/vast_job.py`)
+  when available because it is significantly cheaper per hour than serverless
+  GPU runners; fall back to **Modal** (`e2e-nightly-dev.yml` or
+  `tools/ci/modal_nightly.py --ref <sha> --target test_nightly`) when Vast.ai
+  is unavailable or the user prefers Modal. Both run the same `make
+  test_nightly` contract against the exact candidate SHA.
 - The announcement side (GitHub release body polish, LinkedIn carousel,
   Reddit GIF post) is the **marketing repo's** `new-version-release` skill
   (`../marketing/skills/new-version-release/`). This skill produces the
@@ -182,12 +195,13 @@ that changes code behavior or public API is in scope.
 
 ### Write the changelog
 
-Where it lives: there is currently **no tracked `CHANGELOG.md`** on
-`upstream/dev` (releases have shipped through GitHub Releases only). Ask
-the user whether to (a) start a root `CHANGELOG.md` in
-[keepachangelog](https://keepachangelog.com) format, committed via the
-release PR, and/or (b) just produce `changelog.md` in the working dir for
-the GitHub release body. Default to both: a tracked file is worth starting.
+Where it lives: root `CHANGELOG.md` is tracked in
+[keepachangelog](https://keepachangelog.com) format (matching the `## [1.8.0]`
+and `## [1.9.0]` sections with `### Highlights`, `### Added`, `### Changed`,
+`### Fixed`, `### Removed`, `### Contributors`, `### Stats`, and the upgrade
+command). On `dev`, unreleased entries accumulate under `## [Unreleased]`; on
+the release cut branch, flip `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`,
+and also write `changelog.md` in the scratch dir for the GitHub release body.
 
 Format (keepachangelog sections; only include sections that have content):
 
@@ -217,15 +231,55 @@ items.
 
 Run these in parallel where possible; append each result to the scoreboard.
 
-### Gate A: unit CI on the exact candidate SHA
+### Gate A: full 3-OS CI (`Unit tests`, `Install smoke`, `Dependency resolution`) on the exact candidate SHA
 
-Already covered by preflight check 4 if dev HEAD is the candidate. If the
-latest dev run is stale or red, stop here.
+Verify all three workflows on the candidate `dev` SHA:
+- `Unit tests` (`unit-tests.yml`): full 3-OS matrix green (Linux 4 shards +
+  FiftyOne + Distributed + macOS 3 shards + Windows 3 shards). For a release
+  cut, all three OSes must pass.
+- `Install smoke` (`install-smoke.yml`): all 5 jobs green (Linux/macOS/Windows
+  editable + wheel + sdist).
+- `Dependency resolution` (`dependency-resolution.yml`, or locally
+  `tools/ci/check_dependency_resolution.py`): `Resolve extras` + `pip install
+  ".[all]"` green across Linux, Windows, and macOS. If a new PyTorch minor
+  release just landed on PyPI, verify core and extra bounds against it before
+  cutting.
 
-### Gate B: GPU e2e on Modal (reuse the nightly, don't reinvent it)
+If a `dev` push run sits in `pending`, check `gh run list --status queued`
+and `--status in_progress`: superseded `dev` pushes (`cancel-in-progress:
+false`) or already-merged PR runs often hold GitHub's 5-macOS-runner quota
+and can be cancelled with `gh run cancel` to unblock the candidate SHA. If a
+macOS shard is cancelled for runner capacity, re-run with
+`gh run rerun <run-id> --failed`. If the latest `dev` run is genuinely red,
+stop here.
 
-The nightly harness is the canonical GPU gate. Two ways to run it against
-the candidate; prefer the first (no local credentials needed):
+### Gate B: GPU e2e (`make test_nightly`, prefer Vast.ai, fallback Modal)
+
+The nightly harness is the canonical GPU gate.
+
+#### Preferred path: Vast.ai (cheaper)
+
+Use `skills/launch-serverless-gpu-job/scripts/vast_job.py` to rent a modern
+Turing/Ampere/Ada+ GPU and run `make test_nightly` against the exact
+candidate SHA:
+
+1. Check `vast_job.py list` first and record any pre-existing user instances
+   so you **never** touch or destroy them.
+2. Launch by explicit modern `--gpu` name (e.g. `RTX 4090`, `RTX 3090`,
+   `RTX A5000`, `RTX 4080`, `L4`), **not** bare `--gpu-ram` alone; bare
+   `--gpu-ram 20` can rent a Pascal `Tesla P40` (`sm_61`), which modern
+   PyTorch CUDA builds no longer support.
+3. Checkout the exact candidate SHA, install into a clean venv (use PyPI
+   wheels if `download.pytorch.org` is throttled on that host), run `make
+   test_nightly`, and pull logs to the scratch dir.
+4. Record pass/fail counts, GPU model, PyTorch version, **and estimated cost**
+   on the scoreboard, then **destroy the rented instance immediately** and
+   re-check `vast_job.py list` to confirm it is gone.
+
+#### Fallback path: Modal (when Vast.ai is unavailable or requested)
+
+Two ways to run the Modal harness against the candidate; prefer the first
+(no local credentials needed):
 
 ```bash
 # 1. Dispatch the existing workflow; force bypasses the tested-SHA cache
@@ -322,8 +376,13 @@ python -m venv /tmp/relsmoke && /tmp/relsmoke/bin/pip install dist/*.whl
 #   <venv>\Scripts\libreyolo.exe --help
 ```
 
-Check the sdist/wheel size is sane (no accidentally bundled weights or
-datasets) and the version string matches expectation.
+Check the sdist/wheel size is sane, inspect the wheel zip to confirm zero
+weights (`.pt`/`.pth`/`.onnx`) or test-only assets were bundled, verify
+`METADATA` has `Version: X.Y.Z` and no raw ` ```mermaid ` fences in the
+PyPI README, and run the import test from **outside** the repo directory
+(`/tmp` or `$env:TEMP`) asserting `'relsmoke' in libreyolo.__file__` so CWD
+does not silently shadow `site-packages`. Delete the throwaway venv and
+`build/` / `libreyolo.egg-info/` before committing.
 
 ### Gate F: notices and license sync
 
@@ -350,16 +409,21 @@ hotfix, use the "Minor vs patch" branch-off-`release` variant instead.
    preflight check 3 told you if there are any). Resolve conflicts on dev;
    the version line auto-merges to the clean release value, so **manually
    set dev back to the next `X.Y.Z.dev0`** (the number the user chose).
-2. **Bump + open the release PR.** Branch off merged dev, set
-   `pyproject.toml` to the clean `X.Y.Z` the user chose, and push. Per
-   `AGENTS.md`, the agent **may open the `dev -> release` PR itself**. The
-   description must follow `.github/pull_request_template.md` with a
-   `## Code provenance` section that is accurate for the actual diff, and
-   must state that the PR shows no CI checks by design and must be merged
-   with a **merge commit, never squash** (squash collapses the whole
-   cycle's history). Opening the PR is where the agent's authority stops:
-   the human reviews, approves and merges. Handing over the one-click
-   compare URL
+2. **Bump + open the release PR.** Branch off merged dev (e.g.
+   `release-X.Y.Z`), set `pyproject.toml` to the clean `X.Y.Z` the user
+   chose, flip `CHANGELOG.md` `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD`,
+   rebuild and re-smoke the `X.Y.Z` wheel (Gate E), and push. Per
+   `AGENTS.md`, the agent **may open the `release-X.Y.Z -> release` PR
+   itself**. The description must follow `.github/pull_request_template.md`
+   with a `## Code provenance` section accurate for the **entire**
+   `vLAST..vX.Y.Z` diff (both the bump commit and every newly ported/adapted
+   third-party model entering `release`), and must state that the PR must be
+   merged with a **merge commit, never squash** (squash collapses the whole
+   cycle's history). Also note the CI check status clearly (`unit-tests.yml`,
+   `install-smoke.yml`, and `dependency-resolution.yml` now trigger on PRs
+   targeting `release`; older releases showed no checks by design). Opening
+   the PR is where the agent's authority stops: the human reviews, approves
+   and merges. Handing over the one-click compare URL
    `https://github.com/LibreYOLO/libreyolo/compare/release...<branch>?expand=1`
    instead of opening the PR remains a valid alternative, and is the better
    one when the human wants the description in their own words.
@@ -370,31 +434,44 @@ hotfix, use the "Minor vs patch" branch-off-`release` variant instead.
    cancelled or retargeted.
 
    ```
-   https://github.com/LibreYOLO/libreyolo/releases/new?target=release&tag=vX.Y.Z
+   https://github.com/LibreYOLO/libreyolo/releases/new?target=release&tag=vX.Y.Z&title=vX.Y.Z
    ```
 
    The human sets the title, pastes `changelog.md`, and publishes; that is
    what creates the tag and fires `publish.yml`.
 
-   **Prefill the form so the human only reviews and clicks Publish.** The
-   `releases/new` page accepts `title` and `body` query params, so hand
-   over a URL with everything filled in. Prefilling creates nothing (no tag,
-   no draft) until the human clicks Publish, so it stays inside the
-   "tag creation is a human action" rule below. Build it by URL-encoding
-   `changelog.md`:
+   **Prefill the form AND test the URL length so the human never hits 414/500.**
+   The `releases/new` page accepts `title` and `body` query params, so hand
+   over a pre-filled URL. Prefilling creates nothing (no tag, no draft) until
+   the human clicks Publish, so it stays inside the "tag creation is a human
+   action" rule below. However, GitHub rejects `/releases/new` query strings
+   past **~6.3 KB URL-encoded** (`~4.8 KB` raw markdown) with **HTTP 500 or
+   414**. Full minor-release changelogs easily reach 8-12 KB and will fail if
+   stuffed directly into `?body=`.
+
+   - Build the URL by encoding `changelog.md` (or, if its encoded URL exceeds
+     6,300 chars, write a compact `<= 4.8 KB` `changelog_github_prefill.md`
+     with all highlights, breaking changes, fixes, contributors, stats, and a
+     link to `CHANGELOG.md` + `docs/upgrading.md`):
 
    ```python
    import urllib.parse, pathlib
-   body = pathlib.Path("changelog.md").read_text(encoding="utf-8")
+   body = pathlib.Path("changelog_github_prefill.md").read_text(encoding="utf-8")
    q = urllib.parse.urlencode(
        {"target": "release", "tag": "vX.Y.Z", "title": "vX.Y.Z", "body": body}
    )
-   print("https://github.com/LibreYOLO/libreyolo/releases/new?" + q)
+   url = "https://github.com/LibreYOLO/libreyolo/releases/new?" + q
+   assert len(url) <= 6300, f"URL too long for GitHub ({len(url)} chars)"
+   print(url)
    ```
 
-   GitHub accepts a few KB of `body` in the URL (a full changelog is ~3 KB,
-   well within limits). Still hand over the raw `changelog.md` too, in case
-   the human wants to paste manually.
+   - **Always verify the pre-filled URL before handing it over** with
+     `curl -s -o /dev/null -w '%{http_code}\n' "$URL"` (expect `302`
+     redirect to login, **never** `414` or `500`).
+   - Hand over **both** the verified 1-click pre-filled link **and** the
+     short bare link (`?target=release&tag=vX.Y.Z&title=vX.Y.Z`) + clickable
+     path to the unabridged `changelog.md` in case the user prefers pasting
+     the full text.
 
    **Standardise what you hand over (past releases drifted: "v1.3.0",
    "v1.2.0 release", "LibreYOLO v1.1.1", "Release v1.0.0" are all real
@@ -414,9 +491,13 @@ hotfix, use the "Minor vs patch" branch-off-`release` variant instead.
    `publish.yml` fires on `v*` tag pushes, so an agent-created draft can push
    a release tag and kick off the publish workflow before the human has
    decided anything. Tag creation stays a human action.
-4. **Approve the publish.** The run pauses on the `pypi` GitHub Environment
-   for a manual approval (the job shows as "Publish to PyPI"). This is a
-   human-required click; the agent never approves it.
+4. **Approve the publish (hand over the direct link).** As soon as the
+   release is published, verify the merge commit on `release` has 2 parents
+   (not squashed), locate the triggered `Publish to PyPI` run via
+   `gh run list -R LibreYOLO/libreyolo --workflow publish.yml --limit 3`, and
+   hand the user its **direct Actions run URL** so approving the `pypi`
+   GitHub Environment manual gate is one click. This is a human-required
+   click; the agent never approves it.
 
 ## Phase 4: Post-publish verification (do not skip)
 
@@ -432,17 +513,50 @@ python -m venv /tmp/pypismoke && /tmp/pypismoke/bin/pip install libreyolo==X.Y.Z
 # at dispatch time and is not the evidence.
 gh workflow run e2e-nightly-release.yml -R LibreYOLO/libreyolo \
   -f ref=vX.Y.Z -f force=true
-# Confirm the guard resolved that tag. The step summary line is
-# "Target: `tag vX.Y.Z@<sha>`" and <sha> must equal `git rev-parse vX.Y.Z`.
+# Confirm the guard resolved that tag. While the e2e job is still queued or
+# running, `gh run view --log` will refuse; read the completed guard job log
+# directly via `gh api repos/LibreYOLO/libreyolo/actions/jobs/<guard-job-id>/logs`
+# and verify `Resolved: tag vX.Y.Z=<sha>` equals `git rev-parse vX.Y.Z`.
 # github.run.headSha is the default branch at dispatch time; ignore it.
 ```
+
+### Recommended: real-PyPI new-models GPU smoke (Vast.ai)
+
+A bare `import libreyolo` catches packaging breaks, not new-model runtime or
+extra-dependency bugs on the shipped wheel. When a release ships new model
+families, tasks, or exporters, spend ~5-10 minutes (`~$0.05-$0.15`) on a
+modern Vast.ai GPU (e.g. `L4`, `RTX 3090`, `RTX 4090`):
+
+1. Create a fresh venv and install `libreyolo[<new-extras>]==X.Y.Z` straight
+   from PyPI (no local repo checkout).
+2. Exercise the headline additions end to end: weight autodownload, GPU
+   `predict(SAMPLE_IMAGE)`, `r.plot()`, CLI `predict --json`, and new export
+   formats (ONNX / QNN / etc.).
+3. Destroy the Vast instance immediately and verify `vast_job.py list`.
+
+### Post-release: sync `release -> dev` and clean up
+
+Right after PyPI is live, open a clean sync PR targeting `dev` so the next
+cycle starts with zero stranded commits:
+
+1. Create a worktree on `chore/sync-release-X.Y.Z-to-dev` starting from
+   `origin/release` (which already contains `origin/dev` plus the release
+   bump and merge commit).
+2. Bump `pyproject.toml` `version` to `X.(Y+1).0.dev0` (never touch
+   `CITATION.cff` or `.zenodo.json`) and add an empty `## [Unreleased]`
+   heading above `## [X.Y.Z] - YYYY-MM-DD` in `CHANGELOG.md`.
+3. Open the PR targeting `dev` (note: **merge with a merge commit, not
+   squash**, so the `release` merge commit stays in `dev`'s ancestry and
+   `git log origin/dev..origin/release` is empty).
+4. Remove any temporary release worktrees and throwaway venvs.
 
 Append results to the scoreboard. Dispatching the release nightly is
 required; the user may OK not waiting for it to go green, but they may
 not OK skipping the dispatch. The 1.5.0 cut credited Gate B on an
 ancestor of the tag and never dispatched this workflow (issue #744
-item 16). The release is "done" when PyPI installs clean and the
-release nightly has been dispatched against the tag SHA.
+item 16). The release is "done" when PyPI installs clean, the release
+nightly has been dispatched against the tag SHA, and the `release -> dev`
+sync PR is opened.
 
 ## Phase 5: Marketing handoff
 
@@ -479,7 +593,14 @@ the user to post by hand.
   not measure the bump commit. Dispatch `e2e-nightly-release.yml` after
   publish with `-f ref=vX.Y.Z` and check that the guard resolved that tag
   SHA, not `refs/heads/release`.
-- Squash-merging the release PR.
+- Squash-merging the release PR or the post-release `release -> dev` sync PR.
+- Handing over an untested pre-filled GitHub Release URL that exceeds GitHub's
+  `~6.3 KB` encoded query limit and returns HTTP 414 or 500.
+- Renting a Pascal GPU (e.g. Tesla P40) via bare `--gpu-ram` on Vast.ai when
+  modern PyTorch requires Turing/Ampere/Ada+, or forgetting to destroy a
+  rented Vast instance after the run.
+- Running the Gate E / Phase 4 wheel smoke import from inside the repo
+  working directory where CWD silently shadows `site-packages`.
 - Bumping the version on dev instead of on the release-PR branch.
 - Skipping Phase 4 because "publish.yml was green" (green publish and a
   broken install have coexisted before in other projects; verify the
