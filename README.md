@@ -9,6 +9,7 @@ LibreYOLO is an MIT licensed computer vision library to train, run, and export c
 [![PyPI](https://img.shields.io/pypi/v/libreyolo)](https://pypi.org/project/libreyolo/)
 [![PyPI Downloads](https://static.pepy.tech/badge/libreyolo)](https://pepy.tech/projects/libreyolo)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21534797-blue)](https://doi.org/10.5281/zenodo.21534797)
 [![Documentation](https://img.shields.io/badge/docs-libreyolo.com-blue)](https://www.libreyolo.com/docs)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-LibreYOLO-yellow)](https://huggingface.co/LibreYOLO)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LibreYOLO/libreyolo/blob/release/notebooks/quickstart.ipynb)
@@ -310,6 +311,21 @@ the LibreYOLO Sponsorship Program. You can read all the details in
 **Supporters.** Thank you to everyone who has donated:
 
 <a href="https://github.com/picjul" title="Mattia Di Giusto"><img src="docs/readme/supporters/picjul.png" width="48" height="48" alt="Mattia Di Giusto"></a> <a href="https://github.com/Magellol" title="Thomas Lefebvre (ma.ge)"><img src="docs/readme/supporters/Magellol.png" width="48" height="48" alt="Thomas Lefebvre"></a> <a href="https://opencollective.com/guest-7130697f" title="Lucas Mello"><img src="docs/readme/supporters/lucas-mello.png" width="48" height="48" alt="Lucas Mello"></a>
+
+## Citation
+
+If LibreYOLO helps your work, please cite it. The DOI covers every version.
+Please also cite the authors of the model you used, listed on its
+[documentation page](https://www.libreyolo.com/docs/models).
+
+```bibtex
+@software{libreyolo,
+  title  = {LibreYOLO},
+  author = {Ceccon, Xuban and {The LibreYOLO contributors}},
+  doi    = {10.5281/zenodo.21534797},
+  url    = {https://github.com/LibreYOLO/libreyolo}
+}
+```
 
 ## License
 
