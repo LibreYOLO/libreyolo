@@ -688,6 +688,7 @@ markers = [
     "yolo7: tests covering the YOLOv7 model family",
     "yolo9: tests covering the YOLO9 model family",
     "yolo9_e2e: tests covering the YOLOv9-E2E model family",
+    "libreyolo26: tests covering the LibreYOLO26 model family",
     "yolonas: tests covering the YOLO-NAS model family",
     "ppyoloe: tests covering the PP-YOLOE model family",
     "rfdetr: tests covering the RF-DETR model family",

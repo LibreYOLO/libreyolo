@@ -33,6 +33,7 @@ from libreyolo.models.rfdetr.trainer import RFDETRTrainer
 from libreyolo.models.rfdetr.validation_loss import RFDETRValidationLoss
 from libreyolo.models.rtdetr.trainer import RTDETRTrainer
 from libreyolo.models.rtmdet.trainer import RTMDetTrainer
+from libreyolo.models.libreyolo26.trainer import LibreYOLO26Trainer
 from libreyolo.models.yolo9 import loss as yolo9_loss_module
 from libreyolo.models.yolo9.loss import YOLO9Loss
 from libreyolo.models.yolo9.trainer import YOLO9Trainer
@@ -107,6 +108,7 @@ def test_validation_loss_is_opt_in_by_default():
         (DFINETrainer, "dfine detection only"),
         (DEIMTrainer, "deim detection only"),
         (RTDETRTrainer, "rtdetr detection only"),
+        (LibreYOLO26Trainer, "libreyolo26 detection only"),
     ],
 )
 def test_non_detection_tasks_reject_validation_loss(trainer_class, match):
@@ -989,6 +991,7 @@ _VAL_LOSS_FAMILIES = {
     "libreyolo.models.deimv2.trainer": "DEIMv2Trainer",
     "libreyolo.models.tinyformer.trainer": "TinyFormerTrainer",
     "libreyolo.models.ec.trainer": "ECTrainer",
+    "libreyolo.models.libreyolo26.trainer": "LibreYOLO26Trainer",
     "libreyolo.models.loopdvr.trainer": "LoopDVRTrainer",
     "libreyolo.models.rtmdet.trainer": "RTMDetTrainer",
     "libreyolo.models.picodet.trainer": "PICODETTrainer",

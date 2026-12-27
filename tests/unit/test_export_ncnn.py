@@ -251,7 +251,7 @@ class TestNCNNExportValidation:
         monkeypatch.delattr(torch.jit, "trace", raising=False)
         model = _TinyModel().eval()
         dummy = torch.zeros(1, 3, 32, 32)
-        with pytest.raises(RuntimeError, match="torch<2.16"):
+        with pytest.raises(RuntimeError, match=r"libreyolo\[ncnn\]"):
             _export_pnnx_direct(model, dummy, tmp_path, half=False)
 
     def test_torchscript_export_raises_clear_error_when_jit_trace_missing(

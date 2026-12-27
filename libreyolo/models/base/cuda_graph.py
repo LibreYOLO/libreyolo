@@ -410,15 +410,20 @@ def normalize_cuda_graph_mode(value: Any) -> Optional[str]:
     )
 
 
-def forward_maybe_graphed(model: Any, input_tensor: torch.Tensor) -> Any:
+def forward_maybe_graphed(model: Any, input_tensor: torch.Tensor, *, predict: bool = False) -> Any:
     """Run ``model._forward``, replaying a captured graph when one is in scope.
 
     Kept as a free function so the predict paths do not require anything beyond
     ``_forward`` from a model. Anything that has not opted in, including the
     duck-typed stubs in the test suite, takes the eager path unchanged.
+
+    ``predict`` lets a family use a faster forward for prediction, its
+    ``_forward_predict``, without changing validation.
     """
     mode = getattr(model, "_cuda_graph_mode", None)
     if mode is None:
+        if predict and hasattr(model, "_forward_predict"):
+            return model._forward_predict(input_tensor)
         return model._forward(input_tensor)
     if getattr(model, "GRAPH_DISPATCH_IN_FORWARD", False):
         # Some families capture only part of the forward and finish the rest

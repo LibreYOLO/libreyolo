@@ -34,6 +34,15 @@ _NATIVE_ONLY_PREDICT_KWARGS = {
 }
 
 
+def _count(number: int, name: str) -> str:
+    """``1 bus``, ``3 buses``, ``2 persons``, ``2 skis``."""
+    if number > 1 and name.endswith(("ss", "us", "x", "ch", "sh")):
+        name += "es"
+    elif number > 1 and not name.endswith("s"):
+        name += "s"
+    return f"{number} {name}"
+
+
 def _call_accepts_kwarg(callable_obj, name: str) -> bool:
     """Return whether a callable accepts a keyword argument by name."""
     try:
@@ -583,7 +592,7 @@ def predict_cmd(
                 result_data["detections"] = detections
                 summary = (
                     ", ".join(
-                        f"{v} {k}{'s' if v > 1 else ''}"
+                        _count(v, k)
                         for k, v in class_counts.items()
                     )
                     or "(no detections)"
@@ -750,7 +759,7 @@ def predict_cmd(
         # Human summary line:
         # image 1/1 guggenheim-bilbao.jpg: 1536x1194 1 person, 59.5ms avg
         counts_str = ", ".join(
-            f"{v} {k}{'s' if v > 1 else ''}" for k, v in class_counts.items()
+            _count(v, k) for k, v in class_counts.items()
         )
         human_lines.append(
             f"image {idx}/{total_images} {img_name}: "

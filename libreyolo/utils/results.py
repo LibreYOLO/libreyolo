@@ -3362,7 +3362,7 @@ class Results:
             rgb = self._video_frame_rgb()
             if rgb is None:
                 try:
-                    rgb = np.asarray(Image.open(self.path).convert("RGB"))
+                    rgb = self._image_file_rgb()
                 except (OSError, ValueError) as exc:
                     raise ValueError(missing) from exc
         elif isinstance(image, Image.Image):
@@ -3379,6 +3379,15 @@ class Results:
             )
         return rgb.astype(np.uint8)
 
+    def _image_file_rgb(self) -> np.ndarray:
+        """The image at ``path``, upright as in predict(), or as stored if only that fits."""
+        from .image_loader import ImageLoader
+
+        rgb = np.asarray(ImageLoader.load(self.path))
+        if rgb.shape[:2] != tuple(self.orig_shape) == rgb.shape[1::-1]:
+            rgb = np.asarray(ImageLoader.load_stored(self.path))
+        return rgb
+
     def _path_rgb(self) -> np.ndarray | None:
         """Decode the source at ``path`` (an image or a video frame), or None."""
         if not self.path or not _is_local_file(self.path):
@@ -3388,7 +3397,7 @@ class Results:
         rgb = self._video_frame_rgb()
         if rgb is None:
             try:
-                rgb = np.asarray(Image.open(self.path).convert("RGB"))
+                rgb = self._image_file_rgb()
             except (OSError, ValueError):
                 return None
         return rgb

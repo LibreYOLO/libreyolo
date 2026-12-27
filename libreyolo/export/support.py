@@ -140,6 +140,63 @@ _add(
     reason="LoopDVR currently implements only portable ONNX, TorchScript, and QNN export.",
 )
 
+_LIBREYOLO26_TASKS = ("detect", "segment", "pose", "obb", "classify")
+_add(
+    "validated",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("onnx", "torchscript", "openvino"),
+    reason=(
+        "Decoded outputs before NMS. The released n weights find the same objects as "
+        "PyTorch in all five tasks (tests/e2e/test_libreyolo26.py)."
+    ),
+    since="1.10",
+    constraint=(
+        "Fixed input size. Pose decodes the keypoints of the 300 best candidates "
+        "inside the graph"
+    ),
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("tensorrt",),
+    reason=(
+        "The released n weights find the same objects as PyTorch in all five tasks "
+        "(tests/e2e/test_libreyolo26.py). On COCO subsets, FP16 costs detection and "
+        "pose at most 0.15 mAP."
+    ),
+    since="1.10",
+    constraint="TensorRT 10.16 FP16 on RTX 5070 Ti, batch 1, fixed input size",
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    ("detect", "classify"),
+    ("ncnn",),
+    reason="The released n weights give the same results as PyTorch within 0.01 px on CPU.",
+    since="1.10",
+    constraint="CPU, batch 1, fixed input size",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    ("segment", "pose", "obb"),
+    ("ncnn",),
+    reason="The heads of these tasks use operations that PNNX does not convert. Use ONNX or OpenVINO.",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    tuple(
+        fmt
+        for fmt in EXPORT_FORMATS
+        if fmt not in ("onnx", "torchscript", "openvino", "tensorrt", "ncnn")
+    ),
+    reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or NCNN.",
+)
+
 # Existing parity-backed paths. New validated rows must land with a parity test.
 _add(
     "validated",

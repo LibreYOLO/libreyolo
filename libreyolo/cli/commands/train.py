@@ -563,6 +563,16 @@ def train_cmd(
         help="Clip the gradient L2 norm to this value before each optimizer "
         "step; 0 disables clipping (default: the family's value, 10 for YOLO9)",
     ),
+    backbone_lr_mult: Optional[float] = typer.Option(
+        None,
+        help="Learning rate of the backbone as a factor of lr0 "
+        "(default: the family's value, 0.15 for LibreYOLO26)",
+    ),
+    neck_lr_mult: Optional[float] = typer.Option(
+        None,
+        help="Learning rate of the neck as a factor of lr0 "
+        "(default: the family's value, 0.5 for LibreYOLO26)",
+    ),
     # Scheduler
     scheduler: str = typer.Option("yoloxwarmcos", help="LR schedule type"),
     warmup_epochs: int = typer.Option(5, help="Warmup duration"),
@@ -1081,6 +1091,17 @@ def train_cmd(
                 f"clip_max_norm is not supported for family={family!r}.",
             )
 
+    lr_mults = {
+        key: value
+        for key, value in (("backbone_lr_mult", backbone_lr_mult), ("neck_lr_mult", neck_lr_mult))
+        if value is not None
+    }
+    for key, value in lr_mults.items():
+        if not math.isfinite(value) or value < 0:
+            exit_with_error(out, "config_type_error", f"{key} must be a finite number >= 0, got {value}.")
+        if not _family_config_has_field(family, key):
+            exit_with_error(out, "config_unsupported", f"{key} is not supported for family={family!r}.")
+
     # Dry run: validate and show resolved config
     if dry_run:
         resolved_config = {
@@ -1154,6 +1175,7 @@ def train_cmd(
             resolved_config["eval_max_det"] = params["eval_max_det"]
         if clip_max_norm is not None:
             resolved_config["clip_max_norm"] = clip_max_norm
+        resolved_config.update(lr_mults)
 
         data_out = {
             "valid": True,
@@ -1227,6 +1249,10 @@ def train_cmd(
                 f"clip_max_norm is not supported for family={loaded_family!r}.",
             )
         train_kwargs["clip_max_norm"] = clip_max_norm
+    for key in lr_mults:
+        if not _family_config_has_field(loaded_family, key):
+            exit_with_error(out, "config_unsupported", f"{key} is not supported for family={loaded_family!r}.")
+    train_kwargs.update(lr_mults)
     if histogram_input:
         train_kwargs.update(histogram_recipe_defaults(family))
     # loaded_model already carries its checkpoint weights (from model_path or

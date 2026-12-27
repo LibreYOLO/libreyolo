@@ -136,6 +136,7 @@ Supported families and the components each reports, all prefixed `val/loss/`:
 | --- | --- | --- |
 | detect | `yolo9`, `yolo9_p2` | `box`, `cls`, `dfl` |
 | detect | `yolo9_e2e` | `box`, `cls`, `dfl` (one-to-many plus one-to-one) |
+| detect | `libreyolo26` | `box`, `cls`, `l1` |
 | detect | `yolonas` | `cls`, `iou`, `dfl` |
 | detect | `rfdetr` | `ce`, `bbox`, `giou` |
 | detect | `rtdetr`, `rtdetrv2` | `vfl`, `bbox`, `giou` |
@@ -146,7 +147,7 @@ Supported families and the components each reports, all prefixed `val/loss/`:
 | detect | `yolox` | `iou`, `obj`, `cls`, `l1` |
 | detect | `yolo7` | `iou`, `obj`, `cls` |
 | point | `fomo` | `ce` |
-| classify | `resnet`, `convnext`, `mobilenetv4`, `efficientnetv2` | `ce` |
+| classify | `libreyolo26`, `resnet`, `convnext`, `mobilenetv4`, `efficientnetv2` | `ce` |
 | semantic | `segformer`, `lingbotvision`, `dinov2` | `sem` |
 | restore | `nafnet` | `restore` |
 

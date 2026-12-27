@@ -430,10 +430,13 @@ class OBBValidator(BaseValidator):
                 fp[pred_idx] = 1.0
                 continue
 
-            ious = np.asarray(
-                [xywhr_iou(pred["xywhr"], gt) for gt in gt_rows],
-                dtype=np.float32,
-            )
+            # The overlaps are the same for every threshold, so measure them once.
+            ious = pred.get("ious")
+            if ious is None:
+                ious = pred["ious"] = np.asarray(
+                    [xywhr_iou(pred["xywhr"], gt) for gt in gt_rows],
+                    dtype=np.float32,
+                )
             best_idx = int(ious.argmax()) if ious.size else -1
             if (
                 best_idx >= 0

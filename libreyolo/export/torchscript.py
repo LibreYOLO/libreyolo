@@ -31,7 +31,8 @@ def export_torchscript(
     if not hasattr(torch.jit, "trace"):
         raise RuntimeError(
             "TorchScript export requires torch.jit.trace, which was removed in "
-            "PyTorch 2.16. Install torch<2.16 or export to ONNX instead."
+            "PyTorch 2.16. Run `pip install \"torch<2.16\" torchvision`, or export to "
+            "ONNX instead."
         )
     traced = torch.jit.trace(nn_model, dummy, check_trace=False)
     extra_files = {}

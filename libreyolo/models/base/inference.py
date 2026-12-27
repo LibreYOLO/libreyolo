@@ -247,6 +247,12 @@ class InferenceRunner:
             **(predict_input_kwargs or {}),
         )
 
+    def _network_input_size(self, tensor, imgsz):
+        """The size postprocessing has to undo: ``imgsz``, or the shape of a rectangular input."""
+        if getattr(self.model, "RECT_PREDICT", False):
+            return tuple(tensor.shape[-2:])
+        return imgsz
+
     @staticmethod
     def _reject_guided_source_modes(
         source_spec,
@@ -988,6 +994,8 @@ class InferenceRunner:
             )
 
         tensors = [item[0] for item in preprocessed]
+        if hasattr(self.model, "_align_predict_batch"):
+            tensors = self.model._align_predict_batch(tensors)
         stackable = all(
             isinstance(t, torch.Tensor)
             and t.dim() == 4
@@ -1024,7 +1032,8 @@ class InferenceRunner:
 
         stacked = torch.cat(tensors, dim=0)
         with torch.no_grad():
-            output = forward_maybe_graphed(self.model, stacked.to(self.model.device))
+            output = forward_maybe_graphed(self.model, stacked.to(self.model.device), predict=True)
+        kwargs["input_size"] = self._network_input_size(stacked, effective_imgsz)
 
         results = []
         for offset, (_, original_img, original_size, ratio, image) in enumerate(
@@ -2206,8 +2215,9 @@ class InferenceRunner:
         # Forward pass
         with torch.no_grad():
             output = forward_maybe_graphed(
-                self.model, input_tensor.to(self.model.device)
+                self.model, input_tensor.to(self.model.device), predict=True
             )
+        kwargs["input_size"] = self._network_input_size(input_tensor, effective_imgsz)
 
         # Postprocess
         detections = self.model._postprocess(
@@ -2335,8 +2345,9 @@ class InferenceRunner:
             )
             with torch.no_grad():
                 output = forward_maybe_graphed(
-                    self.model, input_tensor.to(self.model.device)
+                    self.model, input_tensor.to(self.model.device), predict=True
                 )
+            kwargs["input_size"] = self._network_input_size(input_tensor, effective_imgsz)
             detections = self.model._postprocess(
                 output,
                 conf,

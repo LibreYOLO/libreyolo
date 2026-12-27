@@ -840,6 +840,39 @@ class YOLONASOBBValPreprocessor(YOLONASValPreprocessor):
         return r, 0.0, 0.0  # bottom-right padding: no offset
 
 
+class LibreYOLO26ValPreprocessor(YOLO9ValPreprocessor):
+    """LibreYOLO26 preprocessor: centered letterbox on gray, RGB, 0-1.
+
+    Uses the resize of the inference path, so both see the same pixels. The boxes are
+    only needed for the validation loss.
+    """
+
+    @property
+    def wants_unresized_image(self) -> bool:
+        return True
+
+    def letterbox_scale(self, orig_h: int, orig_w: int, imgsz) -> Tuple[float, float, float]:
+        from ..preprocess.libreyolo26 import letterbox_shape
+        from ..utils.image_size import imgsz_to_hw
+
+        ratio, _, _, left, top = letterbox_shape(orig_h, orig_w, *imgsz_to_hw(imgsz))
+        return ratio, float(left), float(top)
+
+    def __call__(
+        self, img: np.ndarray, targets: np.ndarray, input_size: Tuple[int, int]
+    ) -> Tuple[np.ndarray, np.ndarray]:
+        from ..preprocess.libreyolo26 import preprocess_numpy
+
+        columns = targets.shape[1] if getattr(targets, "ndim", 0) == 2 else 5
+        padded = np.zeros((self.max_labels, columns), dtype=np.float32)
+        count = min(len(targets), self.max_labels)
+        if count:
+            ratio, left, top = self.letterbox_scale(*img.shape[:2], input_size)
+            padded[:count] = targets[:count]
+            padded[:count, :4] = padded[:count, :4] * ratio + [left, top, left, top]
+        return preprocess_numpy(img[:, :, ::-1], input_size)[0], padded
+
+
 class DFINEValPreprocessor(StandardValPreprocessor):
     """D-FINE preprocessor: plain resize + 0-1 + RGB, no letterbox, no ImageNet norm.
 

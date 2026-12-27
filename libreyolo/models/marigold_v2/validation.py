@@ -2,6 +2,7 @@
 
 import torch
 
+from ...utils.image_loader import ImageLoader
 from ...validation.albedo_validator import AlbedoValidator
 from ...validation.depth_validator import DepthValidator
 from ...validation.normal_validator import NormalValidator
@@ -20,9 +21,10 @@ class _MarigoldInputs:
         _, targets, infos, ids = batch
         images = torch.cat(
             [
-                self.model._preprocess(info["img_path"], input_size=self.config.imgsz)[
-                    0
-                ]
+                self.model._preprocess(
+                    ImageLoader.load_stored(info["img_path"]),
+                    input_size=self.config.imgsz,
+                )[0]
                 for info in infos
             ]
         )

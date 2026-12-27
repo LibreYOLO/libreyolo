@@ -32,6 +32,7 @@ FAMILIES = {
     "convnext": ("LibreConvNeXt", "t", "real"),
     "convnextv2": ("LibreConvNeXtV2", "atto", "real"),
     "mobilenetv4": ("LibreMobileNetV4", "m", "real"),
+    "libreyolo26": ("LibreYOLO26", "n", "real"),
     "deit": ("LibreDeiT", "t", "real"),
     "swin": ("LibreSwin", "t", "real"),
     "vit": ("LibreViT", "ti", "real"),
@@ -67,7 +68,7 @@ def _model(family):
         name, size, build = FAMILIES[family]
         cls = _cls(family)
         if build == "real":
-            model = cls(size=size, nb_classes=3, device="cpu")
+            model = cls(size=size, nb_classes=3, device="cpu", task="classify")
         else:
             model = cls.__new__(cls)
             model.size = size
