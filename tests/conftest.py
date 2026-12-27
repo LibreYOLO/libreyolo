@@ -1,3 +1,4 @@
+import logging
 import os
 import shutil
 import urllib.request
@@ -56,6 +57,21 @@ def _cleanup_passing_tmp_path(request):
     tmp_path = request.node.funcargs.get("tmp_path")
     if tmp_path is not None:
         shutil.rmtree(tmp_path, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _restore_library_logger():
+    """Undo what CLI tests do to the library logger.
+
+    The CLI stops it from passing messages on, which would hide them from
+    ``caplog`` in every later test of the same process.
+    """
+    logger = logging.getLogger("libreyolo")
+    level, propagate, handlers = logger.level, logger.propagate, logger.handlers[:]
+    yield
+    logger.setLevel(level)
+    logger.propagate = propagate
+    logger.handlers[:] = handlers
 
 
 @pytest.fixture(autouse=True)

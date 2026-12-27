@@ -134,6 +134,7 @@ class OnnxBackend(BaseBackend):
         self._dynamic_batch_axis = bool(input_shape) and not isinstance(
             input_shape[0], int
         )
+        self._fixed_batch = input_shape[0] if input_shape and not self._dynamic_batch_axis and input_shape[0] > 1 else None
         # Faster R-CNN keeps its resize and normalization inside the graph.
         # Record dynamic H/W separately from dynamic batch so the shared
         # backend can pass original-resolution pixels through unchanged.
@@ -298,7 +299,7 @@ class OnnxBackend(BaseBackend):
     def _supports_batched_inference(self) -> bool:
         # Embedded-NMS graphs are exported batch-1; everything else with a
         # dynamic batch axis accepts stacked blobs directly.
-        return self._dynamic_batch_axis and not self.embedded_nms
+        return bool(self._dynamic_batch_axis or getattr(self, "_fixed_batch", None)) and not self.embedded_nms
 
     def _run_inference(self, blob: np.ndarray) -> list:
         """Run ONNX Runtime inference.
@@ -314,7 +315,7 @@ class OnnxBackend(BaseBackend):
             and blob.dtype != input_dtype
         ):
             blob = blob.astype(input_dtype)
-        outputs = self.session.run(None, {self.input_name: blob})
+        outputs = self._in_fixed_batches(lambda x: self.session.run(None, {self.input_name: x}), blob)
         return [
             output.astype(np.float32)
             if isinstance(output, np.ndarray) and output.dtype == np.float16

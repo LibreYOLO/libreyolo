@@ -1,6 +1,6 @@
 {
   "title": "LibreYOLO",
-  "creators": [{ "name": "Ceccon, Xuban" }],
+  "creators": [{ "name": "Ceccon, Xuban", "orcid": "0009-0002-1914-7101" }],
   "license": "MIT",
   "upload_type": "software",
   "description": "LibreYOLO: MIT-licensed unified vision models. https://github.com/LibreYOLO/libreyolo"

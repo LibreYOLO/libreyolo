@@ -5,7 +5,9 @@ type: software
 authors:
   - family-names: Ceccon
     given-names: Xuban
+    orcid: "https://orcid.org/0009-0002-1914-7101"
   - name: "The LibreYOLO contributors"
 license: MIT
+doi: 10.5281/zenodo.21534797
 url: "https://github.com/LibreYOLO/libreyolo"
 repository-code: "https://github.com/LibreYOLO/libreyolo"

@@ -52,6 +52,7 @@ from .yolox.model import LibreYOLOX  # noqa: E402
 from .yolo9_e2e.model import LibreYOLO9E2E  # noqa: E402
 from .yolo9_p2.model import LibreYOLO9P2  # noqa: E402  (must precede LibreYOLO9: P2 checkpoints also match the base backbone/neck patterns)
 from .yolo9.model import LibreYOLO9  # noqa: E402
+from .libreyolo26.model import LibreYOLO26  # noqa: E402  (neck attention + HGNetv2 keys are unique)
 from .yolonas.model import LibreYOLONAS  # noqa: E402
 from .tinyformer.model import LibreTinyFormer  # noqa: E402  (DEIMv2 derivative; routing is enforced by can_load on backbone.sda. in both directions, not by this line — importing it pulls in models.deimv2 first, so it registers *after* LibreDEIMv2 regardless of position here)
 from .deimv2.model import LibreDEIMv2  # noqa: E402
@@ -974,6 +975,7 @@ __all__ = [
     "LibreYOLO9",
     "LibreYOLO9E2E",
     "LibreYOLO9P2",
+    "LibreYOLO26",
     "LibreYOLONAS",
     "LibreDFINE",
     "LibreDEIM",

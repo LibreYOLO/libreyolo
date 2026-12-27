@@ -10,6 +10,7 @@ from ..command_utils import (
     exit_stage_error,
     exit_with_error,
     get_loaded_model_family,
+    get_user_provided_params,
     help_json_callback,
     is_imgsz_error,
     load_model_or_exit,
@@ -60,7 +61,9 @@ def val_cmd(
         None, help="Image size: 640 (square) or 480x640 (HxW)"
     ),
     conf: float = typer.Option(0.001, help="Confidence threshold"),
-    iou: float = typer.Option(0.6, help="NMS IoU threshold"),
+    iou: float = typer.Option(
+        0.6, help="NMS IoU threshold (LibreYOLO26: 0.7, for oriented boxes 0.45)"
+    ),
     agnostic_nms: bool = typer.Option(
         False,
         help="Class-agnostic NMS: among boxes overlapping above iou, keep "
@@ -197,7 +200,6 @@ def val_cmd(
             batch=batch,
             imgsz=imgsz,
             conf=conf,
-            iou=iou,
             workers=workers,
             allow_download_scripts=allow_download_scripts,
             device=device,
@@ -215,6 +217,8 @@ def val_cmd(
             faster_coco_eval=faster_coco_eval,
             plot_samples=plot_samples,
             crop_pct=crop_pct,
+            # Only when set: a family's val() can have its own default.
+            **({"iou": iou} if "iou" in get_user_provided_params() else {}),
             # Only when set: some families' val() reject unknown kwargs.
             **({"single_cls": True} if single_cls else {}),
             **({"agnostic_nms": True} if agnostic_nms else {}),

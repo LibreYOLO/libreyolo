@@ -1,6 +1,6 @@
 [project]
 name = "libreyolo"
-version = "1.9.0"
+version = "1.10.0"
 description = "MIT-licensed computer vision library: one Python API for YOLO, RF-DETR, RT-DETR and dozens more model families, with training and export where a family supports them."
 keywords = [
     "yolo",
@@ -688,6 +688,7 @@ markers = [
     "yolo7: tests covering the YOLOv7 model family",
     "yolo9: tests covering the YOLO9 model family",
     "yolo9_e2e: tests covering the YOLOv9-E2E model family",
+    "libreyolo26: tests covering the LibreYOLO26 model family",
     "yolonas: tests covering the YOLO-NAS model family",
     "ppyoloe: tests covering the PP-YOLOE model family",
     "rfdetr: tests covering the RF-DETR model family",

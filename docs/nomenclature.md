@@ -65,6 +65,7 @@ the `alexnet` / `deit` / `mobilenetv4` / `convnext` / `efficientnetv2` /
 | `yolo9`     | `LibreYOLO9`    | All-caps acronym + version digit |
 | `yolo9_e2e` | `LibreYOLO9E2E` | All-caps acronym + version + variant |
 | `yolo9_p2`  | `LibreYOLO9P2`  | All-caps acronym + version + variant (stride-4 small-object) |
+| `libreyolo26` | `LibreYOLO26` | LibreYOLO's own YOLO family; the family id keeps the full name. Detect, segment, pose, obb and classify, all trainable |
 | `yolonas`   | `LibreYOLONAS`  | All-caps acronym (hyphen dropped from `YOLO-NAS`) |
 | `hrnet`     | `LibreHRNet`    | All-caps acronym (`HRNet`, High-Resolution Net); inference-only top-down pose |
 | `dekr`      | `LibreDEKR`     | All-caps acronym (`DEKR`, Disentangled Keypoint Regression); inference-only bottom-up pose |
@@ -230,6 +231,7 @@ ships:
 | `yolo9`     | `t`, `s`, `m`, `c` |
 | `yolo9_e2e` | `t`, `s`, `m`, `c` (inherited from yolo9) |
 | `yolo9_p2`  | `t`, `s` |
+| `libreyolo26` | `n`, `s`, `m`, `l`, `xl` (640; obb 1024; classify 224) |
 | `yolonas`   | `s`, `m`, `l` |
 | `hrnet`     | `w32`, `w48` (parallel-stream width; fixed person-crop canvases 256x192 and 384x288) |
 | `dekr`      | `w32` (HRNet parallel-stream width at 640; the export-friendly no-deformable-conv variant is recorded as `variant=no_dc` in checkpoint metadata, never in the size token) |
@@ -601,6 +603,7 @@ Detector-factory family support follows:
 | `yolo9`     | `("detect",)`                       | detect | detect-only (non-detect flagship variants removed in #436) |
 | `yolo9_e2e` | `("detect",)` (default)             | detect | detect-only |
 | `yolo9_p2`  | `("detect",)`                       | detect | detect-only |
+| `libreyolo26` | `("detect", "segment", "pose", "obb", "classify")` | detect | one architecture for five tasks; any task can start from detector weights with `train(pretrained=...)` |
 | `dfine`     | `("detect", "segment", "semantic", "pose")` | detect | segment uses the D-FINE-seg mask head; semantic the D-FINE-seg dense head on the 1024x2048 Cityscapes canvas (19 classes); pose the D-FINE-seg keypoint head (COCO 17-keypoint person); COCO `-seg`, Cityscapes `-sem` (all sizes) and COCO `-pose` (size `s` only) weights on HF; fine-tuning another task from detect weights needs an explicit transfer flag |
 | `deim`      | `("detect",)` (default)             | detect | detect-only |
 | `deimv2`    | `("detect",)` (default)             | detect | detect-only |
@@ -829,6 +832,14 @@ LibreLingBotVisionl-sem.pt
 LibreECs.pt             # detect (default)
 LibreECs-pose.pt        # pose
 LibreECs-seg.pt         # segment
+
+# libreyolo26 — five tasks (Apache-2.0 weights)
+LibreYOLO26m.pt         # detect, COCO (default)
+LibreYOLO26m-obj365.pt  # detect, Objects365 (365 classes), to start your own training
+LibreYOLO26m-seg.pt     # segment
+LibreYOLO26m-pose.pt    # pose
+LibreYOLO26m-obb.pt     # oriented boxes, DOTA-v1.0 (15 classes)
+LibreYOLO26m-cls.pt     # classify, ImageNet-1K
 
 # loopdvr — detect + pose + segment (Apache-2.0 weights)
 LibreLoopDVRs.pt        # detect (default)

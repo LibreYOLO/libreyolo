@@ -205,8 +205,10 @@ def test_numpy_and_torch_nms_agree():
 #   rtdetr - preprocess_numpy already returns NCHW (as_input, not as_batched_input)
 #   dfine  - DETR lineage, NMS-free postprocess
 #   rfdetr - ImageNet normalisation constants moved alongside the recipe
+#   libreyolo26 - decoded boxes and scores as two outputs, centered letterbox
 _FAMILY_CASES = [
     ("yolo9", "t", 128),
+    ("libreyolo26", "n", 128),
     ("rtdetr", "r18", 128),
     ("dfine", "n", 256),
     ("rfdetr", "n", 128),

@@ -290,11 +290,11 @@ make test_nightly
 make test_e2e E2E_TIMEOUT=1800
 ```
 
-V3.1 contract:
+V3.2 contract:
 
-- `general_nightly`: a curated matrix of the smallest public checkpoint for 16
+- `general_nightly`: a curated matrix of the smallest public checkpoint for 18
   detector families. It checks stable native inference and batched/sequential
-  parity, plus two open-vocabulary smoke cases; currently 34 tests.
+  parity, plus two open-vocabulary smoke cases; currently 38 tests.
 - `flagship_nightly`: native YOLO9/RF-DETR validation, input equivalence
   (path/PIL/NumPy sources, mixed-size lists, original-image coordinates), video,
   tracking, CLI, and one RF1 training/reload size per flagship family; currently

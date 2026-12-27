@@ -247,6 +247,12 @@ class InferenceRunner:
             **(predict_input_kwargs or {}),
         )
 
+    def _network_input_size(self, tensor, imgsz):
+        """The size postprocessing has to undo: ``imgsz``, or the shape of a rectangular input."""
+        if getattr(self.model, "RECT_PREDICT", False):
+            return tuple(tensor.shape[-2:])
+        return imgsz
+
     @staticmethod
     def _reject_guided_source_modes(
         source_spec,
@@ -378,7 +384,11 @@ class InferenceRunner:
                 (default) and ``"bgr"`` read arrays as BGR, the OpenCV
                 convention (``cv2.imread``, video frames); pass ``"rgb"`` for
                 RGB arrays. PIL images and tensors are always RGB.
-            tiling: Enable tiled inference for large images.
+            augment: Test-time augmentation, for families that support it.
+                Applied to every frame of a video, which multiplies the
+                forward passes per frame.
+            tiling: Enable tiled inference for large images. Applied to every
+                frame of a video, with one forward pass per tile.
             overlap_ratio: Fraction of each tile shared with its neighbour,
                 in ``[0, 1)``.
             output_file_format: Output format ("jpg", "png", "webp").
@@ -602,6 +612,9 @@ class InferenceRunner:
                 show=show,
                 vid_stride=vid_stride,
                 output_path=output_path,
+                tiling=tiling,
+                overlap_ratio=overlap_ratio,
+                augment=augment,
                 **kwargs,
             )
             if stream:
@@ -631,6 +644,9 @@ class InferenceRunner:
                 save=save,
                 show=show,
                 output_path=output_path,
+                tiling=tiling,
+                overlap_ratio=overlap_ratio,
+                augment=augment,
                 **kwargs,
             )
 
@@ -649,6 +665,9 @@ class InferenceRunner:
                 vid_stride=vid_stride,
                 output_path=output_path,
                 output_file_format=output_file_format,
+                tiling=tiling,
+                overlap_ratio=overlap_ratio,
+                augment=augment,
                 **kwargs,
             )
 
@@ -813,6 +832,7 @@ class InferenceRunner:
         output_file_format: Optional[str] = None,
         augment: bool = False,
         start_idx: int = 0,
+        save_stem: Optional[str] = None,
         **kwargs,
     ) -> List[Results]:
         """Process multiple images (file paths or in-memory).
@@ -825,7 +845,8 @@ class InferenceRunner:
         ``start_idx`` is the position of ``images[0]`` within the caller's full
         source. It only affects the indexed filename stems given to in-memory
         images, so streaming can hand over one chunk at a time without two
-        chunks both saving an ``image0``.
+        chunks both saving an ``image0``. ``save_stem`` replaces that indexed
+        stem when the source is a single in-memory image.
         """
         use_batched = (
             batch > 1
@@ -863,8 +884,10 @@ class InferenceRunner:
         for idx, image in enumerate(images):
             # In-memory images have no filename to derive a save name from;
             # index them so save=True does not overwrite a single file.
-            save_stem = (
-                None if isinstance(image, (str, Path)) else f"image{start_idx + idx}"
+            stem = (
+                None
+                if isinstance(image, (str, Path))
+                else save_stem or f"image{start_idx + idx}"
             )
             if tiling:
                 results.append(
@@ -883,7 +906,7 @@ class InferenceRunner:
                         # Reaches _predict_single through the small-image and
                         # classify/semantic fallbacks so in-memory saves stay
                         # indexed there too.
-                        save_stem=save_stem,
+                        save_stem=stem,
                         **kwargs,
                     )
                 )
@@ -902,7 +925,7 @@ class InferenceRunner:
                     ext = output_file_format or "jpg"
                     save_path = resolve_save_path(
                         output_path,
-                        image if save_stem is None else save_stem,
+                        image if stem is None else stem,
                         ext=ext,
                     )
                     img_pil = (
@@ -925,7 +948,7 @@ class InferenceRunner:
                         max_det=max_det,
                         color_format=color_format,
                         output_file_format=output_file_format,
-                        save_stem=save_stem,
+                        save_stem=stem,
                         **kwargs,
                     )
                 )
@@ -971,6 +994,8 @@ class InferenceRunner:
             )
 
         tensors = [item[0] for item in preprocessed]
+        if hasattr(self.model, "_align_predict_batch"):
+            tensors = self.model._align_predict_batch(tensors)
         stackable = all(
             isinstance(t, torch.Tensor)
             and t.dim() == 4
@@ -1007,7 +1032,8 @@ class InferenceRunner:
 
         stacked = torch.cat(tensors, dim=0)
         with torch.no_grad():
-            output = forward_maybe_graphed(self.model, stacked.to(self.model.device))
+            output = forward_maybe_graphed(self.model, stacked.to(self.model.device), predict=True)
+        kwargs["input_size"] = self._network_input_size(stacked, effective_imgsz)
 
         results = []
         for offset, (_, original_img, original_size, ratio, image) in enumerate(
@@ -2189,8 +2215,9 @@ class InferenceRunner:
         # Forward pass
         with torch.no_grad():
             output = forward_maybe_graphed(
-                self.model, input_tensor.to(self.model.device)
+                self.model, input_tensor.to(self.model.device), predict=True
             )
+        kwargs["input_size"] = self._network_input_size(input_tensor, effective_imgsz)
 
         # Postprocess
         detections = self.model._postprocess(
@@ -2277,9 +2304,36 @@ class InferenceRunner:
         classes: Optional[List[int]] = None,
         max_det: int = 300,
         agnostic_nms: bool = False,
+        tiling: bool = False,
+        overlap_ratio: float = 0.2,
+        augment: bool = False,
         **kwargs,
     ):
         """Build the per-frame ``PIL image -> Results`` callable for a stream."""
+        if tiling or (augment and getattr(self.model, "TTA_ENABLED", False)):
+            if tiling:
+                predict = self._predict_tiled
+                kwargs["overlap_ratio"] = overlap_ratio
+            else:
+                predict = self.model._predict_augment
+
+            def predict_frame_with_option(pil_img):
+                result = predict(
+                    pil_img,
+                    conf=conf,
+                    iou=iou,
+                    imgsz=imgsz,
+                    classes=classes,
+                    max_det=max_det,
+                    color_format="rgb",
+                    agnostic_nms=agnostic_nms,
+                    **kwargs,
+                )
+                result.path = source_label
+                return result
+
+            return predict_frame_with_option
+
         effective_imgsz = imgsz if imgsz is not None else self.model._get_input_size()
 
         # Pass "effective_imgsz" immediately to kwargs
@@ -2291,8 +2345,9 @@ class InferenceRunner:
             )
             with torch.no_grad():
                 output = forward_maybe_graphed(
-                    self.model, input_tensor.to(self.model.device)
+                    self.model, input_tensor.to(self.model.device), predict=True
                 )
+            kwargs["input_size"] = self._network_input_size(input_tensor, effective_imgsz)
             detections = self.model._postprocess(
                 output,
                 conf,
@@ -2362,8 +2417,8 @@ class InferenceRunner:
 
             return stream_results()
 
-        result = self._predict_single(
-            grab_screen(source),
+        result = self._process_in_batches(
+            [grab_screen(source)],
             save=save,
             output_path=output_path,
             conf=conf,
@@ -2375,7 +2430,7 @@ class InferenceRunner:
             output_file_format=output_file_format,
             save_stem="screen",
             **kwargs,
-        )
+        )[0]
         result.path = str(source)
         return result
 
@@ -2478,7 +2533,9 @@ class InferenceRunner:
                 "Use non-tiled inference for these dense models."
             )
 
-        if getattr(self.model, "_is_segmentation", False):
+        if getattr(self.model, "task", "detect") == "segment" or getattr(
+            self.model, "_is_segmentation", False
+        ):
             raise ValueError(
                 "Tiled inference does not support segmentation masks. "
                 "Use non-tiled inference for instance segmentation."
@@ -2492,6 +2549,12 @@ class InferenceRunner:
             raise ValueError(
                 "Tiled inference does not support pose keypoints yet. "
                 "Use non-tiled inference for pose models."
+            )
+        if getattr(self.model, "task", "detect") in ("panoptic", "restore", "matte", "ocr"):
+            # Tile merging needs boxes, which these results do not have.
+            raise ValueError(
+                f"Tiled inference does not support {self.model.task} models yet. "
+                "Use tiling=False."
             )
         if getattr(self.model, "task", "detect") == "point":
             raise ValueError(

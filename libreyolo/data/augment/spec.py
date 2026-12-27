@@ -90,6 +90,7 @@ FAMILY_DISPLAY_NAMES: Dict[str, str] = {
     "yolo9": "YOLOv9",
     "yolo9_e2e": "YOLOv9-E2E",
     "yolo9_p2": "YOLOv9-P2",
+    "libreyolo26": "LibreYOLO26",
     "yolonas": "YOLO-NAS",
     "rtdetr": "RT-DETR",
     "rtdetrv2": "RT-DETRv2",
@@ -265,6 +266,28 @@ FAMILY_AUG_SUPPORT: Dict[str, Dict[str, Support]] = {
         "flipud": _u(),
         "no_aug_epochs": _u("Disables the affine and MixUp for the final epochs."),
         **_CLS_KNOBS_IGNORED,
+    },
+    # LibreYOLO26 has five tasks: detect and segment use its own mosaic, pose the
+    # keypoint affine, obb a turn of the whole image, classify the ImageFolder path.
+    "libreyolo26": {
+        "mosaic_prob": _u("task='detect' and task='segment'.", tasks=("detect", "segment")),
+        "mixup_prob": Support(GATED_BY_MOSAIC, "task='detect' only, on mosaic samples.", frozenset({"detect"})),
+        "hsv_prob": _u("All tasks but classify.", tasks=("detect", "segment", "pose", "obb")),
+        "flip_prob": _u(),
+        "degrees": _u("Turns mosaic samples, and images of 'pose' and 'obb'.", tasks=("detect", "segment", "pose", "obb")),
+        "translate": _u("Moves mosaic samples, and images of 'pose' and 'obb'.", tasks=("detect", "segment", "pose", "obb")),
+        "mosaic_scale": _u("Scale of mosaic samples, and of the images of 'obb'.", tasks=("detect", "segment", "obb")),
+        "mixup_scale": _i("The MixUp partner is not rescaled."),
+        "shear": Support(GATED_BY_MOSAIC, "task='detect' and 'segment', on mosaic samples.", frozenset({"detect", "segment"})),
+        "perspective": _i("The mosaic is turned, scaled, moved and sheared, without perspective."),
+        "flipud": _u("All tasks but pose.", tasks=("detect", "segment", "obb", "classify")),
+        "no_aug_epochs": _u("Final epochs without mosaic, moved images or the classification pack."),
+        "auto_augment": _u("task='classify' only.", tasks=("classify",)),
+        "erasing": _u("task='classify' only.", tasks=("classify",)),
+        "mixup": _u("task='classify' only.", tasks=("classify",)),
+        "cutmix": _u("task='classify' only.", tasks=("classify",)),
+        "scale": _u("task='classify' only.", tasks=("classify",)),
+        "crop_pct": _u("task='classify' only.", tasks=("classify",)),
     },
     # PP-YOLOE reuses YOLO-NAS's affine + MixUp wrapper, so the geometric
     # knobs behave the same. Its own transform adds the source recipe's

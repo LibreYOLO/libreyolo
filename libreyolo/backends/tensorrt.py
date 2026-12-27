@@ -140,6 +140,7 @@ class TensorRTBackend(BaseBackend):
 
         self._dynamic_batch = self.input_shape[0] == -1  # -1 = dynamic batch
         self._max_batch = self._detect_max_batch()
+        self._fixed_batch = self._max_batch if not self._dynamic_batch and self._max_batch > 1 else None
 
         self._allocate_buffers()
 
@@ -259,6 +260,8 @@ class TensorRTBackend(BaseBackend):
         # sigmoid/top-k). The LibreYOLO default naming is ``LibreEC*`` (see
         # LibreEC.FILENAME_PREFIX), so also honor that prefix explicitly.
         stem_tokens = re.split(r"[_\-.]+", stem)
+        if "libreyolo26" in stem:
+            return "libreyolo26"
         if "loopdvr" in stem or stem.startswith(("loopdet", "loopseg", "looppose")):
             return "loopdvr"
         if stem.startswith("libreec") or "ec" in stem_tokens:
@@ -360,8 +363,12 @@ class TensorRTBackend(BaseBackend):
     def _run_inference(self, blob: np.ndarray) -> list:
         """Run TensorRT inference and return outputs as a list."""
         self._check_fixed_input_size(blob, "TensorRT")
-        outputs_dict = self._infer(blob)
-        return [outputs_dict[name] for name in self.output_names]
+
+        def run(x):
+            outputs = self._infer(x)
+            return [outputs[name] for name in self.output_names]
+
+        return self._in_fixed_batches(run, blob)
 
     def _process_in_batches(
         self,
@@ -439,7 +446,7 @@ class TensorRTBackend(BaseBackend):
                 [t.numpy() for t in tensors], axis=0
             )  # (B, C, H, W)
             self._check_fixed_input_size(batched_input, "TensorRT")
-            batch_outputs = self._infer(batched_input)
+            batch_outputs = dict(zip(self.output_names, self._run_inference(batched_input)))
 
             for idx, (
                 orig_img,
@@ -592,6 +599,8 @@ class TensorRTBackend(BaseBackend):
             return "ec"
         elif self.model_family == "loopdvr":
             return "loopdvr"
+        elif self.model_family == "libreyolo26":
+            return "libreyolo26"
         return "libreyolo"
 
     def _get_input_size(self) -> ImageSize:

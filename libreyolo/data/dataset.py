@@ -338,6 +338,7 @@ class YOLODataset(ImageCacheMixin, Dataset):
         if main:
             logger.info("Loading %d YOLO annotations from %s...", total, source)
         start = time.perf_counter()
+        self._turned_images = []
 
         pairs = list(zip(self.img_files, self.label_files))
         max_workers = min(8, os.cpu_count() or 1, total)
@@ -376,6 +377,16 @@ class YOLODataset(ImageCacheMixin, Dataset):
                 total,
                 source,
                 time.perf_counter() - start,
+            )
+        if self._turned_images and main:
+            logger.warning(
+                "%d images from %s have an EXIF rotation, for example %s. Training and val() "
+                "read them as stored, without turning them, so labels drawn on the upright "
+                "photo are in the wrong place. `libreyolo doctor` lists these images; save "
+                "them upright to fix it.",
+                len(self._turned_images),
+                source,
+                min(self._turned_images),
             )
         if self.load_obb:
             invalid_obb_rows = 0
@@ -419,10 +430,14 @@ class YOLODataset(ImageCacheMixin, Dataset):
             return str(label_dir)
         return "dataset"
 
-    @staticmethod
-    def _stored_image_size(img_file):
+    def _stored_image_size(self, img_file):
         # Stored orientation matches IMREAD_IGNORE_ORIENTATION in _decode_image.
         with Image.open(img_file) as im:
+            try:
+                if im.getexif().get(0x0112) in range(2, 9):
+                    self._turned_images.append(img_file)
+            except Exception:  # an unreadable EXIF block has no rotation to report
+                pass
             return im.size
 
     def _load_label(self, label_file: Path, img_file: Path) -> Tuple:

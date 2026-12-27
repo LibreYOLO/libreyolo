@@ -558,7 +558,7 @@ def test_python_gate_accepts_every_g0_g1_detection_family():
 
     wrapped = _wrap_train_with_cfg(train)
     supported = families_in("g0") + families_in("g1")
-    assert len(supported) == 15
+    assert len(supported) == 16
     assert "gtr" in supported
     assert "loopdvr" in supported
 

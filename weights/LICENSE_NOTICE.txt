@@ -17,6 +17,14 @@ project the weights were derived from. Per-family summary:
     YOLOX    (LibreYOLOX{n,t,s,m,l,x})                 Apache-2.0
              upstream: Megvii-BaseDetection/YOLOX
 
+    LibreYOLO26 (LibreYOLO26{n,s,m,l,xl} and           Apache-2.0
+             -obj365, -seg, -pose, -obb, -cls)
+             trained by LibreYOLO: https://github.com/LibreYOLO/libreyolo26
+             The backbones of s, m, l and xl start from D-FINE's Objects365
+             weights, all of them from PaddleClas ImageNet weights (both
+             Apache-2.0). Training data: ImageNet-1K, Objects365, COCO and,
+             for -obb, DOTA-v1.0.
+
     YOLO9    (LibreYOLO9{t,s,m,c})                     MIT
              upstream: MultimediaTechLab/YOLO
 
