@@ -255,7 +255,16 @@ class LibreYOLO26(BaseModel):
         if self.task == "pose" and "head.box_towers.2.0.conv.weight" in source:
             source = self._without_finest_level(source)
         target = self.model.state_dict()
+        # A classifier keeps its backbone one level higher than the other tasks
+        inner = "backbone." if self.task == "classify" else "backbone.net."
+        source = {
+            inner + k.removeprefix("backbone.").removeprefix("net.") if k.startswith("backbone.") else k: v
+            for k, v in source.items()
+        }
         fitting = {k: v for k, v in source.items() if k in target and v.shape == target[k].shape}
+        backbone = [k for k in target if k.startswith("backbone.")]
+        if sum(k in fitting for k in backbone) < len(backbone) / 2:
+            raise ValueError(f"{path.name} has another backbone than this {self.task} model.")
         self.model.load_state_dict(fitting, strict=False)
         self._random_weights = False
         logger.info("Took %d of %d tensors from %s", len(fitting), len(target), path.name)

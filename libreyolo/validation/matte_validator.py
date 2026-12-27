@@ -24,6 +24,7 @@ from typing import Dict, List
 import numpy as np
 
 from ..data.matte_dataset import resolve_matte_pairs
+from ..utils.image_loader import ImageLoader
 
 logger = logging.getLogger(__name__)
 
@@ -141,7 +142,7 @@ class MatteValidator:
         maes: List[float] = []
         sms: List[float] = []
         for image_path, matte_path in pairs:
-            result = self.model.predict(str(image_path), verbose=False)[0]
+            result = self.model.predict(ImageLoader.load_stored(image_path), verbose=False)[0]
             if result.matte is None:
                 raise ValueError(f"Model returned no matte for {image_path}.")
             pred = np.asarray(result.matte.array, dtype=np.float32)

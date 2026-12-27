@@ -1172,7 +1172,7 @@ Weights: Original COCO defaults retain their Apache-2.0 notices. Optional
 --------------------------------------------------------------------
 LibreYOLO26
 --------------------------------------------------------------------
-Source: https://github.com/LibreYOLO/libreyolo26
+Source: https://github.com/LibreYOLO/libreyolo26 (commit 2cb65b992cbb51f16714b946ee06bafd211e6b0c)
 License: Apache-2.0
 Copyright (c) 2026 Xuban Ceccon
 Used for: libreyolo/models/libreyolo26/, libreyolo/preprocess/libreyolo26.py

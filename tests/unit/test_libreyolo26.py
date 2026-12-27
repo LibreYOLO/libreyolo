@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 
 import cv2
@@ -357,6 +358,33 @@ def test_orthogonalized_update():
     assert (values > 0.5).all() and (values < 1.3).all()
 
 
+@pytest.mark.parametrize("name", ["muadamw", "adamw", "sgd", "adam"])
+def test_every_optimizer_keeps_the_learning_rate_factors(name):
+    model = LibreYOLO26(size="n", device="cpu").model
+    trainer = object.__new__(LibreYOLO26Trainer)
+    trainer.model = model
+    trainer.config = LibreYOLO26Config(optimizer=name, backbone_lr_mult=0.0, neck_lr_mult=0.5)
+    factor = {id(p): g["lr_mult"] for g in trainer._setup_optimizer().param_groups for p in g["params"]}
+    expected = {"backbone": 0.0, "neck": 0.5}
+    assert all(factor[id(p)] == expected.get(n.split(".")[0], 1.0) for n, p in model.named_parameters())
+
+
+def test_exported_detection_limits_the_candidates(monkeypatch):
+    from types import SimpleNamespace
+
+    import libreyolo.backends.base as base
+
+    rng = np.random.default_rng(0)
+    corner = rng.uniform(0, 500, (1, 400, 2))
+    boxes = np.concatenate((corner, corner + 60), axis=-1).astype(np.float32)
+    scores = rng.random((1, 400, 80), dtype=np.float32)
+    seen, nms = [], base._batched_nms_numpy
+    monkeypatch.setattr(base, "_batched_nms_numpy", lambda b, s, *rest: seen.append(s) or nms(b, s, *rest))
+    backend = SimpleNamespace(task="detect")
+    base.BaseBackend._parse_libreyolo26(backend, (boxes, scores), 640, 640, 640, 0.001, 0.7, 300)
+    assert len(seen[0]) == 10_000 and seen[0].min() >= np.sort(scores.ravel())[-10_000]
+
+
 def test_optimizer_learns_and_resumes():
     model = torch.nn.Sequential(torch.nn.Linear(8, 16), torch.nn.ReLU(), torch.nn.Linear(16, 1))
     x = torch.randn(64, 8)
@@ -506,6 +534,47 @@ def test_a_detector_gives_pose_its_last_two_levels():
         name = "head.box_towers.{}.0.conv.weight"
         assert torch.equal(state[name.format(level)], detector.model.state_dict()[name.format(level + 1)])
         assert state[name.format(level)].shape == pose.model.state_dict()[name.format(level)].shape
+
+
+@pytest.mark.parametrize("source,target", [("detect", "classify"), ("classify", "detect")])
+def test_backbone_moves_between_detector_and_classifier(tmp_path, source, target):
+    path = _checkpoint(tmp_path, source)
+    model = LibreYOLO26(size="n", task=target, device="cpu")
+    model.load_pretrained(path)
+    trained = torch.load(path, weights_only=False)["model"]
+    old, new = [{"detect": "backbone.net.", "classify": "backbone."}[task] for task in (source, target)]
+    moved = {k: v for k, v in model.model.state_dict().items() if k.startswith(new)}
+    assert len(moved) > 200
+    assert all(torch.equal(v, trained[old + k[len(new) :]]) for k, v in moved.items())
+
+
+def test_another_backbone_is_refused(tmp_path):
+    model = LibreYOLO26(size="s", task="classify", device="cpu")
+    with pytest.raises(ValueError, match="another backbone"):
+        model.load_pretrained(_checkpoint(tmp_path, "detect", size="s"))
+    assert model._random_weights
+
+
+def test_other_schedules_are_ignored_with_a_warning(caplog):
+    trainer = object.__new__(LibreYOLO26Trainer)
+    for name, warned in (("cos", False), ("yoloxwarmcos", False), ("linear", True)):
+        caplog.clear()
+        trainer.config = LibreYOLO26Config(scheduler=name)
+        with caplog.at_level("WARNING", logger="libreyolo"):
+            trainer.create_scheduler(10)
+        assert ("ignores scheduler" in caplog.text) == warned
+
+
+def test_keypoints_are_normalised_with_synchronised_batch_norm():
+    plain = LibreYOLO26(size="n", task="pose", device="cpu").model.head.dcc
+    synced = torch.nn.SyncBatchNorm.convert_sync_batchnorm(copy.deepcopy(plain))
+    assert isinstance(synced.pose_to_kpts_bn, torch.nn.SyncBatchNorm)
+    poses = torch.rand(6, plain.pose_to_kpts_fc.in_features)
+    boxes, centers = torch.tensor([[10.0, 10, 50, 90]]).expand(6, 4), torch.full((6, 2), 40.0)
+    for training in (True, False):
+        plain.train(training), synced.train(training)
+        assert torch.equal(plain(poses, boxes, centers), synced(poses, boxes, centers))
+    assert synced.pose_to_kpts_bn.running_mean.abs().sum() > 0
 
 
 def test_wrong_size_is_refused(tmp_path):

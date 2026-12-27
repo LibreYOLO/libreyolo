@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import logging
+
 import torch
 
 from ...training.classification import classification_loss
 from ...training.distributed import barrier, is_main_process, unwrap_model
+from ...training.optim import build_optimizer
 from ...training.scheduler import CosineAnnealingScheduler
 from ...training.trainer import BaseTrainer
 from ..base.classify_validation_loss import ClassifyValidationLossMixin
@@ -16,6 +19,8 @@ from .obb_loss import OBBLoss
 from .optim import MuAdamW, parameter_groups
 from .pose_loss import PoseLoss, PoseTargets
 from .transforms import ColorTransform, Mosaic, OBBDataset, OBBTransform
+
+logger = logging.getLogger(__name__)
 
 
 class LibreYOLO26Trainer(BaseTrainer):
@@ -47,6 +52,8 @@ class LibreYOLO26Trainer(BaseTrainer):
         return transform, Mosaic
 
     def create_scheduler(self, iters_per_epoch: int):
+        if self.config.scheduler not in ("cos", "yoloxwarmcos"):
+            logger.warning("LibreYOLO26 trains with a cosine schedule and ignores scheduler=%r.", self.config.scheduler)
         if self.config.ema_tau is None:
             self.config.ema_tau = min(2000, max(50, round(0.15 * iters_per_epoch * self.config.epochs)))
         return CosineAnnealingScheduler(
@@ -68,13 +75,18 @@ class LibreYOLO26Trainer(BaseTrainer):
         backbone.set_drop_path(self.config.drop_path)
         factors = {"backbone.": self.config.backbone_lr_mult, "neck.": self.config.neck_lr_mult}
         name = self.config.optimizer
-        if name not in ("muadamw", "adamw"):
-            return super()._setup_optimizer()
+        if name not in ("muadamw", "adamw", "sgd", "adam"):
+            raise ValueError(f"Unknown optimizer: {name}")
         groups = parameter_groups(
             self.model, self.effective_lr, self.config.weight_decay, factors, muon=name == "muadamw"
         )
         if not groups:
             raise ValueError("No trainable parameters remain after layer freezing; reduce the freeze value.")
+        if name == "sgd":
+            sgd = {"momentum": self.config.momentum, "nesterov": self.config.nesterov}
+            return build_optimizer(torch.optim.SGD, groups, lr=self.effective_lr, **sgd)
+        if name == "adam":
+            return build_optimizer(torch.optim.Adam, groups, lr=self.effective_lr)
         return MuAdamW(groups, lr=self.effective_lr)
 
     def _scale_lr(self, base_lr: float, param_group: dict) -> float:

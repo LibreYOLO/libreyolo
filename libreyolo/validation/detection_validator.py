@@ -10,6 +10,7 @@ import torch
 from torch.utils.data import DataLoader
 
 from ..postprocess.slicing import slice_batch_outputs
+from ..utils.image_loader import ImageLoader
 from .base import BaseValidator
 from .config import ValidationConfig, wants_more_plot_samples
 from .loss import ValidationLossMixin
@@ -813,7 +814,7 @@ class DetectionValidator(ValidationLossMixin, BaseValidator):
                         })
                         continue
                     result = self.model._predict_augment(
-                        path,
+                        ImageLoader.load_stored(path),
                         conf=conf_thres,
                         iou=self.config.iou_thres,
                         imgsz=self._actual_imgsz,

@@ -75,14 +75,15 @@ class CoordinateClassifier(nn.Module):
 
     def forward(self, poses: Tensor, boxes: Tensor, centers: Tensor, with_probs: bool = False):
         x = self.pose_to_kpts_fc(poses)
-        if isinstance(self.pose_to_kpts_bn, nn.BatchNorm1d):
+        bn = self.pose_to_kpts_bn
+        if not isinstance(bn, nn.Identity):
             flat = x.reshape(-1, x.shape[-1])
-            bn = self.pose_to_kpts_bn
-            # Batch statistics need more than one person
-            normed = bn(flat) if len(flat) > 1 or not bn.training else F.batch_norm(
-                flat, bn.running_mean, bn.running_var, bn.weight, bn.bias, eps=bn.eps
-            )
-            x = normed.reshape(x.shape)
+            # Batch statistics need more than one person. They stay on this GPU, also with SyncBatchNorm:
+            # another GPU may have no people in its images and would never answer.
+            training = bn.training and len(flat) > 1
+            x = F.batch_norm(
+                flat, bn.running_mean, bn.running_var, bn.weight, bn.bias, training, bn.momentum, bn.eps
+            ).reshape(x.shape)
         joints = self.gau(x.unflatten(-1, self.shape))
         x1, y1, x2, y2 = boxes.split(1, dim=-1)
         center_x, center_y = centers.split(1, dim=-1)
