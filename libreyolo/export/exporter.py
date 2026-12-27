@@ -258,6 +258,7 @@ _FIXED_SQUARE_EXPORT_FAMILIES = {
 }
 _RECTANGULAR_EXPORT_FAMILIES = {
     "hrnet",
+    "libreyolo26",
     "yolo9",
     "yolo9_e2e",
     "yolo9_p2",
@@ -2746,6 +2747,16 @@ class BaseExporter(ABC):
             ).to(device)
             nn_model.eval()
             dfine_wrapped = True
+        elif family == "libreyolo26":
+            from ..models.libreyolo26.nn import ExportWrapper, fuse
+
+            # Both work on a merged copy; the user's model stays as it is.
+            if task == "classify":
+                nn_model = fuse(copy.deepcopy(nn_model))
+            else:
+                nn_model = ExportWrapper(nn_model, imgsz)
+            nn_model.to(device).eval()
+            dfine_wrapped = True
         elif family in {"yolo1", "yolo2", "yolo3", "yolo4"}:
             from ..models.darknet.export import DarknetExportWrapper
 
@@ -3603,7 +3614,8 @@ class TorchScriptExporter(BaseExporter):
         if not hasattr(torch.jit, "trace"):
             raise RuntimeError(
                 "TorchScript export requires torch.jit.trace, which was removed in "
-                "PyTorch 2.16. Install torch<2.16 or export to ONNX instead."
+                "PyTorch 2.16. Run `pip install \"torch<2.16\" torchvision`, or export to "
+                "ONNX instead."
             )
 
     def _resolve_params(self, output_path, imgsz, device, half, int8):

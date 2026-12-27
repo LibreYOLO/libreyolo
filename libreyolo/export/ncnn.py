@@ -108,8 +108,8 @@ def _export_pnnx_direct(nn_model, dummy, output_dir: Path, half: bool):
         torch = __import__("torch")
         if not hasattr(torch.jit, "trace"):
             raise RuntimeError(
-                "Direct PNNX export requires torch.jit.trace, which was removed in "
-                'PyTorch 2.16. Install torch<2.16 (e.g. `pip install "libreyolo[ncnn]"`).'
+                "ncnn export requires torch.jit.trace, which was removed in "
+                'PyTorch 2.16. Run `pip install "libreyolo[ncnn]"`, which installs an older PyTorch.'
             )
         traced = torch.jit.trace(nn_model, dummy)
         traced.save(str(temp_pt))

@@ -28,6 +28,7 @@ from ..data.panoptic_dataset import (
     panoptic_collate_fn,
     resolve_panoptic_data,
 )
+from ..utils.image_loader import ImageLoader
 from .base import BaseValidator
 from .panoptic_quality import PQ_IOU_THRESHOLD, PanopticQuality
 
@@ -98,7 +99,9 @@ class PanopticValidator(BaseValidator):
     def _preprocess_batch(self, batch: Any) -> tuple:
         img_paths, seg_maps, segments_infos, infos = batch
         # Let the model apply its own resize/pad/split geometry.
-        tensor, _, original_size, _ = self.model._preprocess(img_paths[0])
+        tensor, _, original_size, _ = self.model._preprocess(
+            ImageLoader.load_stored(img_paths[0])
+        )
         self._original_size = original_size
         # The 4-tuple carries segments_info in the img_ids slot.
         return tensor, seg_maps, infos, segments_infos

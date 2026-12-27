@@ -1594,6 +1594,72 @@
     "available": true,
     "group": "s"
   },
+  "libreyolo26": {
+    "class": "libreyolo.models.libreyolo26.model.LibreYOLO26",
+    "tasks": [
+      "detect",
+      "segment",
+      "pose",
+      "obb",
+      "classify"
+    ],
+    "default_task": "detect",
+    "sizes": {
+      "n": 224,
+      "s": 224,
+      "m": 224,
+      "l": 224,
+      "xl": 224
+    },
+    "default_imgsz": {
+      "n": 640,
+      "s": 640,
+      "m": 640,
+      "l": 640,
+      "xl": 640
+    },
+    "task_sizes": {
+      "detect": {
+        "n": 640,
+        "s": 640,
+        "m": 640,
+        "l": 640,
+        "xl": 640
+      },
+      "segment": {
+        "n": 640,
+        "s": 640,
+        "m": 640,
+        "l": 640,
+        "xl": 640
+      },
+      "pose": {
+        "n": 640,
+        "s": 640,
+        "m": 640,
+        "l": 640,
+        "xl": 640
+      },
+      "obb": {
+        "n": 1024,
+        "s": 1024,
+        "m": 1024,
+        "l": 1024,
+        "xl": 1024
+      },
+      "classify": {
+        "n": 224,
+        "s": 224,
+        "m": 224,
+        "l": 224,
+        "xl": 224
+      }
+    },
+    "export_override": "none",
+    "optional_extra": null,
+    "available": true,
+    "group": "g1"
+  },
   "lingbotvision": {
     "class": "libreyolo.models.lingbotvision.model.LibreLingBotVision",
     "tasks": [

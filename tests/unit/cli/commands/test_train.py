@@ -1743,6 +1743,51 @@ def test_train_clip_max_norm_rejected_for_family_without_clipping(monkeypatch, t
     assert "clip_max_norm" in data["message"]
 
 
+def test_train_lr_multipliers_reach_libreyolo26_train(monkeypatch, tmp_path):
+    app = _make_app()
+    captured = {}
+
+    class _LibreYOLO26Like:
+        FAMILY = "libreyolo26"
+        device = "cpu"
+
+        def train(self, data, **kwargs):
+            captured.update(kwargs)
+            return {"save_dir": str(tmp_path / "exp")}
+
+    monkeypatch.setattr(
+        "libreyolo.cli.commands.train.load_model_or_exit",
+        lambda **_kwargs: _LibreYOLO26Like(),
+    )
+    base = ["data=dummy.yaml", "model=LibreYOLO26n.pt", f"project={tmp_path}", "--json"]
+    result = runner.invoke(app, [*base, "backbone_lr_mult=0.05", "--neck-lr-mult", "0.3"])
+    assert result.exit_code == 0, result.stdout
+    assert (captured["backbone_lr_mult"], captured["neck_lr_mult"]) == (0.05, 0.3)
+
+    captured.clear()
+    result = runner.invoke(app, base)
+    assert result.exit_code == 0, result.stdout
+    assert not {"backbone_lr_mult", "neck_lr_mult"} & set(captured)
+
+
+@pytest.mark.parametrize(
+    "model, option, error",
+    [
+        ("LibreYOLO26n.pt", "backbone_lr_mult=-1", "config_type_error"),
+        ("LibreYOLO9t.pt", "backbone_lr_mult=0.1", "config_unsupported"),
+        ("LibreRFDETRn.pt", "neck_lr_mult=0.1", "config_unsupported"),
+    ],
+)
+def test_train_lr_multipliers_are_checked(model, option, error):
+    result = runner.invoke(
+        _make_app(), ["data=coco8.yaml", f"model={model}", option, "--dry-run", "--json"]
+    )
+    assert result.exit_code != 0
+    data = json.loads(result.stdout)
+    assert data["error"] == error
+    assert option.split("=")[0] in data["message"]
+
+
 def test_gtr_semantic_cli_train_accepts_the_pretrained_flag(monkeypatch, tmp_path):
     """The CLI always forwards ``pretrained``; GTR semantic must not reject it."""
     from libreyolo import LibreGTR

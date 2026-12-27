@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 import io
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, List, Union
 
 import numpy as np
 from .lazy import lazy_module
 
-from PIL import Image
+from PIL import Image, ImageOps
 
 
 # torch is resolved on first use so this module stays importable in a
 # torch-free ONNX deployment (discussions/711).
 torch = lazy_module("torch")
+logger = logging.getLogger(__name__)
 
 
 # Type alias for all supported image inputs. Built at import time, so it must
@@ -77,7 +79,19 @@ class ImageLoader:
 
     @classmethod
     def _from_pil(cls, img: Image.Image) -> Image.Image:
+        """RGB, and upright: phones store a photo sideways with a tag that says how to turn it."""
+        try:
+            if img.getexif().get(0x0112) in range(2, 9):
+                img = ImageOps.exif_transpose(img)
+        except Exception as exc:
+            logger.debug("Ignoring an unreadable EXIF block: %s", exc)
         return img.convert("RGB")
+
+    @classmethod
+    def load_stored(cls, path: Union[str, Path]) -> Image.Image:
+        """The pixels as stored, without the EXIF rotation. Dataset labels are read that way."""
+        with Image.open(path) as img:
+            return Image.fromarray(np.asarray(img.convert("RGB")))
 
     @classmethod
     def _from_bytes(cls, data: Union[bytes, io.BytesIO]) -> Image.Image:
@@ -85,7 +99,7 @@ class ImageLoader:
             data = io.BytesIO(data)
 
         try:
-            return Image.open(data).convert("RGB")
+            return cls._from_pil(Image.open(data))
         except Exception as e:
             raise ValueError(f"Failed to decode image from bytes: {e}") from e
 
@@ -102,7 +116,7 @@ class ImageLoader:
         try:
             response = requests.get(url, timeout=30, stream=True)
             response.raise_for_status()
-            return Image.open(io.BytesIO(response.content)).convert("RGB")
+            return cls._from_pil(Image.open(io.BytesIO(response.content)))
         except requests.exceptions.RequestException as e:
             raise ValueError(f"Failed to load image from URL '{url}': {e}") from e
 
@@ -129,7 +143,7 @@ class ImageLoader:
         try:
             s3 = boto3.client("s3")
             response = s3.get_object(Bucket=bucket, Key=key)
-            return Image.open(io.BytesIO(response["Body"].read())).convert("RGB")
+            return cls._from_pil(Image.open(io.BytesIO(response["Body"].read())))
         except Exception as e:
             raise ValueError(f"Failed to load image from S3 '{uri}': {e}") from e
 
@@ -148,7 +162,7 @@ class ImageLoader:
             fs = gcsfs.GCSFileSystem()
             gcs_path = uri[5:] if uri.startswith("gs://") else uri
             with fs.open(gcs_path, "rb") as f:
-                return Image.open(io.BytesIO(f.read())).convert("RGB")
+                return cls._from_pil(Image.open(io.BytesIO(f.read())))
         except Exception as e:
             raise ValueError(f"Failed to load image from GCS '{uri}': {e}") from e
 
@@ -165,7 +179,7 @@ class ImageLoader:
         else:
             if not Path(path_str).exists():
                 raise FileNotFoundError(f"Image file not found: {path_str}")
-            return Image.open(path_str).convert("RGB")
+            return cls._from_pil(Image.open(path_str))
 
     @staticmethod
     def _single_from_batch(batch):

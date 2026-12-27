@@ -7,7 +7,56 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- **LibreYOLO26, `LibreYOLO26` (sizes `n`, `s`, `m`, `l`, `xl`).** LibreYOLO's own
+  YOLO family, from [LibreYOLO/libreyolo26](https://github.com/LibreYOLO/libreyolo26)
+  (Apache-2.0), for five tasks: detection, segmentation (`-seg`), pose (`-pose`),
+  oriented boxes (`-obb`) and classification (`-cls`). `LibreYOLO26{size}-obj365.pt`
+  are detectors with the 365 classes of Objects365. Weights are Apache-2.0.
+  - COCO val2017 mAP50-95 of the detectors: 41.8 (`n`), 50.7 (`s`), 52.4 (`m`),
+    56.0 (`l`), 57.7 (`xl`).
+  - All five tasks train. `train()` uses the settings behind the RF100-VL scores of
+    the LibreYOLO26 repository, with a Muon and AdamW optimizer (`optimizer="muadamw"`).
+  - `train(pretrained="LibreYOLO26m-obj365.pt")` starts any task from a detector, for
+    example `LibreYOLO26(size="m", task="obb")` for oriented boxes on your own classes.
+  - Training without loading any weights logs a warning, because it starts from random
+    weights.
+  - `predict()` merges each convolution with its batch normalization, and pads to the
+    smallest rectangle instead of a square. `imgsz=(640, 640)` keeps the square.
+  - `val_loss=True` works for detection and classification.
+  - Exports to ONNX, TorchScript, OpenVINO and TensorRT for all five tasks, and to
+    NCNN for detection and classification.
+
+- **`libreyolo train backbone_lr_mult=0.05 neck_lr_mult=0.5`.** The learning rates of
+  the backbone and the neck, as factors of `lr0`, now also on the command line. They work
+  for the families whose training config has them.
+
 ### Changed
+
+- **`predict()` reads photos upright.** Phones store many photos sideways with an EXIF
+  tag that says how to turn them, and every family ignored that tag. Boxes, masks and
+  saved pictures now describe the upright photo. Training and `val()` still read the
+  stored pixels, as before.
+
+- **A LibreYOLO26 model trained with another `imgsz` opens at that size**, for predict,
+  val, export and more training. Other families still open at their own size after
+  training on another square size.
+
+- **ONNX, OpenVINO and TensorRT files made with `batch=4, dynamic=False` run with any
+  number of images.** Before, LibreYOLO could not run them.
+
+- **Training warns about photos with an EXIF rotation**, because training and `val()`
+  read them as stored. `libreyolo doctor` lists them.
+
+- **TorchScript and ncnn export say which command to run on PyTorch 2.16**, which no
+  longer has `torch.jit.trace`.
+
+- **OBB validation measures each overlap once instead of once per IoU threshold.**
+  The scores are the same.
+
+- **`libreyolo val` passes `iou` only when you set it.** A family can have its own
+  default, as LibreYOLO26 does. The default of all other families stays 0.6.
 
 - **`tiling=True` and `augment=True` now apply to every frame of a video. (#1125)**
   `predict()` ignored both for video files, live streams, and screen captures,

@@ -1170,6 +1170,27 @@ Weights: Original COCO defaults retain their Apache-2.0 notices. Optional
          See weights/LICENSE_NOTICE.txt for the separate weight terms.
 
 --------------------------------------------------------------------
+LibreYOLO26
+--------------------------------------------------------------------
+Source: https://github.com/LibreYOLO/libreyolo26
+License: Apache-2.0
+Copyright (c) 2026 Xuban Ceccon
+Used for: libreyolo/models/libreyolo26/, libreyolo/preprocess/libreyolo26.py
+          and libreyolo/postprocess/libreyolo26.py.
+
+Includes adapted parts of:
+  timm, https://github.com/huggingface/pytorch-image-models, Apache-2.0,
+    Copyright 2019 Ross Wightman, Copyright (c) 2015-present Facebook, Inc.,
+    Copyright (c) 2021 Meituan (attention).
+  MMDetection, https://github.com/open-mmlab/mmdetection, and MMRotate,
+    https://github.com/open-mmlab/mmrotate, Apache-2.0,
+    Copyright (c) OpenMMLab (boxes from distances).
+  MMPose, https://github.com/open-mmlab/mmpose, Apache-2.0,
+    Copyright (c) OpenMMLab (keypoint classifier and losses of RTMO).
+  Muon, https://github.com/KellerJordan/Muon, MIT,
+    Copyright (c) 2024 Keller Jordan (optimizer).
+
+--------------------------------------------------------------------
 LoopDVR (Intellindust-AI-Lab / Great Bay University)
 --------------------------------------------------------------------
 Source: https://github.com/Intellindust-AI-Lab/LoopDVR

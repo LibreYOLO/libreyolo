@@ -398,3 +398,10 @@ def test_predict_model_failures_emit_json_errors(
 
     assert result.exit_code == exit_code, result.output
     assert json.loads(result.stdout)["error"] == code
+
+
+def test_counts_use_the_right_plural():
+    from libreyolo.cli.commands.predict import _count
+
+    counts = [_count(1, "bus"), _count(3, "bus"), _count(2, "person"), _count(2, "couch"), _count(2, "skis")]
+    assert counts == ["1 bus", "3 buses", "2 persons", "2 couches", "2 skis"]

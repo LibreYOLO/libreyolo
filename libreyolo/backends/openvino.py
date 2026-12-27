@@ -113,6 +113,7 @@ class OpenVINOBackend(BaseBackend):
         core = ov.Core()
         ov_model = core.read_model(str(xml_path))
         self._dynamic_batch_axis = self._detect_dynamic_batch_axis(ov_model)
+        self._fixed_batch = self._detect_fixed_batch(ov_model)
         self.compiled_model = core.compile_model(
             ov_model,
             ov_device,
@@ -160,8 +161,17 @@ class OpenVINOBackend(BaseBackend):
         except Exception:
             return False
 
+    @staticmethod
+    def _detect_fixed_batch(ov_model) -> int | None:
+        """The number of images a file exported with ``batch=4, dynamic=False`` takes."""
+        try:
+            size = ov_model.inputs[0].get_partial_shape()[0]
+            return size.get_length() if size.is_static and size.get_length() > 1 else None
+        except Exception:
+            return None
+
     def _supports_batched_inference(self) -> bool:
-        return self._dynamic_batch_axis and not getattr(self, "embedded_nms", False)
+        return bool(self._dynamic_batch_axis or getattr(self, "_fixed_batch", None)) and not getattr(self, "embedded_nms", False)
 
     @staticmethod
     def _compile_config(ov_device: str) -> dict[str, str]:
@@ -263,5 +273,9 @@ class OpenVINOBackend(BaseBackend):
     def _run_inference(self, blob: np.ndarray) -> list:
         """Run OpenVINO inference."""
         self._check_fixed_input_size(blob, "OpenVINO")
-        result = self.compiled_model(blob)
-        return [result[output] for output in self.compiled_model.outputs]
+
+        def run(x):
+            result = self.compiled_model(x)
+            return [result[output] for output in self.compiled_model.outputs]
+
+        return self._in_fixed_batches(run, blob)

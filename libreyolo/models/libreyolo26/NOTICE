@@ -1,0 +1,40 @@
+LibreYOLO26
+===========
+
+    Repository: https://github.com/LibreYOLO/libreyolo26
+    Copyright:  Copyright (c) 2026 Xuban Ceccon
+    License:    Apache License 2.0 (licenses/Apache-2.0.txt)
+
+This folder, libreyolo/preprocess/libreyolo26.py and
+libreyolo/postprocess/libreyolo26.py are a shorter version of the model, loss
+and optimizer code of that repository. They contain parts of these projects:
+
+timm (Apache License 2.0)
+    https://github.com/huggingface/pytorch-image-models
+    Copyright 2019 Ross Wightman
+    PartialAttention in nn.py: adapted from levit.py (Copyright (c)
+    2015-present Facebook, Inc.) and twins.py (Copyright (c) 2021 Meituan).
+
+D-FINE and PaddleClas (Apache License 2.0)
+    https://github.com/Peterande/D-FINE
+    https://github.com/PaddlePaddle/PaddleClas
+    HGNetv2 in nn.py is built from libreyolo/models/dfine/backbone.py.
+
+OpenMMLab MMDetection and MMRotate (Apache License 2.0)
+    https://github.com/open-mmlab/mmdetection
+    https://github.com/open-mmlab/mmrotate
+    Copyright (c) OpenMMLab
+    boxes.py: the grid of cells, and the steps between distances and boxes.
+
+OpenMMLab MMPose, RTMO (Apache License 2.0)
+    https://github.com/open-mmlab/mmpose
+    Copyright (c) OpenMMLab
+    keypoints.py: DCC and RTMCCBlock. pose_loss.py: MLECCLoss and
+    FocalHeatmapLoss.
+
+Muon (MIT License)
+    https://github.com/KellerJordan/Muon
+    Copyright (c) 2024 Keller Jordan
+    optim.py: the orthogonalized update.
+
+The weights are published separately, see weights/LICENSE_NOTICE.txt.

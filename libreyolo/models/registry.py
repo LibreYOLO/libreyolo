@@ -26,6 +26,7 @@ MODEL_GROUPS: dict[str, str] = {
     # g1 - core trainable detectors
     "yolo9_e2e": "g1",
     "yolo9_p2": "g1",
+    "libreyolo26": "g1",
     "ec": "g1",
     "loopdvr": "g1",
     "gtr": "g1",

@@ -297,6 +297,9 @@ class BaseModel(ABC):
     # restores the run's saved ``TRAIN_CONFIG`` arguments (explicit arguments
     # win) and keeps writing into that run's directory.
     RESUME_RESTORES_TRAIN_ARGS: ClassVar[bool] = False
+    # True: a model trained at another square size opens at that size, as rectangular
+    # ones do in every family. False keeps the family's native size.
+    RESTORES_SQUARE_INPUT_SIZE: ClassVar[bool] = False
     val_preprocessor_class = StandardValPreprocessor
     validator_class: ClassVar[Optional[type]] = None
     # Ultralytics-only method: access raises a hint (an AttributeError).
@@ -1467,7 +1470,7 @@ class BaseModel(ABC):
         understand the pair must prefer it. Without this, a model trained at
         ``imgsz=(384, 640)`` reloaded at the family's square default and
         letterboxed every frame back to 640x640. Square checkpoints keep the
-        family's native size, as before.
+        family's native size, unless it sets ``RESTORES_SQUARE_INPUT_SIZE``.
         """
         has_h = "imgsz_h" in loaded
         has_w = "imgsz_w" in loaded
@@ -1475,7 +1478,10 @@ class BaseModel(ABC):
             # A square checkpoint loaded into a model that restored a
             # rectangular size earlier (e.g. ``train(imgsz=640)`` from a
             # rectangular fine-tune) must not keep that stale size.
-            if getattr(self, "_input_size_from_checkpoint", False):
+            if self.RESTORES_SQUARE_INPUT_SIZE and type(loaded.get("imgsz")) is int and loaded["imgsz"] > 0:
+                self.input_size = loaded["imgsz"]
+                self._input_size_from_checkpoint = self.input_size != self._get_task_input_sizes()[self.size]
+            elif getattr(self, "_input_size_from_checkpoint", False):
                 self.input_size = self._get_task_input_sizes()[self.size]
                 self._input_size_from_checkpoint = False
             return
@@ -1510,7 +1516,7 @@ class BaseModel(ABC):
         from ...utils.image_size import normalize_imgsz
 
         trained = normalize_imgsz(imgsz, name="imgsz", allow_string=True)
-        if isinstance(trained, tuple):
+        if isinstance(trained, tuple) or self.RESTORES_SQUARE_INPUT_SIZE:
             self.input_size = trained
             self._input_size_from_checkpoint = True
         elif getattr(self, "_input_size_from_checkpoint", False):

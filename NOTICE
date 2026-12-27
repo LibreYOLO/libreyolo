@@ -1251,6 +1251,17 @@ RiO-DETRv2 (Apache License 2.0)
     changes; this port relies on the Apache-2.0 grant of the initial
     release and uses nothing from later commits. See the family NOTICE.
 
+LibreYOLO26 (Apache License 2.0)
+    Path:    libreyolo/models/libreyolo26/
+             libreyolo/preprocess/libreyolo26.py
+             libreyolo/postprocess/libreyolo26.py
+    License: licenses/Apache-2.0.txt
+    Source:  https://github.com/LibreYOLO/libreyolo26
+    Copyright (c) 2026 Xuban Ceccon
+
+    Contains parts of timm, D-FINE, MMDetection, MMRotate and MMPose
+    (Apache-2.0) and Muon (MIT). See the family NOTICE.
+
 InstantHMR (Apache License 2.0)
     Path:    libreyolo/models/instanthmr/
     License: libreyolo/models/instanthmr/LICENSE

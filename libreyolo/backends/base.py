@@ -164,6 +164,7 @@ logger = logging.getLogger(__name__)
 ImageSize = Union[int, Tuple[int, int]]
 _RECTANGULAR_BACKEND_FAMILIES = {
     "hrnet",
+    "libreyolo26",
     "yolo9",
     "yolo9_e2e",
     "yolo9_p2",
@@ -837,6 +838,14 @@ class BaseBackend(ABC):
             return self._preprocess_semantic(image, effective_imgsz, color_format)
         if self.model_family == "yolox":
             return yolox_preprocess_image(
+                image, input_size=effective_imgsz, color_format=color_format
+            )
+        elif self.model_family == "libreyolo26":
+            from ..preprocess.libreyolo26 import (
+                preprocess_image as libreyolo26_preprocess_image,
+            )
+
+            return libreyolo26_preprocess_image(
                 image, input_size=effective_imgsz, color_format=color_format
             )
         elif self.model_family == "yolonas":
@@ -1628,6 +1637,10 @@ class BaseBackend(ABC):
                 all_outputs, effective_imgsz, orig_w, orig_h, conf, ratio
             )
             return boxes, scores, cls, None
+        elif self.model_family == "libreyolo26":
+            return self._parse_libreyolo26(
+                all_outputs, effective_imgsz, orig_w, orig_h, conf, iou, max_det
+            )
         elif self.model_family == "yolonas":
             if self.task == "pose":
                 return self._parse_yolonas_pose(
@@ -2722,6 +2735,47 @@ class BaseBackend(ABC):
             return boxes, max_scores, class_ids, None, None, keypoints
 
         return boxes, max_scores, class_ids
+
+    def _parse_libreyolo26(
+        self, all_outputs, effective_imgsz, orig_w, orig_h, conf, iou, max_det
+    ):
+        """Parse LibreYOLO26 outputs: decoded boxes and scores, then the task extras.
+
+        Detection stays in numpy, so it runs without torch. The other tasks use the
+        postprocess of the PyTorch model.
+        """
+        if self.task != "detect":
+            from ..postprocess.libreyolo26 import postprocess
+
+            result = postprocess(
+                [torch.from_numpy(np.ascontiguousarray(o)) for o in all_outputs],
+                task=self.task,
+                size=self.model_size,
+                conf_thres=conf,
+                iou_thres=iou,
+                input_size=effective_imgsz,
+                original_size=(orig_w, orig_h),
+                max_det=max_det,
+            )
+            names = ("boxes", "scores", "classes", "masks", "obb", "keypoints")
+            return tuple(
+                result[name].numpy() if name in result else None for name in names
+            )
+
+        from ..preprocess.libreyolo26 import letterbox_shape
+
+        boxes, scores = (np.asarray(o[0], dtype=np.float32) for o in all_outputs)
+        ratio, _, _, left, top = letterbox_shape(
+            orig_h, orig_w, *_imgsz_hw(effective_imgsz)
+        )
+        final = (boxes - np.float32([left, top, left, top])) / np.float32(ratio)
+        final = final.clip(0, np.float32([orig_w, orig_h, orig_w, orig_h]))
+        inside = (final[:, 2:] > final[:, :2]).all(axis=1)
+        cells, class_ids = np.nonzero((scores > conf) & inside[:, None])
+        max_scores = scores[cells, class_ids]
+        # NMS compares the boxes before they are cut at the border, as in PyTorch
+        keep = _batched_nms_numpy(boxes[cells], max_scores, class_ids, iou)
+        return final[cells[keep]], max_scores[keep], class_ids[keep], None
 
     def _parse_yolonas(
         self,
@@ -4423,7 +4477,10 @@ class BaseBackend(ABC):
         # RTMDet-Ins outputs come from the native postprocess, which already ran
         # NMS on the padded canvas; a second pass on the boxes clamped to the
         # image can drop boxes native predict keeps.
-        native_nms_done = self.model_family == "rtmdet" and self.task == "segment"
+        # LibreYOLO26 results come the same way.
+        native_nms_done = self.model_family == "libreyolo26" or (
+            self.model_family == "rtmdet" and self.task == "segment"
+        )
         if obb is None and not native_nms_done and not _is_nms_free_family(self.model_family):
             # YOLO9 needs class-aware NMS so multi-label detections
             # on a shared anchor (same box, different class) survive, matching
@@ -4613,6 +4670,7 @@ class BaseBackend(ABC):
             EfficientDetValPreprocessor,
             FCOSValPreprocessor,
             FasterRCNNValPreprocessor,
+            LibreYOLO26ValPreprocessor,
             LWDETRValPreprocessor,
             PICODETValPreprocessor,
             PPDocLayoutV3ValPreprocessor,
@@ -4662,6 +4720,7 @@ class BaseBackend(ABC):
             "ec": ECValPreprocessor,
             "loopdvr": ECValPreprocessor,
             "efficientdet": EfficientDetValPreprocessor,
+            "libreyolo26": LibreYOLO26ValPreprocessor,
             "lwdetr": LWDETRValPreprocessor,
             "picodet": PICODETValPreprocessor,
             "ppdoclayoutv3": PPDocLayoutV3ValPreprocessor,
@@ -4914,7 +4973,7 @@ class BaseBackend(ABC):
         batch: int = 16,
         imgsz: ImageSize | None = None,
         conf: float = 0.001,
-        iou: float = 0.6,
+        iou: float | None = None,
         workers: int = 4,
         allow_download_scripts: bool = False,
         device: str | None = None,
@@ -4945,6 +5004,10 @@ class BaseBackend(ABC):
             NormalValidator,
         )
 
+        if iou is None:
+            from ..postprocess.libreyolo26 import VAL_IOU
+
+            iou = VAL_IOU[self.task] if self.model_family == "libreyolo26" else 0.6
         if augment:
             raise ValueError(
                 "Augmented validation is not supported for exported backends"
@@ -5304,6 +5367,21 @@ class BaseBackend(ABC):
             )
 
         return self._keep_source(result, original_img, image_path)
+
+    def _in_fixed_batches(self, run, blob: np.ndarray) -> list:
+        """``run(blob)`` for a file that takes exactly ``_fixed_batch`` images at once.
+
+        Missing images are filled with the last one, and their results are dropped.
+        """
+        size = getattr(self, "_fixed_batch", None)
+        if not size or len(blob) == size:
+            return run(blob)
+        parts = []
+        for start in range(0, len(blob), size):
+            part = blob[start : start + size]
+            full = np.concatenate([part, np.repeat(part[-1:], size - len(part), axis=0)])
+            parts.append([output[: len(part)] for output in run(full)])
+        return [np.concatenate(outputs) for outputs in zip(*parts)]
 
     def _supports_batched_inference(self) -> bool:
         """Whether ``_run_inference`` accepts stacked (N, C, H, W) blobs.

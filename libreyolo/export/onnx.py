@@ -257,6 +257,27 @@ def export_onnx(
             ),
         )
 
+    if metadata.get("model_family") == "libreyolo26" and task != "classify":
+        # Decoded boxes and sigmoid scores, before NMS, then the extras of the task.
+        output_names = {
+            "detect": ["boxes", "scores"],
+            "segment": ["boxes", "scores", "mask_coefficients", "prototypes", "quality"],
+            "pose": ["boxes", "scores", "keypoints", "quality"],
+            "obb": ["boxes", "scores", "quality"],
+        }[task or "detect"]
+        return _export_onnx_graph(
+            nn_model,
+            dummy,
+            output_path=output_path,
+            opset=opset,
+            simplify=simplify,
+            half=half,
+            metadata=metadata,
+            input_names=["images"],
+            output_names=output_names,
+            dynamic_axes={name: {0: "batch"} for name in ("images", *output_names)} if dynamic else None,
+        )
+
     # Detect segmentation: prefer metadata flag from exporter, fall back
     # to output count heuristic for direct export_onnx() calls. For known
     # DETR detection families we already know the output schema, so skip
