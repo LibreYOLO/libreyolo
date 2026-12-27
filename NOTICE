@@ -1256,7 +1256,7 @@ LibreYOLO26 (Apache License 2.0)
              libreyolo/preprocess/libreyolo26.py
              libreyolo/postprocess/libreyolo26.py
     License: licenses/Apache-2.0.txt
-    Source:  https://github.com/LibreYOLO/libreyolo26
+    Source:  https://github.com/LibreYOLO/libreyolo26 (commit 2cb65b992cbb51f16714b946ee06bafd211e6b0c)
     Copyright (c) 2026 Xuban Ceccon
 
     Contains parts of timm, D-FINE, MMDetection, MMRotate and MMPose

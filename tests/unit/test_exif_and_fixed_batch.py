@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from libreyolo import LibreYOLO26
 from libreyolo.backends.base import BaseBackend
 from libreyolo.data.dataset import YOLODataset
 from libreyolo.utils.image_loader import ImageLoader
@@ -63,6 +64,21 @@ def test_urls_are_read_upright(photo, monkeypatch):
 def test_datasets_read_the_stored_pixels(photo):
     _, save = photo
     assert ImageLoader.load_stored(save(6)).size == (20, 40)
+
+
+def test_augmented_validation_reads_the_stored_pixels(photo, tmp_path, monkeypatch):
+    _, save = photo
+    for folder in ("images", "labels"):
+        (tmp_path / folder).mkdir()
+    save(6).rename(tmp_path / "images" / "photo.png")
+    (tmp_path / "labels" / "photo.txt").write_text("0 0.5 0.5 0.2 0.2")
+    data = tmp_path / "data.yaml"
+    data.write_text(f"path: {tmp_path.as_posix()}\ntrain: images\nval: images\nnames: [thing]\n")
+    model, sizes = LibreYOLO26(size="n", device="cpu", nb_classes=1), []
+    predict = model._predict_augment
+    monkeypatch.setattr(model, "_predict_augment", lambda im, **kw: sizes.append(im.size) or predict(im, **kw))
+    model.val(data=str(data), augment=True, imgsz=64, batch=1, workers=0, plots=False)
+    assert sizes == [(20, 40)]
 
 
 def test_training_warns_about_turned_photos(photo, tmp_path, caplog):

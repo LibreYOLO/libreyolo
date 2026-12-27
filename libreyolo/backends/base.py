@@ -2773,6 +2773,9 @@ class BaseBackend(ABC):
         inside = (final[:, 2:] > final[:, :2]).all(axis=1)
         cells, class_ids = np.nonzero((scores > conf) & inside[:, None])
         max_scores = scores[cells, class_ids]
+        if len(cells) > 10_000:  # MAX_CANDIDATES of the PyTorch postprocess
+            best = np.argsort(-max_scores, kind="stable")[:10_000]
+            cells, class_ids, max_scores = cells[best], class_ids[best], max_scores[best]
         # NMS compares the boxes before they are cut at the border, as in PyTorch
         keep = _batched_nms_numpy(boxes[cells], max_scores, class_ids, iou)
         return final[cells[keep]], max_scores[keep], class_ids[keep], None

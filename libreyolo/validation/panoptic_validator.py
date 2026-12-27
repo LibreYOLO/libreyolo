@@ -154,7 +154,7 @@ class PanopticValidator(BaseValidator):
 
                 t1 = time.time()
                 result = self.model._predict_augment(
-                    img_paths[0], imgsz=self.config.imgsz
+                    ImageLoader.load_stored(img_paths[0]), imgsz=self.config.imgsz
                 )
                 self.speed["inference"] += time.time() - t1
 

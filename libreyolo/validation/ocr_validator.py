@@ -30,6 +30,7 @@ from typing import Dict, List, Sequence, Tuple
 import numpy as np
 
 from ..data.ocr_dataset import DONT_CARE, resolve_ocr_samples
+from ..utils.image_loader import ImageLoader
 
 logger = logging.getLogger(__name__)
 
@@ -238,7 +239,7 @@ class OCRValidator:
         conf = float(getattr(self.config, "conf_thres", 0.0) or 0.0)
 
         for image_path, gt_regions in samples:
-            result = self.model.predict(str(image_path), conf=conf)
+            result = self.model.predict(ImageLoader.load_stored(image_path), conf=conf)
             if isinstance(result, list):
                 result = result[0]
             if result.ocr is None:

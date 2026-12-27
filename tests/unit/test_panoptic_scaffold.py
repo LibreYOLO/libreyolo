@@ -7,6 +7,7 @@ covered in test_panoptic_quality.py and the loader in test_panoptic_dataset.py.
 
 import numpy as np
 import pytest
+from PIL import Image
 
 from libreyolo.tasks import (
     TASKS,
@@ -131,7 +132,7 @@ def test_panoptic_validator_computes_pq():
     assert metrics["fitness"] == 1.0
 
 
-def test_panoptic_validator_augmented_extracts_result_and_scores_pq():
+def test_panoptic_validator_augmented_extracts_result_and_scores_pq(tmp_path):
     """_run_validation_augmented reuses model._predict_augment (the shared
     BaseModel dispatch, not a bespoke re-implementation) and must correctly
     unwrap Results.panoptic back into the {"panoptic", "segments_info"} dict
@@ -166,7 +167,9 @@ def test_panoptic_validator_augmented_extracts_result_and_scores_pq():
 
     gt_map = np.array([[1, 1], [0, 0]], dtype=np.int64)
     gt_segments = [{"id": 1, "category_id": 0, "iscrowd": 0}]
-    batch = (["img.jpg"], [torch.from_numpy(gt_map)], [gt_segments], [{}])
+    photo = tmp_path / "img.png"
+    Image.new("RGB", (2, 2)).save(photo)
+    batch = ([str(photo)], [torch.from_numpy(gt_map)], [gt_segments], [{}])
     validator.dataloader = [batch]
 
     validator._run_validation_augmented()
@@ -176,7 +179,7 @@ def test_panoptic_validator_augmented_extracts_result_and_scores_pq():
     assert validator.seen == 1
 
 
-def test_panoptic_validator_augmented_handles_empty_panoptic_result():
+def test_panoptic_validator_augmented_handles_empty_panoptic_result(tmp_path):
     """A view with no surviving segments (result.panoptic is None) must not
     crash — it should score as a fully-void prediction."""
     import torch
@@ -200,7 +203,9 @@ def test_panoptic_validator_augmented_handles_empty_panoptic_result():
     validator._init_metrics()
 
     gt_map = np.zeros((2, 2), dtype=np.int64)
-    batch = (["img.jpg"], [torch.from_numpy(gt_map)], [[]], [{}])
+    photo = tmp_path / "img.png"
+    Image.new("RGB", (2, 2)).save(photo)
+    batch = ([str(photo)], [torch.from_numpy(gt_map)], [[]], [{}])
     validator.dataloader = [batch]
 
     validator._run_validation_augmented()
