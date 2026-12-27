@@ -285,6 +285,7 @@ flowchart TB
 
 ## 关注我们
 
+- [X (Twitter)](https://x.com/ehxuban11)
 - [LinkedIn](https://www.linkedin.com/company/libreyolo/)
 - [Reddit](https://www.reddit.com/r/LibreYOLO/)
 
