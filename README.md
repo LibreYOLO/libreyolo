@@ -285,6 +285,7 @@ Per-family sizes, checkpoints and parity evidence live in the
 
 ## Follow us
 
+- [X (Twitter)](https://x.com/ehxuban11)
 - [LinkedIn](https://www.linkedin.com/company/libreyolo/)
 - [Reddit](https://www.reddit.com/r/LibreYOLO/)
 
