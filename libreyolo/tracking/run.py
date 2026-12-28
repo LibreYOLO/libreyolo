@@ -110,8 +110,8 @@ def run_track(
     """Track objects frame by frame; see ``BaseModel.track`` for the contract.
 
     Args:
-        owner: The model or backend. Its ``names`` label drawn boxes, and
-            ``persist`` keeps its tracker on ``owner._track_state``.
+        owner: The model or backend. ``persist`` keeps its tracker on
+            ``owner._track_state``.
         predict_frame: ``predict_frame(rgb_pil_image, conf=..., iou=...,
             imgsz=..., classes=..., max_det=...)`` returning one Results.
         task: The owner's task, checked against the trackable tasks.
@@ -122,7 +122,6 @@ def run_track(
     """
     check_track_task(task, backend=backend)
 
-    from ..utils.drawing import draw_boxes, draw_masks
     from ..utils.image_loader import ImageLoader
     from ..utils.source import ImageSequenceSource, SourceKind, classify_source
     from ..utils.video import run_video_inference
@@ -356,8 +355,6 @@ def run_track(
             raise ValueError("conf must be finite and between 0 and 1.")
         effective_conf = conf
 
-    model_names = owner.names
-
     def predict_and_track(pil_img):
         result = predict_frame(
             pil_img,
@@ -374,25 +371,6 @@ def run_track(
             # them for ReID crops.
             return tracker_obj.update(result, pil_img)
         return tracker_obj.update(result)
-
-    def annotate_tracked(pil_img, result):
-        if len(result) == 0:
-            return pil_img
-        img = pil_img
-        if result.masks is not None:
-            masks_np = result.masks.data
-            if isinstance(masks_np, torch.Tensor):
-                masks_np = masks_np.cpu().numpy()
-            img = draw_masks(img, masks_np, result.boxes.cls.tolist())
-        tid_list = result.track_id.tolist() if result.track_id is not None else None
-        return draw_boxes(
-            img,
-            result.boxes.xyxy.tolist(),
-            result.boxes.conf.tolist(),
-            result.boxes.cls.tolist(),
-            class_names=model_names,
-            track_ids=tid_list,
-        )
 
     # Use runs/track/ prefix instead of runs/detect/
     track_output = output_path
@@ -412,7 +390,6 @@ def run_track(
         save=save,
         show=show,
         output_path=track_output,
-        annotate_fn=annotate_tracked,
     )
 
 
