@@ -127,7 +127,7 @@ _DEFAULT_RECTANGULAR_TRAINING_TASKS = frozenset({"detect"})
 
 
 def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
-    """Fail loudly when a main-process mutation of ``target`` cannot reach workers.
+    """Make a main-process mutation of ``target`` reach the dataloader workers.
 
     ``close_mosaic`` / ``set_epoch`` style hooks mutate the dataset (or
     collate) object owned by the main process. Dataloader workers hold their
@@ -135,6 +135,8 @@ def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
     the mutated state, but persistent workers live for the whole run and
     never re-copy it, so the mutation silently never applies and epoch-gated
     augmentation scheduling (no-aug tail, stop_epoch gating) becomes a no-op.
+    A ``DataLoader`` therefore starts new workers for the next epoch, and any
+    other loader is refused.
 
     ``target`` is the object about to be mutated (usually
     ``loader.dataset``, or ``loader.collate_fn`` for collate-side epoch
@@ -149,6 +151,13 @@ def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
     if num_workers <= 0:
         return
     if not getattr(loader, "persistent_workers", False):
+        return
+    from torch.utils.data import DataLoader
+
+    if isinstance(loader, DataLoader):
+        if loader._iterator is not None:
+            loader._iterator._shutdown_workers()
+            loader._iterator = None
         return
     raise RuntimeError(
         f"{type(target).__name__}.{hook}() would have no effect: the train "
@@ -1342,6 +1351,8 @@ class BaseTrainer(ABC):
             pin_memory=self.device.type == "cuda",
             collate_fn=collate_fn,
             drop_last=visible_samples >= per_rank_batch,
+            persistent_workers=self.config.workers > 0
+            and bool(self._dataloader_options().get("persistent_workers")),
         )
 
         if is_main_process():

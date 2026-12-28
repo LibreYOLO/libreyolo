@@ -69,6 +69,10 @@ class LibreYOLO26Trainer(BaseTrainer):
         model = self.model
         return [(name, getattr(model, name)) for name in ("backbone", "neck", "head") if hasattr(model, name)]
 
+    def _dataloader_options(self):
+        # Starting workers takes seconds on Windows and macOS, so they stay between epochs
+        return {"persistent_workers": True}
+
     def _setup_optimizer(self):
         # Here and not earlier, because a new number of classes may have replaced the model
         backbone = getattr(self.model.backbone, "net", self.model.backbone)
