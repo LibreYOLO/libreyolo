@@ -4458,6 +4458,9 @@ class BaseBackend(ABC):
             max_det = min(max(0, int(max_det)), 200)
 
         if len(boxes) == 0:
+            if keypoints is None and self.task == "pose":
+                points = getattr(self, "num_keypoints", None) or 17
+                keypoints = _zeros_f32((0, points, 3))
             keypoints_obj = None
             if keypoints is not None:
                 keypoints_obj = Keypoints(_f32(keypoints), orig_shape)

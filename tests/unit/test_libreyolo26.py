@@ -743,3 +743,14 @@ def test_training_without_weights_warns(tmp_path, monkeypatch, caplog):
 def test_scales_are_complete():
     assert list(SCALES) == ["n", "s", "m", "l", "xl"]
     assert all(set(weights) == set(SCALES) for weights in QUALITY_WEIGHT.values())
+
+
+def test_a_photo_without_people_gives_empty_keypoints(tmp_path):
+    pytest.importorskip("onnxruntime")
+    model = LibreYOLO(str(_checkpoint(tmp_path, "pose")), device="cpu")
+    path = model.export(format="onnx", imgsz=64, output_path=str(tmp_path / "model.onnx"))
+    for m in (model, LibreYOLO(path, device="cpu")):
+        result = m(np.zeros((64, 64, 3), np.uint8), conf=0.99)
+        assert len(result) == 0 and result.masks is None
+        assert result.keypoints.xy.shape == (0, model.num_keypoints, 2) and result.keypoints.conf.shape == (0, model.num_keypoints)
+        assert result.plot() is not None and result.summary() == []

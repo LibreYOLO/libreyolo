@@ -18,7 +18,8 @@ before 1.4.0 are documented in the
     56.0 (`l`), 57.7 (`xl`).
   - All five tasks train. `train()` uses the settings behind the RF100-VL scores of
     the LibreYOLO26 repository, with a Muon and AdamW optimizer (`optimizer="muadamw"`).
-  - `train(pretrained="LibreYOLO26m-obj365.pt")` starts any task from a detector, for
+  - `train(pretrained="LibreYOLO26m-obj365.pt")` starts any task from a detector
+    (not classification in size `s`, which has another backbone), for
     example `LibreYOLO26(size="m", task="obb")` for oriented boxes on your own classes.
   - Training without loading any weights logs a warning, because it starts from random
     weights.
@@ -66,6 +67,13 @@ before 1.4.0 are documented in the
   `tiling=True` now also raises `ValueError` for panoptic, restore, matte, and
   OCR models, which failed while merging tiles, and for every segmentation
   family; some, such as EC and LoopDVR, returned boxes without masks.
+- LibreYOLO26 keeps its dataloader workers between epochs, and its optimizer needs fewer
+  GPU operations. On Windows an epoch takes about half the time on small datasets.
+
+### Fixed
+
+- Pose models return empty `keypoints` when a photo has no people, not `None`, so
+  `result.keypoints.xy` works on every frame of a video.
 
 ## [1.9.0] - 2026-12-26
 
