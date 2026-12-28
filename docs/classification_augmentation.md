@@ -75,9 +75,9 @@ crop and flip geometry. The classification family configs default
 `no_aug_epochs` to `0`, so the tail is opt-in.
 
 The switch is a main-process mutation of the dataset transform and the
-collate function. Dataloader workers are respawned each epoch and pick it up;
-a loader built with `persistent_workers=True` would not, so the trainer
-raises instead of silently continuing with augmentation on.
+collate function. Dataloader workers respawned each epoch pick it up. A loader
+built with `persistent_workers=True` keeps its workers, so the trainer starts
+new ones when augmentation is switched off.
 
 ## Python
 
