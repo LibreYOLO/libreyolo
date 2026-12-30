@@ -206,7 +206,13 @@ class LibreYOLO26(BaseModel):
         plain = isinstance(model, (LibreYOLO26Model, LibreYOLO26Classifier)) and not getattr(self, "_quant_manifest", None)
         version = None if model.training or not plain else weights_version(model)
         if version is None:
-            return model(input_tensor)
+            if not model.training:
+                return model(input_tensor)
+            try:
+                model.eval()
+                return model(input_tensor)
+            finally:
+                model.train()
         if self._merged is None or self._merged[0] != version:
             self._merged = version, fuse(copy.deepcopy(model))
         return self._merged[1](input_tensor)
@@ -266,6 +272,8 @@ class LibreYOLO26(BaseModel):
         if sum(k in fitting for k in backbone) < len(backbone) / 2:
             raise ValueError(f"{path.name} has another backbone than this {self.task} model.")
         self.model.load_state_dict(fitting, strict=False)
+        self.model.eval()
+        self._merged = None
         self._random_weights = False
         logger.info("Took %d of %d tensors from %s", len(fitting), len(target), path.name)
         return len(fitting)
