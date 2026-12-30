@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
+import inspect
 import logging
 import random
 from pathlib import Path
@@ -27,6 +29,30 @@ SIZE_FROM_NECK = {64: "n", 128: "s", 192: "m", 256: "l", 304: "xl"}
 SIZE_FROM_BACKBONE = {128: "n", 192: "s", 256: "m", 384: "l", 512: "xl"}
 NECK_KEY = "neck.lat3.conv.weight"
 CLASSIFIER_KEY = "backbone.stages_3.blocks.0.layers.0.conv1.conv.weight"
+
+
+@contextlib.contextmanager
+def _prediction_eval_mode(model):
+    module_modes = [(module, module.training) for module in model.modules()]
+    if not any(was_training for _, was_training in module_modes):
+        yield
+        return
+    try:
+        model.eval()
+        yield
+    finally:
+        for module, was_training in module_modes:
+            module.training = was_training
+
+
+def _prediction_stream_in_eval(model, stream):
+    while True:
+        with _prediction_eval_mode(model):
+            try:
+                result = next(stream)
+            except StopIteration:
+                return
+        yield result
 
 
 class LibreYOLO26(BaseModel):
@@ -156,6 +182,18 @@ class LibreYOLO26(BaseModel):
 
     # Prediction
 
+    def __call__(self, source=None, **kwargs):
+        """Run the complete prediction in eval mode and restore every module's mode."""
+        with _prediction_eval_mode(self.model):
+            result = super().__call__(source, **kwargs)
+        if inspect.isgenerator(result):
+            return _prediction_stream_in_eval(self.model, result)
+        return result
+
+    def track(self, source, **kwargs):
+        """Run every tracking frame in eval mode and restore every module's mode."""
+        return _prediction_stream_in_eval(self.model, super().track(source, **kwargs))
+
     def _get_preprocess_numpy(self):
         if self.task != "classify":
             return preprocess_numpy
@@ -206,13 +244,8 @@ class LibreYOLO26(BaseModel):
         plain = isinstance(model, (LibreYOLO26Model, LibreYOLO26Classifier)) and not getattr(self, "_quant_manifest", None)
         version = None if model.training or not plain else weights_version(model)
         if version is None:
-            if not model.training:
+            with _prediction_eval_mode(model):
                 return model(input_tensor)
-            try:
-                model.eval()
-                return model(input_tensor)
-            finally:
-                model.train()
         if self._merged is None or self._merged[0] != version:
             self._merged = version, fuse(copy.deepcopy(model))
         return self._merged[1](input_tensor)

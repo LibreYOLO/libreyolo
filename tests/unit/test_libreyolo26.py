@@ -156,6 +156,75 @@ def test_predict_without_model_path(tmp_path, image, task):
     assert model.model.training
 
 
+def test_pose_predict_in_training_mode_matches_eval(tmp_path, image):
+    path = _checkpoint(tmp_path, "pose")
+    training = LibreYOLO(str(path), device="cpu")
+    evaluation = LibreYOLO(str(path), device="cpu")
+    training.model.train()
+    evaluation.model.eval()
+    options = {"imgsz": 160, "conf": 0.001, "max_det": 20}
+
+    from_training = training.predict(str(image), **options)
+    from_eval = evaluation.predict(str(image), **options)
+
+    assert len(from_eval.boxes) > 1
+    torch.testing.assert_close(from_training.keypoints.data, from_eval.keypoints.data)
+
+
+def test_pose_predict_in_training_mode_preserves_batch_norm_stats(tmp_path, image):
+    model = LibreYOLO(str(_checkpoint(tmp_path, "pose")), device="cpu")
+    model.model.train()
+    modules = dict(model.model.named_modules())
+    before = {
+        name: (module.running_mean.clone(), module.running_var.clone(), module.num_batches_tracked.clone())
+        for name, module in modules.items()
+        if isinstance(module, torch.nn.modules.batchnorm._BatchNorm) and module.running_mean is not None
+    }
+
+    result = model.predict(str(image), imgsz=160, conf=0.001, max_det=20)
+
+    assert len(result.boxes) > 1
+    for name, (mean, variance, batches) in before.items():
+        module = modules[name]
+        assert torch.equal(module.running_mean, mean), name
+        assert torch.equal(module.running_var, variance), name
+        assert torch.equal(module.num_batches_tracked, batches), name
+
+
+def test_pose_track_in_training_mode_preserves_batch_norm_stats(tmp_path, image):
+    model = LibreYOLO(str(_checkpoint(tmp_path, "pose")), device="cpu")
+    model.model.train()
+    modules = dict(model.model.named_modules())
+    before = {
+        name: (module.running_mean.clone(), module.running_var.clone(), module.num_batches_tracked.clone())
+        for name, module in modules.items()
+        if isinstance(module, torch.nn.modules.batchnorm._BatchNorm) and module.running_mean is not None
+    }
+
+    results = list(model.track([str(image)] * 2, imgsz=160, conf=0.001, track_conf=0.1, max_det=20))
+
+    assert len(results) == 2
+    assert all(len(result.boxes) > 1 for result in results)
+    assert model.model.training
+    for name, (mean, variance, batches) in before.items():
+        module = modules[name]
+        assert torch.equal(module.running_mean, mean), name
+        assert torch.equal(module.running_var, variance), name
+        assert torch.equal(module.num_batches_tracked, batches), name
+
+
+def test_predict_restores_frozen_module_modes(tmp_path, image):
+    model = LibreYOLO(str(_checkpoint(tmp_path, "detect")), device="cpu")
+    model.model.train()
+    model.model.backbone.eval()
+    before = {name: module.training for name, module in model.model.named_modules()}
+
+    model.predict(str(image), imgsz=160, conf=0.01, max_det=20)
+
+    after = {name: module.training for name, module in model.model.named_modules()}
+    assert after == before
+
+
 @pytest.mark.parametrize("task", SUFFIX)
 def test_merged_model_gives_the_same(task):
     import copy
