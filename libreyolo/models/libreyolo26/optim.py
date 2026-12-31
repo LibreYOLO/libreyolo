@@ -14,6 +14,8 @@ import torch
 from torch import Tensor
 from torch.optim.adamw import adamw
 
+from ...training.distributed import get_world_size
+
 NEWTON_STEPS = 5
 MOMENTUM = 0.95
 
@@ -28,8 +30,26 @@ def orthogonalize(matrices: Tensor) -> Tensor:
     return x
 
 
+def orthogonalize_all(updates: list[Tensor]) -> list[Tensor]:
+    """Orthogonalize every update as a matrix. Those of the same shape run together, which is much faster."""
+    shapes = defaultdict(list)
+    for i, update in enumerate(updates):
+        matrix = update.flatten(1)
+        wide = matrix.shape[0] <= matrix.shape[1]
+        matrix = matrix if wide else matrix.T
+        shapes[matrix.shape].append((i, wide, matrix))
+    results = list(updates)
+    for items in shapes.values():
+        matrices = orthogonalize(torch.stack([matrix for *_, matrix in items]).float())
+        for (i, wide, _), matrix in zip(items, matrices):
+            results[i] = (matrix if wide else matrix.T).reshape_as(updates[i])
+    return results
+
+
 class MuAdamW(torch.optim.Optimizer):
     """Groups with ``use_muon=True`` hold weights with two or more dimensions."""
+
+    _recorded = None
 
     def __init__(self, params, lr=4e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.05):
         super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay, use_muon=False))
@@ -40,30 +60,55 @@ class MuAdamW(torch.optim.Optimizer):
         if closure is not None:
             with torch.enable_grad():
                 loss = closure()
+        muon = []
         for group in self.param_groups:
             params = [p for p in group["params"] if p.grad is not None]
-            if params:
-                (self._muon if group["use_muon"] else self._adamw)(params, group)
+            if params and group["use_muon"]:
+                muon.append((params, group))
+            elif params:
+                self._adamw(params, group)
+        if muon:
+            self._muon(muon)
         return loss
 
-    def _muon(self, params, group):
-        # Weights of the same shape run together, which is much faster
-        shapes = defaultdict(list)
-        for p in params:
-            state = self.state[p]
-            if not state:
-                state["momentum_buffer"] = torch.zeros_like(p)
-            state["momentum_buffer"].lerp_(p.grad, 1 - MOMENTUM)
-            update = p.grad.lerp(state["momentum_buffer"], MOMENTUM).flatten(1)
-            wide = update.shape[0] <= update.shape[1]
-            update = update if wide else update.T
-            shapes[update.shape].append((p, wide, update))
-        for shape, items in shapes.items():
-            updates = orthogonalize(torch.stack([u for _, _, u in items]).float())
-            size = group["lr"] * 0.2 * math.sqrt(max(shape))
-            for (p, wide, _), update in zip(items, updates):
-                p.mul_(1 - group["lr"] * group["weight_decay"])
-                p.add_((update if wide else update.T).reshape_as(p), alpha=-size)
+    def _muon(self, groups):
+        weights, updates, decays, sizes = [], [], [], []
+        for params, group in groups:
+            for p in params:
+                if not self.state[p]:
+                    self.state[p]["momentum_buffer"] = torch.zeros_like(p)
+            grads = [p.grad for p in params]
+            buffers = [self.state[p]["momentum_buffer"] for p in params]
+            torch._foreach_lerp_(buffers, grads, 1 - MOMENTUM)
+            updates += torch._foreach_lerp(grads, buffers, MOMENTUM)
+            weights += params
+            decays += [1 - group["lr"] * group["weight_decay"]] * len(params)
+            sizes += [-group["lr"] * 0.2 * math.sqrt(max(len(p), p[0].numel())) for p in params]
+        torch._foreach_mul_(weights, decays)
+        torch._foreach_add_(weights, torch._foreach_mul(self._orthogonalize(updates), sizes))
+
+    def _orthogonalize(self, updates):
+        """Hundreds of small GPU calls take longer than their maths, so they are recorded once and replayed as one.
+
+        Only on a single NVIDIA GPU. Several GPUs and AMD are not tested.
+        """
+        if not (updates[0].is_cuda and torch.version.cuda) or get_world_size() > 1:
+            return orthogonalize_all(updates)
+        shapes = [update.shape for update in updates]
+        if self._recorded is None or self._recorded[0] != shapes:
+            self._recorded = None
+            inputs = [torch.zeros_like(update) for update in updates]
+            stream = torch.cuda.Stream(updates[0].device)
+            with torch.cuda.stream(stream):
+                orthogonalize_all(inputs)  # CUDA needs one normal run on this stream before it can record
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=stream):
+                outputs = orthogonalize_all(inputs)
+            self._recorded = shapes, graph, inputs, outputs
+        _, graph, inputs, outputs = self._recorded
+        torch._foreach_copy_(inputs, updates)
+        graph.replay()
+        return outputs
 
     def _adamw(self, params, group):
         for p in params:

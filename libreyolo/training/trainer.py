@@ -698,6 +698,11 @@ class BaseTrainer(ABC):
                 device = torch.device("mps")
             else:
                 device = torch.device("cpu")
+                hint = "" if torch.version.cuda else (
+                    " This PyTorch has no NVIDIA support, which is what pip installs on Windows."
+                    " Get the CUDA version from https://pytorch.org/get-started/locally"
+                )
+                logger.warning("No GPU found, so training runs on the CPU and is many times slower.%s", hint)
             logger.info(f"Using device: {device}")
             return device
         # YOLO-style "0" -> "cuda:0"

@@ -405,6 +405,40 @@ def test_optimizer_learns_and_resumes():
     assert len(other.state) == len(optimizer.state)
 
 
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_optimizer_updates_groups_together_as_one_by_one(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    torch.manual_seed(0)
+    start = [torch.randn(shape, device=device) for shape in [(8, 4, 3, 3), (4, 32), (8, 36), (16, 8, 1, 1)]]
+    rates = [1e-2, 1e-2, 1e-3, 1e-3]
+    together, alone = ([torch.nn.Parameter(w.clone()) for w in start] for _ in range(2))
+    groups = [{"params": together[:2], "lr": 1e-2, "use_muon": True}, {"params": together[2:], "lr": 1e-3, "use_muon": True}]
+    optimizers = [MuAdamW(groups)] + [MuAdamW([{"params": [p], "lr": lr, "use_muon": True}]) for p, lr in zip(alone, rates)]
+    for step in range(6):
+        for a, b in zip(together, alone):
+            a.grad = torch.randn_like(a)
+            b.grad = a.grad.clone()
+        if step >= 3:  # as when a layer is frozen, which needs a new recording
+            together[1].grad = alone[1].grad = None
+        for optimizer in optimizers:
+            optimizer.step()
+    for a, b, w in zip(together, alone, start):
+        assert not torch.equal(a, w)
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
+
+
+def test_training_on_the_cpu_warns(monkeypatch, caplog):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    monkeypatch.setattr(torch.version, "cuda", None)
+    trainer = object.__new__(LibreYOLO26Trainer)
+    trainer.config, trainer.is_distributed = LibreYOLO26Config(), False
+    with caplog.at_level("WARNING", logger="libreyolo"):
+        assert trainer._setup_device().type == "cpu"
+    assert "pytorch.org" in caplog.text
+
+
 def test_every_weight_is_in_one_group():
     model = LibreYOLO26Model("n", 80, "pose")
     groups = parameter_groups(model, 1e-3, 0.05, {"backbone.": 0.1, "neck.": 0.5}, muon=True)
