@@ -433,7 +433,11 @@ class LibreUNet(BaseModel):
         loggers=None,
         **kwargs,
     ) -> dict:
-        """Train U-Net with the mmseg Cityscapes-style CE + auxiliary recipe."""
+        """Train U-Net with the mmseg Cityscapes-style CE + auxiliary recipe.
+
+        ``imgsz`` controls the training crop only. Validation during training
+        uses the 1024x2048 whole-frame canvas, also the default for inference.
+        """
         from .trainer import UNetTrainer
 
         train_imgsz = imgsz if imgsz is not None else self.semantic_train_imgsz
