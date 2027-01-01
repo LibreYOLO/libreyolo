@@ -16,6 +16,12 @@ inputs:
 runs:
   using: composite
   steps:
+    # Some Windows runners announce AMX but crash on it (0xc000001d), which kills
+    # every test that multiplies bfloat16 matrices on the CPU.
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: echo "ONEDNN_MAX_CPU_ISA=AVX512_CORE_BF16" >> "$GITHUB_ENV"
+
     - uses: actions/setup-python@v5
       with:
         python-version: ${{ inputs.code-map == 'true' && '3.12' || '3.10' }}
