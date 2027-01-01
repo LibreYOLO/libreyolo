@@ -39,7 +39,7 @@ ALWAYS = (
 # A change here can affect any test
 EVERYTHING = re.compile(r"pyproject\.toml|uv\.lock|setup\.py|\.github/workflows/unit-tests\.yml|tools/ci/.*|tests/[^/]*")
 MAX_SHARDS = 8
-SHARD_WEIGHT = 2_000_000
+SHARD_WEIGHT = 1_500_000
 
 
 def parts(source: str) -> dict[str, str]:

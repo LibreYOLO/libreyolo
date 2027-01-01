@@ -53,7 +53,8 @@ jobs:
           ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && '--base HEAD~1' || '' }}
 
   # Linux shards, balanced with LPT (tools/ci/shard_pytest.py). Pushes use
-  # Python 3.12, which can record the code map at no cost.
+  # Python 3.12, which can record the code map at no cost, with the package
+  # versions that Python 3.10 gets.
   unit-tests-linux:
     needs: select
     name: ubuntu-latest / Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})
@@ -92,7 +93,9 @@ jobs:
         # skipping in this gate — they importorskip onnx/onnxruntime.
         # The clip extra (ftfy + regex) keeps the LibreCLIP tokenizer tests
         # from erroring on a missing optional tokenizer dependency.
-        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+        run: |
+          uv pip compile pyproject.toml --python-version 3.10 --no-sources --torch-backend cpu --group dev --extra rfdetr --extra onnx --extra clip -q -o "$RUNNER_TEMP/versions.txt"
+          uv pip install --no-sources --torch-backend cpu --group dev --constraint "$RUNNER_TEMP/versions.txt" -e ".[rfdetr,onnx,clip]"
 
       - name: Record the code map
         if: github.event_name != 'pull_request'
