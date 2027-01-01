@@ -16,6 +16,8 @@ before 1.4.0 are documented in the
 - **LibreYOLO26 `predict()` works on a model built without weights. (#1149)**
   `LibreYOLO26(size=...)` started in training mode, so `predict()` crashed, also
   after `load_pretrained()`.
+- **`Results.summary()` and `to_json()` are fast with many masks.** They traced the
+  outlines of all masks again for every detection. The rows are unchanged.
 - **`track(save=True)` and `track(show=True)` draw the skeleton of pose models.** The
   frames only had boxes and track ids. They now look like `result.plot()`.
 
