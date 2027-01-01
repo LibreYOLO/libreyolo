@@ -18,6 +18,8 @@ before 1.4.0 are documented in the
   after `load_pretrained()`.
 - **`Results.summary()` and `to_json()` are fast with many masks.** They traced the
   outlines of all masks again for every detection. The rows are unchanged.
+- **`track(save=True)` and `track(show=True)` draw the skeleton of pose models.** The
+  frames only had boxes and track ids. They now look like `result.plot()`.
 
 ## [1.10.0] - 2026-12-28
 
