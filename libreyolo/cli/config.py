@@ -550,11 +550,11 @@ def _build_rfdetr_train_kwargs(
 
 
 # Families whose train() resolves its own size-, task- or checkpoint-specific
-# recipe (GTR resume settings, PP-LiteSeg's per-size train crop, YOLO-NAS's
+# recipe (GTR resume settings, the train crops of PP-LiteSeg, U-Net and DDRNet, YOLO-NAS's
 # per-task optimizer/LR/AMP). Forwarding the generic Typer defaults would
 # overwrite that recipe silently, so the CLI passes only the train options the
 # user set.
-_FAMILY_RESOLVED_TRAIN_DEFAULTS = frozenset({"gtr", "instanthmr", "ppliteseg", "yolonas"})
+_FAMILY_RESOLVED_TRAIN_DEFAULTS = frozenset({"ddrnet", "gtr", "instanthmr", "ppliteseg", "unet", "yolonas"})
 
 # The same for one task of a family: D-FINE semantic resolves its learning rate
 # per size and trains on the whole model canvas unless imgsz is set.
