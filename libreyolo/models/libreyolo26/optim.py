@@ -7,6 +7,7 @@ scaled as in Moonlight (arXiv 2502.16982), so both parts share one learning rate
 
 from __future__ import annotations
 
+import logging
 import math
 from collections import defaultdict
 
@@ -15,6 +16,8 @@ from torch import Tensor
 from torch.optim.adamw import adamw
 
 from ...training.distributed import get_world_size
+
+logger = logging.getLogger(__name__)
 
 NEWTON_STEPS = 5
 MOMENTUM = 0.95
@@ -37,7 +40,7 @@ def orthogonalize_all(updates: list[Tensor]) -> list[Tensor]:
         matrix = update.flatten(1)
         wide = matrix.shape[0] <= matrix.shape[1]
         matrix = matrix if wide else matrix.T
-        shapes[matrix.shape].append((i, wide, matrix))
+        shapes[matrix.shape, matrix.device].append((i, wide, matrix))
     results = list(updates)
     for items in shapes.values():
         matrices = orthogonalize(torch.stack([matrix for *_, matrix in items]).float())
@@ -50,6 +53,7 @@ class MuAdamW(torch.optim.Optimizer):
     """Groups with ``use_muon=True`` hold weights with two or more dimensions."""
 
     _recorded = None
+    _can_record = True
 
     def __init__(self, params, lr=4e-4, betas=(0.9, 0.999), eps=1e-8, weight_decay=0.05):
         super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay, use_muon=False))
@@ -92,23 +96,39 @@ class MuAdamW(torch.optim.Optimizer):
 
         Only on a single NVIDIA GPU. Several GPUs and AMD are not tested.
         """
-        if not (updates[0].is_cuda and torch.version.cuda) or get_world_size() > 1:
+        if not (self._can_record and updates[0].is_cuda and torch.version.cuda) or get_world_size() > 1:
             return orthogonalize_all(updates)
-        shapes = [update.shape for update in updates]
-        if self._recorded is None or self._recorded[0] != shapes:
+        key = [(update.shape, update.dtype, update.device) for update in updates]
+        if self._recorded is None or self._recorded[0] != key:
             self._recorded = None
-            inputs = [torch.zeros_like(update) for update in updates]
-            stream = torch.cuda.Stream(updates[0].device)
-            with torch.cuda.stream(stream):
-                orthogonalize_all(inputs)  # CUDA needs one normal run on this stream before it can record
-            graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):  # other threads may pin memory
-                outputs = orthogonalize_all(inputs)
-            self._recorded = shapes, graph, inputs, outputs
+            try:
+                self._recorded = key, *self._record(updates)
+            except Exception as error:  # such as too little memory for the copies
+                self._can_record = False
+                logger.warning("The optimizer runs without a CUDA graph, which is slower: %r", error)
+        if self._recorded is None:  # after the except block, which keeps the failed recording in memory
+            torch.cuda.synchronize(updates[0].device)
+            torch.cuda.empty_cache()
+            return orthogonalize_all(updates)
         _, graph, inputs, outputs = self._recorded
         torch._foreach_copy_(inputs, updates)
         graph.replay()
         return outputs
+
+    @staticmethod
+    def _record(updates):
+        with torch.cuda.device(updates[0].device):
+            inputs = [torch.zeros_like(update) for update in updates]
+            stream = torch.cuda.Stream()
+            stream.wait_stream(torch.cuda.current_stream())
+            with torch.cuda.stream(stream):
+                orthogonalize_all(inputs)  # CUDA needs one normal run on this stream before it can record
+            torch.cuda.synchronize()
+            graph = torch.cuda.CUDAGraph()
+            # thread_local, because the dataloader may pin memory in another thread
+            with torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):
+                outputs = orthogonalize_all(inputs)
+        return graph, inputs, outputs
 
     def _adamw(self, params, group):
         for p in params:

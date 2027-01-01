@@ -698,7 +698,7 @@ class BaseTrainer(ABC):
                 device = torch.device("mps")
             else:
                 device = torch.device("cpu")
-                hint = "" if torch.version.cuda else (
+                hint = "" if torch.version.cuda or torch.version.hip or sys.platform == "darwin" else (
                     " This PyTorch has no NVIDIA support, which is what pip installs on Windows."
                     " Get the CUDA version from https://pytorch.org/get-started/locally"
                 )

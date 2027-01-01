@@ -428,10 +428,48 @@ def test_optimizer_updates_groups_together_as_one_by_one(device):
         torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
 
 
+def _plain_muon_step(p, grad, buffer, lr, decay):
+    """One weight at a time, as the optimizer of 1.10.0 did it."""
+    buffer.lerp_(grad, 0.05)
+    update = grad.lerp(buffer, 0.95).flatten(1)
+    wide = update.shape[0] <= update.shape[1]
+    x = (update if wide else update.T)[None]
+    x = x / (x.norm() + 1e-7)
+    for _ in range(5):
+        square = x @ x.mT
+        x = 3.4445 * x + (-4.7750 * square + 2.0315 * square @ square) @ x
+    size = lr * 0.2 * math.sqrt(max(update.shape))
+    return p * (1 - lr * decay) - size * (x[0] if wide else x[0].T).reshape(p.shape)
+
+
+@pytest.mark.parametrize("device, fails", [("cpu", False), ("cuda", False), ("cuda", True)])
+def test_optimizer_keeps_the_plain_maths(monkeypatch, caplog, device, fails):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    if fails:
+        def no_memory():
+            raise torch.cuda.OutOfMemoryError("no memory for the graph")
+
+        monkeypatch.setattr(torch.cuda, "CUDAGraph", no_memory)
+    torch.manual_seed(0)
+    weight = torch.nn.Parameter(torch.randn(8, 4, 3, 3, device=device))
+    expected, buffer = weight.detach().clone(), torch.zeros_like(weight)
+    optimizer = MuAdamW([{"params": [weight], "lr": 1e-2, "use_muon": True, "weight_decay": 0.05}])
+    with caplog.at_level("WARNING", logger="libreyolo"):
+        for _ in range(4):
+            weight.grad = torch.randn_like(weight)
+            expected = _plain_muon_step(expected, weight.grad, buffer, 1e-2, 0.05)
+            optimizer.step()
+    torch.testing.assert_close(weight.detach(), expected, rtol=1e-4, atol=1e-6)
+    assert (optimizer._recorded is not None) == (device == "cuda" and not fails)
+    assert caplog.text.count("without a CUDA graph") == int(fails)
+
+
 def test_training_on_the_cpu_warns(monkeypatch, caplog):
     monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
     monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
     monkeypatch.setattr(torch.version, "cuda", None)
+    monkeypatch.setattr("sys.platform", "win32")
     trainer = object.__new__(LibreYOLO26Trainer)
     trainer.config, trainer.is_distributed = LibreYOLO26Config(), False
     with caplog.at_level("WARNING", logger="libreyolo"):
