@@ -131,6 +131,17 @@ def discover_test_files(root: Path, repo_root: Path | None = None) -> list[str]:
     return files
 
 
+def file_weight(rel: str, repo_root: Path | None = None, weights: dict[str, int] | None = None) -> int:
+    """Approximate relative run time of a test file."""
+    weight_map = HEAVY_FILE_WEIGHTS if weights is None else weights
+    if rel in weight_map:
+        return weight_map[rel]
+    try:
+        return max(((repo_root or Path.cwd()) / rel).stat().st_size, 1_000)
+    except OSError:
+        return 1_000
+
+
 def partition_shards(
     files: list[str],
     total: int,
@@ -141,16 +152,9 @@ def partition_shards(
     """Deterministically partition ``files`` into ``total`` balanced shards (LPT)."""
     if total < 1:
         raise ValueError(f"total shards must be >= 1, got {total}")
-    base = repo_root if repo_root is not None else Path.cwd()
-    weight_map = HEAVY_FILE_WEIGHTS if weights is None else weights
 
     def _weight(rel: str) -> int:
-        if rel in weight_map:
-            return weight_map[rel]
-        try:
-            return max((base / rel).stat().st_size, 1_000)
-        except OSError:
-            return 1_000
+        return file_weight(rel, repo_root, weights)
 
     ranked = sorted(files, key=lambda rel: (-_weight(rel), rel))
     buckets: list[list[str]] = [[] for _ in range(total)]
@@ -226,6 +230,8 @@ def main(argv: list[str] | None = None) -> int:
     p_shard.add_argument("--shard", type=int, required=True, help="1-based shard index")
     p_shard.add_argument("--total", type=int, required=True, help="Total number of shards")
 
+    p_shard.add_argument("--files", default="", help="Shard only these files, separated by spaces")
+
     p_os = sub.add_parser("os-compat", help="Select cross-OS compatibility unit tests (+ PR diff)")
     p_os.add_argument("--root", default="tests/unit", help="Root test directory")
     p_os.add_argument(
@@ -241,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.mode == "shard":
         if not (1 <= args.shard <= args.total):
             parser.error(f"--shard must be in [1, {args.total}], got {args.shard}")
-        shards = partition_shards(all_files, args.total, repo_root=repo_root)
+        shards = partition_shards(args.files.split() or all_files, args.total, repo_root=repo_root)
         selected = shards[args.shard - 1]
     else:
         changed = _changed_files(args.base_ref, repo_root) if args.base_ref else set()
