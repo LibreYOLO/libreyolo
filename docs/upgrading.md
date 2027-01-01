@@ -7,6 +7,14 @@ The full list of changes for any release is in
 [CHANGELOG.md](../CHANGELOG.md); this page carries only the parts that require
 you to edit code or re-check numbers.
 
+## v1.10.0 to v1.11.0
+
+- **`train(imgsz=...)` also sets the validation and prediction size of U-Net, DDRNet and
+  PP-LiteSeg (#1148).** These models kept validating and predicting at their Cityscapes
+  size. If your script or config file passes `imgsz`, the mIoU of new runs is measured at
+  that size, so it is not comparable with older runs. Leave `imgsz` out to train with the
+  original recipe, or pass `imgsz=` to `val()` and `predict()` to choose another size.
+
 ## v1.9.0 to v1.10.0
 
 Nothing was removed, and `LibreYOLO26` is the only new name in

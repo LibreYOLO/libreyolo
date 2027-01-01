@@ -23,6 +23,7 @@ from ...training.distributed import is_main_process, unwrap_model
 from ...training.optim import build_optimizer
 from ...training.scheduler import PolyLRScheduler
 from ...training.trainer import BaseTrainer
+from ..base.semantic_canvas import SemanticCanvasTrainerMixin
 from ..base.semantic_cuda_graph import SemanticLogitsCudaGraphMixin
 from ..base.semantic_validation_loss import SemanticValidationLossMixin
 from .loss import IGNORE_INDEX, PPLiteSegLoss
@@ -32,7 +33,9 @@ logger = logging.getLogger(__name__)
 _BACKBONE_PREFIX = "encoder.backbone."
 
 
-class PPLiteSegTrainer(SemanticLogitsCudaGraphMixin, SemanticValidationLossMixin, BaseTrainer):
+class PPLiteSegTrainer(
+    SemanticCanvasTrainerMixin, SemanticLogitsCudaGraphMixin, SemanticValidationLossMixin, BaseTrainer
+):
     """Trainer for the LibrePPLiteSeg semantic-segmentation family."""
 
     best_metric_key: str = "metrics/mIoU"

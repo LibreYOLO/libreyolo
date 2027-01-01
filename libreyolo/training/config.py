@@ -1648,7 +1648,8 @@ class UNetConfig(TrainConfig):
 
     ``imgsz`` is the train crop (512x1024), sampled with the family's
     ``rescale_crop`` recipe (source rescale 0.5..2.0, random crop, cat_max_ratio
-    0.75); validation runs whole frames at ``semantic_val_imgsz`` (1024x2048).
+    0.75); validation runs whole frames at 1024x2048. An ``imgsz`` passed to
+    ``train()`` applies to both.
     Auxiliary CE is weighted 0.4 via ``aux_weight``.
     """
 
@@ -1704,7 +1705,7 @@ class DDRNetConfig(TrainConfig):
 
     ``imgsz`` is the train crop, sampled with the family's ``rescale_crop``
     recipe (source rescale 0.5..2.0, random crop, flip); validation runs whole
-    frames at ``semantic_val_imgsz`` (1024x2048). A fresh model starts from the
+    frames at 1024x2048. An ``imgsz`` passed to ``train()`` applies to both. A fresh model starts from the
     official ImageNet backbone, as upstream does; ``pretrained=False`` trains
     from random initialization instead.
     """

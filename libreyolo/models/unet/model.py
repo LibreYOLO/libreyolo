@@ -33,6 +33,7 @@ from ...training.ddp_spawn import ddp_aware
 from ...utils.image_loader import ImageInput, ImageLoader
 from ...utils.serialization import load_untrusted_torch_file, wrap_libreyolo_checkpoint
 from ..base.model import BaseModel
+from ..base.semantic_canvas import SemanticCanvasMixin
 from .convert import (
     SOURCE_DIGEST,
     checkpoint_sha256,
@@ -86,7 +87,7 @@ _UNIQUE_KEYS = (
 )
 
 
-class LibreUNet(BaseModel):
+class LibreUNet(SemanticCanvasMixin, BaseModel):
     """UNet-S5-D16 family for 19-class Cityscapes-style semantic segmentation."""
 
     FAMILY: ClassVar[str] = "unet"
@@ -104,7 +105,7 @@ class LibreUNet(BaseModel):
     # Training samples the mmseg Cityscapes recipe: rescale the source frame by
     # a factor in ``rescale_range``, then random-crop ``train_crop`` with
     # cat_max_ratio 0.75. Validation and inference direct-resize the whole
-    # frame to ``imgsz`` (identity on Cityscapes' 1024x2048), matching the
+    # frame to the native canvas (identity on Cityscapes' 1024x2048), matching the
     # upstream ``mode='whole'`` test path. Photometric jitter is the shared HSV
     # jitter, not mmseg's PhotoMetricDistortion; see NOTICE.
     semantic_resize_mode: ClassVar[str] = "rescale_crop"
@@ -222,15 +223,8 @@ class LibreUNet(BaseModel):
     def semantic_scale_jitter(self) -> tuple[float, float]:
         return tuple(SIZE_CONFIGS[self.size]["rescale_range"])
 
-    @property
-    def semantic_train_imgsz(self) -> tuple[int, int]:
-        """Source train crop (512x1024)."""
+    def _recipe_train_crop(self) -> tuple[int, int]:
         return tuple(SIZE_CONFIGS[self.size]["train_crop"])
-
-    @property
-    def semantic_val_imgsz(self) -> tuple[int, int]:
-        """Whole-frame evaluation canvas (1024x2048), not the train crop."""
-        return tuple(SIZE_CONFIGS[self.size]["imgsz"])
 
     def _prepare_scratch_init(self) -> None:
         for key in _WEIGHT_METADATA_KEYS:
@@ -407,6 +401,7 @@ class LibreUNet(BaseModel):
         self.weight_dataset = loaded.get("weight_dataset")
         commercial = loaded.get("weight_commercial_use")
         self.weight_commercial_use = None if commercial is None else bool(commercial)
+        self._restore_checkpoint_input_size(loaded)
         self._cache_checkpoint_train_config(loaded)
         if isinstance(model_path, str):
             self.model_path = model_path
@@ -435,8 +430,8 @@ class LibreUNet(BaseModel):
     ) -> dict:
         """Train U-Net with the mmseg Cityscapes-style CE + auxiliary recipe.
 
-        ``imgsz`` controls the training crop only. Validation during training
-        uses the 1024x2048 whole-frame canvas, also the default for inference.
+        ``imgsz`` sets the size for training, validation and later inference.
+        Left out, it trains on 512x1024 crops and validates at 1024x2048.
         """
         from .trainer import UNetTrainer
 
@@ -447,6 +442,8 @@ class LibreUNet(BaseModel):
                 f"U-Net training imgsz={train_imgsz!r} must have both sides "
                 f"divisible by {STRIDE}."
             )
+        if imgsz is not None and not resume:
+            self.input_size = (train_h, train_w)
 
         train_kwargs = dict(
             data=data,
