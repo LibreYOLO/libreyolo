@@ -102,7 +102,7 @@ class MuAdamW(torch.optim.Optimizer):
             with torch.cuda.stream(stream):
                 orthogonalize_all(inputs)  # CUDA needs one normal run on this stream before it can record
             graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph, stream=stream):
+            with torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):  # other threads may pin memory
                 outputs = orthogonalize_all(inputs)
             self._recorded = shapes, graph, inputs, outputs
         _, graph, inputs, outputs = self._recorded
