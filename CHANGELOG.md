@@ -13,6 +13,9 @@ before 1.4.0 are documented in the
   A box with an infinite edge (such as `[-inf, 0, +inf, 20]`) was clipped into a
   full-width phantom and broke NMS for the whole image. The raw boxes are now checked
   for finiteness first, in both the PyTorch and the exported (numpy) path.
+- **LibreYOLO26 `predict()` works on a model built without weights. (#1149)**
+  `LibreYOLO26(size=...)` started in training mode, so `predict()` crashed, also
+  after `load_pretrained()`.
 
 ## [1.10.0] - 2026-12-28
 
