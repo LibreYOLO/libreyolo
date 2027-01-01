@@ -4,12 +4,11 @@
 
 <br>
 
-LibreYOLO 是一个采用 MIT 许可证的计算机视觉库，用于训练、运行和导出计算机视觉模型。
-
 [![PyPI](https://img.shields.io/pypi/v/libreyolo)](https://pypi.org/project/libreyolo/)
 [![PyPI Downloads](https://static.pepy.tech/badge/libreyolo)](https://pepy.tech/projects/libreyolo)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21534797-blue)](https://doi.org/10.5281/zenodo.21534797)
+<picture><img src="https://img.shields.io/badge/arXiv-%E5%8D%B3%E5%B0%86%E5%8F%91%E5%B8%83-b31b1b?logo=arxiv&logoColor=white" alt="arXiv: 即将发布"></picture>
 [![中文文档](https://img.shields.io/badge/docs-%E4%B8%AD%E6%96%87%E6%96%87%E6%A1%A3-blue)](https://www.libreyolo.com/zh/docs)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-LibreYOLO-yellow)](https://huggingface.co/LibreYOLO)
 [![Greptile: The War on Bugs](https://www.greptile.com/badge.svg)](https://www.greptile.com/?utm_source=oss_badge&utm_medium=readme&utm_campaign=greptile_for_open_source)
@@ -17,6 +16,8 @@ LibreYOLO 是一个采用 MIT 许可证的计算机视觉库，用于训练、�
 [English](README.md) | [简体中文](README.zh-CN.md)
 
 </div>
+
+LibreYOLO 是一个采用 MIT 许可证的计算机视觉库，用于训练、运行和导出计算机视觉模型。
 
 > [!IMPORTANT]
 > **致中国的 LibreYOLO 用户：我需要你的帮助。**
@@ -31,10 +32,6 @@ LibreYOLO 是一个采用 MIT 许可证的计算机视觉库，用于训练、�
 
 > **注意：** 本中文 README 由 AI 翻译，可能包含不准确或不自然的表述。请以英文 README 为准。
 
-> ⭐ **支持 LibreYOLO。** 帮助项目最好的方式是给仓库 **star**。如果你遇到问题或有建议，欢迎[打开 issue](https://github.com/LibreYOLO/libreyolo/issues/new)；也欢迎代码贡献（见 [CONTRIBUTING.md](CONTRIBUTING.md)）。如果你愿意在经济上支持项目，非常欢迎：请查看[赞助计划](SPONSORS.md)。
-
-<p align="center"><img src="libreyolo/assets/guggenheim-bilbao_result.jpg" width="520" alt="LibreYOLO 在毕尔巴鄂古根海姆图片上的检测结果"></p>
-
 ## 安装
 
 ```bash
@@ -42,11 +39,11 @@ pip install libreyolo
 ```
 
 <details>
-<summary><b>可选扩展依赖</b></summary>
+<summary><b>可选扩展依赖与从源码安装</b></summary>
 
-<br>
+### 可选扩展依赖
 
-基础安装已覆盖 YOLOv9 与其他核心检测器、训练和推理。当你需要更重的模型系列
+基础安装已覆盖 LibreYOLO26、YOLOv9 与其他核心检测器、训练和推理。当你需要更重的模型系列
 或某个导出后端时，再安装对应的扩展依赖即可。多个扩展用逗号组合，例如
 `pip install "libreyolo[rfdetr,hub-kernels]"`。
 
@@ -65,12 +62,7 @@ torch、onnx、protobuf 或平台轮子的限制会拖累环境中的其他依�
 `hub-kernels` 也不在 `all` 中。完整列表和各后端说明见
 [安装指南](https://www.libreyolo.com/zh/docs/install)。
 
-</details>
-
-<details>
-<summary><b>从源码安装</b></summary>
-
-<br>
+### 从源码安装
 
 ```bash
 git clone https://github.com/LibreYOLO/libreyolo.git
@@ -97,8 +89,141 @@ export HF_ENDPOINT=https://hf-mirror.com
 ```
 
 也可以手动下载权重文件，例如
-`https://hf-mirror.com/LibreYOLO/LibreYOLO9t/resolve/main/LibreYOLO9t.pt`，
-然后传入本地路径：`LibreYOLO("path/to/LibreYOLO9t.pt")`。
+`https://hf-mirror.com/LibreYOLO/LibreYOLO26n/resolve/main/LibreYOLO26n.pt`，
+然后传入本地路径：`LibreYOLO("path/to/LibreYOLO26n.pt")`。
+
+</details>
+
+## LibreYOLO26
+
+[LibreYOLO26](https://www.libreyolo.com/research/libreyolo26) 是我们自己的 YOLO，也是推荐的入门模型。它支持检测、分割、姿态估计、旋转框检测和分类，每种任务有五种尺寸。代码和权重采用 Apache 2.0 许可。选择任务和尺寸即可打开对应的权重。
+
+<table>
+<tr>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m"><img src="docs/readme/task-detect.webp" alt="检测" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-seg"><img src="docs/readme/task-segment.webp" alt="分割" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-seg"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-seg"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-seg"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-seg"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-seg"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-pose"><img src="docs/readme/task-pose.webp" alt="姿态估计" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-pose"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-pose"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-pose"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-pose"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-pose"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-obb"><img src="docs/readme/task-orient.webp" alt="旋转框" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-obb"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-obb"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-obb"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-obb"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-obb"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-cls"><img src="docs/readme/task-classify.webp" alt="分类" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-cls"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-cls"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-cls"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-cls"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-cls"><ins>xl</ins></a></td>
+</tr>
+</table>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/libreyolo26-dark.png"><img src="docs/readme/libreyolo26.png" width="100%" alt="RF100-VL 精度与 NVIDIA T4 单张图像耗时对比。从最快到最大的模型，LibreYOLO26 均高于 Ultralytics YOLO26"></picture></p>
+
+[文档](https://www.libreyolo.com/zh/docs/models/libreyolo26) | [与 Ultralytics YOLO26 对比](https://www.libreyolo.com/articles/libreyolo26-vs-yolo26) | [论文仓库](https://github.com/LibreYOLO/libreyolo26)
+
+<details>
+<summary><b>基准测试</b></summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-overview.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列在五种任务上的精度与 NVIDIA T4 延迟对比"></p>
+
+各任务的全部图表与精确分数：
+
+<details>
+<summary>微调</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-rf100vl.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的微调精度对比"></p>
+
+| 模型 | mAP 50:95 | T4 (ms) |
+|:--|--:|--:|
+| LibreYOLO26n | 57.72 | 1.80 |
+| LibreYOLO26s | 59.71 | 3.78 |
+| LibreYOLO26m | 60.19 | 4.70 |
+| LibreYOLO26l | 60.91 | 8.54 |
+| LibreYOLO26xl | 61.33 | 14.00 |
+
+</details>
+
+<details>
+<summary>检测</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-det.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的检测精度对比"></p>
+
+| 模型 | mAP 50:95 | 参数量 (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|
+| LibreYOLO26n | 41.78 | 3.38 | 8.7 | 1.80 |
+| LibreYOLO26s | 50.69 | 9.18 | 27.5 | 3.78 |
+| LibreYOLO26m | 52.38 | 12.37 | 38.7 | 4.70 |
+| LibreYOLO26l | 55.97 | 31.39 | 95.1 | 8.54 |
+| LibreYOLO26xl | 57.71 | 55.18 | 173.8 | 14.00 |
+
+</details>
+
+<details>
+<summary>分割</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-seg.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的分割精度对比"></p>
+
+| 模型 | 掩码 mAP 50:95 | 框 mAP 50:95 | 参数量 (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-seg | 36.32 | 41.32 | 3.61 | 9.8 | 2.34 |
+| LibreYOLO26s-seg | 43.48 | 50.08 | 9.74 | 31.6 | 4.84 |
+| LibreYOLO26m-seg | 45.40 | 52.16 | 13.41 | 45.7 | 6.08 |
+| LibreYOLO26l-seg | 47.99 | 55.67 | 33.13 | 106.1 | 10.52 |
+| LibreYOLO26xl-seg | 49.52 | 57.45 | 57.46 | 189.0 | 16.13 |
+
+</details>
+
+<details>
+<summary>姿态估计</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-pose.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的姿态估计精度对比"></p>
+
+| 模型 | mAP 50:95 | mAP 50 | 参数量 (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-pose | 56.94 | 82.58 | 4.39 | 9.7 | 2.05 |
+| LibreYOLO26s-pose | 66.33 | 87.72 | 11.72 | 30.0 | 4.03 |
+| LibreYOLO26m-pose | 69.00 | 88.97 | 16.69 | 43.4 | 4.98 |
+| LibreYOLO26l-pose | 71.10 | 90.00 | 36.28 | 99.2 | 8.82 |
+| LibreYOLO26xl-pose | 72.38 | 90.99 | 59.99 | 175.3 | 14.09 |
+
+</details>
+
+<details>
+<summary>旋转框</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-obb.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的旋转框精度对比"></p>
+
+| 模型 | mAP 50:95 | 参数量 (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|
+| LibreYOLO26n-obb | 37.22 | 3.50 | 23.6 | 4.14 |
+| LibreYOLO26s-obb | 40.14 | 9.49 | 73.8 | 9.20 |
+| LibreYOLO26m-obb | 41.16 | 12.74 | 103.4 | 11.29 |
+| LibreYOLO26l-obb | 41.99 | 32.13 | 251.7 | 19.86 |
+| LibreYOLO26xl-obb | 43.33 | 55.99 | 454.3 | 32.73 |
+
+</details>
+
+<details>
+<summary>分类</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-cls.png" width="100%" alt="LibreYOLO26 与其他 YOLO 系列的分类精度对比"></p>
+
+| 模型 | Top-1 | Top-5 | 参数量 (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-cls | 73.36 | 91.47 | 2.87 | 0.6 | 0.34 |
+| LibreYOLO26s-cls | 75.38 | 92.67 | 3.21 | 1.0 | 0.39 |
+| LibreYOLO26m-cls | 79.88 | 94.97 | 7.55 | 2.3 | 0.63 |
+| LibreYOLO26l-cls | 82.41 | 96.58 | 15.58 | 5.5 | 1.02 |
+| LibreYOLO26xl-cls | 84.30 | 97.25 | 35.33 | 13.1 | 2.00 |
+
+</details>
+
+[测试方法](https://github.com/LibreYOLO/libreyolo26/tree/main/benchmarks)
 
 </details>
 
@@ -107,12 +232,12 @@ export HF_ENDPOINT=https://hf-mirror.com
 ```python
 from libreyolo import LibreYOLO
 
-model = LibreYOLO("LibreYOLO9t.pt")
+model = LibreYOLO("LibreYOLO26n.pt")
 model.train(data="dataset.yaml", epochs=100, imgsz=640)
 ```
 
 ```bash
-libreyolo train --model yolo9-t --data dataset.yaml --epochs 100
+libreyolo train --model libreyolo26-n --data dataset.yaml --epochs 100
 ```
 
 多 GPU、LoRA、层冻结、蒸馏、从零训练、断点续训、混合精度、早停和日志记录，
@@ -123,7 +248,7 @@ libreyolo train --model yolo9-t --data dataset.yaml --epochs 100
 ```python
 from libreyolo import LibreYOLO, SAMPLE_IMAGE
 
-model = LibreYOLO("LibreYOLO9t.pt")
+model = LibreYOLO("LibreYOLO26n.pt")
 result = model(SAMPLE_IMAGE, save=True)
 ```
 
@@ -132,9 +257,9 @@ result = model(SAMPLE_IMAGE, save=True)
 输入源不只是文件。它还可以是摄像头、RTSP 流、视频、目录、YouTube 链接或你的屏幕：
 
 ```bash
-libreyolo predict --model yolo9-t --source 0 --show          # 摄像头
-libreyolo predict --model yolo9-t --source rtsp://camera/1   # 网络摄像头
-libreyolo predict --model yolo9-t --source screen            # 屏幕捕获
+libreyolo predict --model libreyolo26-n --source 0 --show          # 摄像头
+libreyolo predict --model libreyolo26-n --source rtsp://camera/1   # 网络摄像头
+libreyolo predict --model libreyolo26-n --source screen            # 屏幕捕获
 ```
 
 输入源、结果、阈值和性能，详见[推理指南](https://www.libreyolo.com/zh/docs/predict)。
@@ -146,7 +271,7 @@ TFLite（LiteRT）、NCNN、MNN、RKNN、Paddle、ExecuTorch、Axelera Metis 和
 Qualcomm QNN。另支持 NVIDIA Triton 服务和 DeepStream 配置生成。
 
 ```bash
-libreyolo export --model yolo9-t --format onnx
+libreyolo export --model libreyolo26-n --format onnx
 ```
 
 各格式说明见[导出指南](https://www.libreyolo.com/zh/docs/export)。支持范围因模型系列和任务而异，见[导出矩阵](https://www.libreyolo.com/zh/docs/reference/export-matrix)。
@@ -284,6 +409,10 @@ flowchart TB
 
 各模型系列的尺寸、权重与一致性验证证据见[模型参考](https://www.libreyolo.com/zh/docs/models)。
 
+## 支持
+
+⭐ 帮助项目最好的方式是给仓库 **star**。如果你遇到问题或有建议，欢迎[打开 issue](https://github.com/LibreYOLO/libreyolo/issues/new)；也欢迎代码贡献（见 [CONTRIBUTING.md](CONTRIBUTING.md)）。如果你愿意在经济上支持项目，非常欢迎：请查看[赞助计划](SPONSORS.md)。
+
 ## 关注我们
 
 - [X (Twitter)](https://x.com/ehxuban11)
@@ -298,7 +427,7 @@ flowchart TB
 
 ## 赞助
 
-LibreYOLO 在业余时间开发。为了更进一步，我们希望训练新模型，例如 LibreYOLO26，
+LibreYOLO 在业余时间开发。为了更进一步，我们希望训练新模型，例如 LibreYOLO27，
 以及为权重许可受限的模型系列重新训练 MIT 权重。这需要租用 GPU，为此我们设立了
 LibreYOLO 赞助计划。详情见[这篇文章](https://www.libreyolo.com/zh/sponsors)。
 

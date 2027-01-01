@@ -1,15 +1,18 @@
 [project]
 name = "libreyolo"
 version = "1.11.0.dev0"
-description = "MIT-licensed computer vision library: one Python API for YOLO, RF-DETR, RT-DETR and dozens more model families, with training and export where a family supports them."
+description = "MIT-licensed computer vision library: one Python API for LibreYOLO26, RF-DETR, YOLOv9 and dozens more model families, for detection, segmentation, pose, oriented boxes, classification and more."
 keywords = [
     "yolo",
+    "libreyolo26",
     "object-detection",
     "computer-vision",
     "pytorch",
     "deep-learning",
     "instance-segmentation",
     "pose-estimation",
+    "oriented-bounding-boxes",
+    "image-classification",
     "rf-detr",
     "rt-detr",
     "yolov9",
