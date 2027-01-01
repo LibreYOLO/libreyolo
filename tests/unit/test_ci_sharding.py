@@ -59,7 +59,7 @@ def test_heavy_files_spread_across_different_shards():
     assert len(set(shard_of.values())) == 4, f"top 4 heaviest files should land on distinct shards: {shard_of}"
 
 
-def test_os_compat_selects_critical_cross_os_files_and_changed_files():
+def test_os_compat_selects_critical_cross_os_files():
     mod = _load_module()
     all_files = mod.discover_test_files(Path("tests/unit"), repo_root=_REPO_ROOT)
     selected = set(mod.select_os_compat_files(all_files))
@@ -76,9 +76,3 @@ def test_os_compat_selects_critical_cross_os_files_and_changed_files():
         assert required in selected, f"{required} missing from OS-compat slice"
     assert any(p.startswith("tests/unit/cli/") for p in selected)
     assert any(p.startswith("tests/unit/doctor/") for p in selected)
-
-    # A changed model test file not in the default slice must be added when passed via changed.
-    extra = next(f for f in all_files if f not in selected)
-    with_changed = set(mod.select_os_compat_files(all_files, changed={extra}))
-    assert extra in with_changed
-    assert selected.issubset(with_changed)

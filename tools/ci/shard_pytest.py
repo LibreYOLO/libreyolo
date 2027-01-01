@@ -1,21 +1,18 @@
 #!/usr/bin/env python3
-"""Deterministic pytest file sharding and cross-OS PR test selection for CI.
+"""Deterministic pytest file sharding for CI, and the tests that matter on every OS.
 
 Zero third-party dependencies so it can run anywhere before or inside ``uv run``.
 
-Two modes:
+``shard`` partitions every ``test_*.py`` under ``--root``, or the ``--files`` that
+``affected_tests.py`` chose, into ``--total`` disjoint shards using
+Longest-Processing-Time-first (LPT) bin packing. Heavy files receive explicit
+weights so no two slow files land on the same shard. The union of shards
+``1..total`` is guaranteed to equal the complete file set.
 
-* ``shard``: partitions every ``test_*.py`` under ``--root`` into ``--total``
-  disjoint shards using Longest-Processing-Time-first (LPT) bin packing. Heavy
-  files receive explicit weights so no two slow files land on the same shard.
-  The union of shards ``1..total`` is guaranteed to equal the complete file set.
-
-* ``os-compat``: selects the high-signal cross-OS compatibility slice (CLI,
-  datasets/paths/YAML, checkpoint serialization/untrusted loading, spawn/main
-  guard, torch-free subprocess imports, device/backend/export dispatch, core
-  factory/results/API) plus any unit test files changed relative to
-  ``--base-ref``. Used on pull requests for macOS and Windows runners so PRs get
-  fast multi-OS signal while Linux shards run 100% of the unit suite.
+``select_os_compat_files`` picks the high-signal cross-OS slice (CLI,
+datasets/paths/YAML, checkpoint serialization/untrusted loading, spawn/main guard,
+torch-free subprocess imports, device/backend/export dispatch, core
+factory/results/API) that pull requests to ``dev`` run on macOS and Windows.
 
 Passing ``-- <pytest args...>`` executes ``python -m pytest <files> <args>``
 directly without shell quoting differences across bash and PowerShell.
@@ -168,47 +165,13 @@ def partition_shards(
     return buckets
 
 
-def _changed_files(base_ref: str, repo_root: Path) -> set[str]:
-    """Return POSIX paths added/modified since ``base_ref`` (best-effort)."""
-    for rev_spec in (f"{base_ref}...HEAD", f"{base_ref}..HEAD"):
-        try:
-            proc = subprocess.run(
-                ["git", "diff", "--name-only", "--diff-filter=ACMR", rev_spec],
-                cwd=str(repo_root),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        except OSError:
-            return set()
-        if proc.returncode == 0:
-            return {
-                line.strip().replace("\\", "/")
-                for line in proc.stdout.splitlines()
-                if line.strip()
-            }
-    return set()
-
-
-def select_os_compat_files(
-    files: list[str],
-    *,
-    changed: set[str] | None = None,
-) -> list[str]:
-    """Select the cross-OS compatibility slice plus any PR-changed test files."""
-    selected: list[str] = []
-    changed_set = changed or set()
-    for rel in files:
-        if rel in changed_set:
-            selected.append(rel)
-            continue
-        if any(rel.startswith(prefix) for prefix in OS_COMPAT_DIRS):
-            selected.append(rel)
-            continue
-        if any(fnmatch.fnmatch(rel, pat) for pat in OS_COMPAT_PATTERNS):
-            selected.append(rel)
-    selected.sort()
-    return selected
+def select_os_compat_files(files: list[str]) -> list[str]:
+    """Select the cross-OS compatibility slice of ``files``."""
+    return [
+        rel
+        for rel in files
+        if rel.startswith(OS_COMPAT_DIRS) or any(fnmatch.fnmatch(rel, pat) for pat in OS_COMPAT_PATTERNS)
+    ]
 
 
 def _split_cli_args(argv: list[str]) -> tuple[list[str], list[str] | None]:
@@ -222,7 +185,7 @@ def main(argv: list[str] | None = None) -> int:
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     own_args, pytest_args = _split_cli_args(raw_argv)
 
-    parser = argparse.ArgumentParser(description="CI pytest file sharder & OS-compat selector")
+    parser = argparse.ArgumentParser(description="CI pytest file sharder")
     sub = parser.add_subparsers(dest="mode", required=True)
 
     p_shard = sub.add_parser("shard", help="Select one balanced shard of unit test files")
@@ -232,26 +195,14 @@ def main(argv: list[str] | None = None) -> int:
 
     p_shard.add_argument("--files", default="", help="Shard only these files, separated by spaces")
 
-    p_os = sub.add_parser("os-compat", help="Select cross-OS compatibility unit tests (+ PR diff)")
-    p_os.add_argument("--root", default="tests/unit", help="Root test directory")
-    p_os.add_argument(
-        "--base-ref",
-        default=None,
-        help="Optional git base ref (e.g. origin/dev) whose changed test files are also included",
-    )
-
     args = parser.parse_args(own_args)
     repo_root = Path.cwd()
     all_files = discover_test_files(Path(args.root), repo_root=repo_root)
 
-    if args.mode == "shard":
-        if not (1 <= args.shard <= args.total):
-            parser.error(f"--shard must be in [1, {args.total}], got {args.shard}")
-        shards = partition_shards(args.files.split() or all_files, args.total, repo_root=repo_root)
-        selected = shards[args.shard - 1]
-    else:
-        changed = _changed_files(args.base_ref, repo_root) if args.base_ref else set()
-        selected = select_os_compat_files(all_files, changed=changed)
+    if not (1 <= args.shard <= args.total):
+        parser.error(f"--shard must be in [1, {args.total}], got {args.shard}")
+    shards = partition_shards(args.files.split() or all_files, args.total, repo_root=repo_root)
+    selected = shards[args.shard - 1]
 
     if pytest_args is None:
         for path in selected:

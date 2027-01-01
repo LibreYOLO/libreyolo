@@ -146,6 +146,9 @@
   diff, never a placeholder, or the `provenance-check` CI gate fails.
 - An agent that opens a PR says so in one line, and states what it verified and
   what it did not. It never implies review or approval it does not have.
+- A PR into `dev` runs only the unit tests it can affect, and `dev` runs all of
+  them after the merge (see `docs/testing.md`). When that run fails, fix `dev`
+  before merging more.
 - **One green OS is enough for a development PR.** The unit gate's shared
   job runs on Linux, macOS, and Windows. For PRs into `dev`, that job passing
   on any one of the three platforms is sufficient; a failure of the same job
