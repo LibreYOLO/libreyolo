@@ -136,6 +136,14 @@ def test_predict(tmp_path, image, task):
         assert result.obb.data.shape == (len(result.boxes), 7)
 
 
+@pytest.mark.parametrize("task", ["detect", "segment", "pose", "obb", "classify"])
+def test_predict_without_model_path(tmp_path, image, task):
+    model = LibreYOLO26(size="n", task=task, device="cpu")
+    model.predict(str(image), imgsz=160)
+    model.load_pretrained(_checkpoint(tmp_path, task))
+    model.predict(str(image), imgsz=160)
+
+
 @pytest.mark.parametrize("task", SUFFIX)
 def test_merged_model_gives_the_same(task):
     import copy
