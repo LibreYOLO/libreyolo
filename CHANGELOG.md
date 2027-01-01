@@ -22,6 +22,8 @@ before 1.4.0 are documented in the
   frames only had boxes and track ids. They now look like `result.plot()`.
 - **`LibreEnsemble` results of in-memory images can be plotted.** `result.plot()` raised
   a `ValueError` for PIL images and NumPy arrays, and `result.orig_img` was `None`.
+- **Semantic validation during training shows its progress. (#1148)** It logs the image
+  size and batch size at the start, and the images done every 30 seconds.
 
 ## [1.10.0] - 2026-12-28
 
