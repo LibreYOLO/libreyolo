@@ -9,6 +9,10 @@ before 1.4.0 are documented in the
 
 ### Fixed
 
+- **The PicoSAM3 Axelera and ONNX export comparison is now deterministic.**
+  Unseeded weights sometimes produced large outputs where float32 rounding
+  exceeded the fixed absolute tolerance. The test now seeds the weights and
+  allows a small relative error alongside the absolute tolerance.
 - **LibreYOLO26 drops boxes with non-finite coordinates before clipping them. (#1150)**
   A box with an infinite edge (such as `[-inf, 0, +inf, 20]`) was clipped into a
   full-width phantom and broke NMS for the whole image. The raw boxes are now checked
