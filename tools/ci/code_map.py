@@ -76,14 +76,18 @@ def install() -> None:
 
 
 def merge(folder: str, target: str) -> None:
-    """Turn the recordings into the recorded test files and ``{"path::function": [test files]}``."""
+    """Turn the recordings into the commit, its test files and ``{"path::function": [test files]}``."""
     functions, tests = defaultdict(set), set()
     for recording in Path(folder).rglob("*.txt"):
         test_file, *lines = recording.read_text(encoding="utf-8").splitlines()
         tests.add(test_file)
         for line in lines:
             functions[line].add(test_file)
-    code_map = {"tests": sorted(tests), "functions": {k: sorted(v) for k, v in sorted(functions.items())}}
+    code_map = {
+        "commit": os.environ["GITHUB_SHA"],
+        "tests": sorted(tests),
+        "functions": {k: sorted(v) for k, v in sorted(functions.items())},
+    }
     Path(target).write_text(json.dumps(code_map))
     print(f"{len(functions)} functions, {len(tests)} test files")
 

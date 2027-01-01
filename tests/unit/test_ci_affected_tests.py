@@ -60,6 +60,7 @@ def repo(tmp_path, monkeypatch):
         "libreyolo/data.yaml": "a: 1\n",
         "docs/guide.md": "Guide\n",
         "pyproject.toml": "",
+        "tests/unit/cli/conftest.py": "",
         **{f"tests/unit/{name}": "" for name in RUNNERS | {"test_other.py"}},
         "tests/unit/test_docs.py": "open('docs/guide.md')\n",
     }
@@ -97,22 +98,23 @@ def commit():
         ("libreyolo/unknown.py", "1", "2", "all"),
         ("libreyolo/data.yaml", "1", "2", "all"),
         ("pyproject.toml", "", "x = 1", "all"),
+        ("tests/unit/cli/conftest.py", "", "x = 1", "all"),
     ],
 )
 def test_selects_the_tests_that_run_the_changed_code(tool, repo, path, old, new, expected):
     Path(path).write_text(Path(path).read_text().replace(old, new, 1))
     commit()
     tests = tool.discover_test_files(Path("tests/unit"))
-    code_map = {"tests": [f"tests/unit/{name}" for name in ALL], "functions": MAP}
-    selected, reason = tool.affected("HEAD~1", code_map, tests)
+    code_map = {"commit": "HEAD~1", "tests": [f"tests/unit/{name}" for name in ALL], "functions": MAP}
+    selected, reason = tool.affected(code_map, tests)
     assert bool(reason) == (expected == "all")
     assert selected == (set(tests) if expected == "all" else {f"tests/unit/{name}" for name in expected})
 
 
 def test_a_test_file_that_was_never_recorded_runs(tool, repo):
     tests = tool.discover_test_files(Path("tests/unit"))
-    code_map = {"tests": tests[1:], "functions": MAP}
-    assert tool.affected("HEAD", code_map, tests) == ({tests[0]}, "")
+    code_map = {"commit": "HEAD", "tests": tests[1:], "functions": MAP}
+    assert tool.affected(code_map, tests) == ({tests[0]}, "")
 
 
 def test_everything_runs_without_a_map(tool, repo, tmp_path, monkeypatch):
@@ -120,7 +122,7 @@ def test_everything_runs_without_a_map(tool, repo, tmp_path, monkeypatch):
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
     monkeypatch.setattr(tool, "ALWAYS", ())
-    monkeypatch.setattr(sys, "argv", ["affected_tests.py", "--base", "HEAD", "--map", "missing.json"])
+    monkeypatch.setattr(sys, "argv", ["affected_tests.py", "--map", "missing.json"])
     tool.main()
     result = dict(line.split("=", 1) for line in output.read_text().splitlines())
     assert len(result["tests"].split()) == 5
@@ -138,12 +140,13 @@ def test_code_map_records_the_functions_of_each_test_file(tmp_path):
         (tmp_path / f"test_{name}.py").write_text(
             f"from libreyolo.cli.command_utils import parse_imgsz_str\ndef test(): {size}\n"
         )
-    env = {**os.environ, "PYTHONPATH": f"{TOOLS.parents[1]}{os.pathsep}{TOOLS}", "CODE_MAP_DIR": str(tmp_path / "map"), "PYTEST_ADDOPTS": ""}
+    env = {**os.environ, "PYTHONPATH": f"{TOOLS.parents[1]}{os.pathsep}{TOOLS}", "CODE_MAP_DIR": str(tmp_path / "map"), "PYTEST_ADDOPTS": "", "GITHUB_SHA": "abc"}
     for name in ("CODE_MAP_TEST", "PYTEST_XDIST_WORKER", "PYTEST_XDIST_WORKER_COUNT"):
         env.pop(name, None)
     command = [sys.executable, "-m", "pytest", "-q", "-p", "code_map", "-p", "no:cacheprovider", "test_one.py", "test_two.py"]
     subprocess.run(command, cwd=tmp_path, env=env, check=True)
-    subprocess.run([sys.executable, str(TOOLS / "code_map.py"), "merge", "map", "map.json"], cwd=tmp_path, check=True)
+    subprocess.run([sys.executable, str(TOOLS / "code_map.py"), "merge", "map", "map.json"], cwd=tmp_path, env=env, check=True)
     code_map = json.loads((tmp_path / "map.json").read_text())
+    assert code_map["commit"] == "abc"
     assert code_map["tests"] == ["test_one.py", "test_two.py"]
     assert code_map["functions"]["libreyolo/cli/command_utils.py::parse_imgsz_str"] == ["test_one.py"]

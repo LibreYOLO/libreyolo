@@ -68,7 +68,8 @@ Selection rule: a pull request to `dev` runs the unit tests it can affect
 (`tools/ci/affected_tests.py`). Every push to `dev` records which library
 functions each test file runs (`tools/ci/code_map.py`). A PR runs the test files
 that run a function it changes, the ones it touches, the ones that are not in the
-map and a few that always run. It runs all of them when it changes the packaging,
+map and a few that always run. It compares with the commit of the map, so an older
+map only means more tests. It runs all of them when it changes the packaging,
 the CI or the shared test files, or code that no test is known to run. The map
 cannot see a result that an earlier test cached or code that only runs on import,
 so the full suite on `dev` has the last word: when it fails, fix `dev` first.

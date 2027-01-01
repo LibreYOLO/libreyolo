@@ -2,11 +2,12 @@
 """Selects the unit tests a pull request can affect.
 
 ``code_map.py`` records on every push to ``dev`` which library functions each test file
-runs. This script finds the functions that differ from the base and returns the test files
-that run them, the ones the change touches, the ones not in the map, and ``ALWAYS``. When it cannot tell, it
-returns every test file. The whole suite still runs on ``dev`` and before a release.
+runs. This script finds the functions that changed since that commit and returns the test
+files that run them, the ones that changed, the ones not in the map, and ``ALWAYS``. When
+it cannot tell, it returns every test file. The whole suite still runs on ``dev`` and
+before a release.
 
-    python tools/ci/affected_tests.py --base HEAD~1 --map code-map.json
+    python tools/ci/affected_tests.py --map code-map.json
 
 Standard library only.
 """
@@ -38,7 +39,7 @@ ALWAYS = (
     "tests/unit/test_untrusted_checkpoints.py",
 )
 # A change here can affect any test
-EVERYTHING = re.compile(r"pyproject\.toml|uv\.lock|setup\.py|\.github/workflows/unit-tests\.yml|\.github/actions/.*|tools/ci/.*|tests/[^/]*")
+EVERYTHING = re.compile(r"pyproject\.toml|uv\.lock|setup\.py|\.github/workflows/unit-tests\.yml|\.github/actions/.*|tools/ci/.*|tests/[^/]*|tests/.*/conftest\.py")
 MAX_SHARDS = 8
 SHARD_WEIGHT = 1_500_000
 
@@ -91,8 +92,9 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
 
-def affected(base: str, code_map: dict, tests: list[str]) -> tuple[set[str], str]:
+def affected(code_map: dict, tests: list[str]) -> tuple[set[str], str]:
     """The affected test files, and why everything runs if it does."""
+    base = code_map["commit"]
     selected = set(tests) - set(code_map["tests"])
     functions: dict[str, list[str]] = code_map["functions"]
     runners: dict[str, set[str]] = {}
@@ -133,16 +135,17 @@ def affected(base: str, code_map: dict, tests: list[str]) -> tuple[set[str], str
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--base", help="Commit to compare with. Without it, every test is selected")
-    parser.add_argument("--map", default="code-map.json")
+    parser.add_argument("--map", help="Code map. Without it, every test is selected")
     args = parser.parse_args()
 
     tests = discover_test_files(Path("tests/unit"))
-    selected, reason = set(tests), "not a pull request to dev"
-    if args.base:
-        reason = "no code map"
-        if Path(args.map).is_file():
-            selected, reason = affected(args.base, json.loads(Path(args.map).read_text()), tests)
+    selected, reason = set(tests), "no code map"
+    if args.map and Path(args.map).is_file():
+        code_map = json.loads(Path(args.map).read_text())
+        if subprocess.run(["git", "fetch", "-q", "--depth=1", "origin", code_map["commit"]]).returncode:
+            reason = "the commit of the code map is gone"
+        else:
+            selected, reason = affected(code_map, tests)
     chosen = sorted(selected | {t for t in tests if any(fnmatch.fnmatch(t, name) for name in ALWAYS)})
     total = min(MAX_SHARDS, math.ceil(sum(file_weight(t) for t in chosen) / SHARD_WEIGHT)) or 1
     result = {

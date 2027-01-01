@@ -35,10 +35,7 @@ jobs:
       distributed: ${{ steps.select.outputs.distributed }}
       fiftyone: ${{ steps.select.outputs.fiftyone }}
     steps:
-      # HEAD~1 of the merge commit is the base of the PR
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
 
       - uses: actions/cache/restore@v4
         if: github.event_name == 'pull_request' && github.base_ref == 'dev'
@@ -47,10 +44,9 @@ jobs:
           key: code-map-${{ github.sha }}
           restore-keys: code-map-
 
+      # Without the file, every test runs
       - id: select
-        run: >
-          python3 tools/ci/affected_tests.py
-          ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && '--base HEAD~1' || '' }}
+        run: python3 tools/ci/affected_tests.py --map code-map.json
 
   # Linux shards, balanced with LPT (tools/ci/shard_pytest.py). Outside pull
   # requests the Linux jobs also record the code map, which takes Python 3.12.
@@ -103,7 +99,7 @@ jobs:
           -n auto --dist loadfile --durations=25
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' && !cancelled()
+        if: github.event_name != 'pull_request'
         with:
           name: code-map-${{ matrix.shard }}
           path: code-map
@@ -210,7 +206,7 @@ jobs:
         run: uv run --no-sync pytest tests/unit/test_integrations_fiftyone.py -m "unit or fiftyone" --durations=25
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' && !cancelled()
+        if: github.event_name != 'pull_request'
         with:
           name: code-map-fiftyone
           path: code-map
@@ -251,14 +247,14 @@ jobs:
         run: uv run --no-sync pytest $TESTS -m "${{ env.PR_GATE_MARKERS }} and distributed" --durations=25
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request' && !cancelled()
+        if: github.event_name != 'pull_request'
         with:
           name: code-map-distributed
           path: code-map
           retention-days: 1
 
   code-map:
-    if: github.event_name != 'pull_request' && !cancelled()
+    if: github.event_name != 'pull_request'
     needs: [unit-tests-linux, fiftyone-integration, distributed-tests]
     name: code map
     runs-on: ubuntu-latest
