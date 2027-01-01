@@ -7,6 +7,13 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+### Fixed
+
+- **LibreYOLO26 drops boxes with non-finite coordinates before clipping them. (#1150)**
+  A box with an infinite edge (such as `[-inf, 0, +inf, 20]`) was clipped into a
+  full-width phantom and broke NMS for the whole image. The raw boxes are now checked
+  for finiteness first, in both the PyTorch and the exported (numpy) path.
+
 ## [1.10.0] - 2026-12-28
 
 This release adds LibreYOLO26, our own YOLO family, for detection, segmentation, pose, oriented boxes and classification, in five sizes and with Apache-2.0 weights. Video prediction now honours `tiling=True` and `augment=True`. Nothing was removed. See `docs/upgrading.md` for the calls that behave differently.
