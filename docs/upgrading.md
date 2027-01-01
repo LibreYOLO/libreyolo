@@ -7,6 +7,23 @@ The full list of changes for any release is in
 [CHANGELOG.md](../CHANGELOG.md); this page carries only the parts that require
 you to edit code or re-check numbers.
 
+## v1.9.0 to v1.10.0
+
+Nothing was removed, and `LibreYOLO26` is the only new name in
+`libreyolo.__all__`.
+
+- **`tiling=True` and `augment=True` apply to every frame of a video (#1125).**
+  Both were ignored for video files, live streams and screen captures, so these
+  calls are now slower and give other results. Leave the option out to get the
+  behaviour of 1.9.0. Models whose task does not support an option raise the same
+  error for a video as for an image, and `tiling=True` raises `ValueError` for
+  panoptic, restore, matte, OCR and segmentation models.
+- **`predict()` reads photos upright.** Photos with an EXIF rotation, as phones store
+  them, were read sideways. Boxes and `orig_shape` now describe the upright photo. If
+  you turned the results yourself, stop doing that. Training and `val()` still read the
+  stored pixels, so check photos with that tag before you use predictions as labels, or
+  bake the rotation in; `libreyolo doctor` lists them.
+
 ## v1.8.0 to v1.9.0
 
 Nothing was removed from `libreyolo.__all__` (four names were added:

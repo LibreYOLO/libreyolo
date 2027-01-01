@@ -689,7 +689,9 @@ def test_a_model_keeps_its_training_size(tmp_path, imgsz):
     again(np.zeros((96, 96, 3), np.uint8))
     assert shapes == [(96, 96) if imgsz == 96 else imgsz]
     again.val(data=data, batch=1, workers=0)
-    assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
+    # torch.jit.trace is gone in PyTorch 2.16; TorchScript export is not available there.
+    if hasattr(torch.jit, "trace"):
+        assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
     again.train(name="more", **options)
     assert LibreYOLO(str(tmp_path / "more" / "weights" / "last.pt"), device="cpu").input_size == imgsz
     fresh = LibreYOLO(str(_checkpoint(tmp_path, "detect", nc=1)), device="cpu")

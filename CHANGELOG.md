@@ -7,6 +7,10 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-28
+
+This release adds LibreYOLO26, our own YOLO family, for detection, segmentation, pose, oriented boxes and classification, in five sizes and with Apache-2.0 weights. Video prediction now honours `tiling=True` and `augment=True`. Nothing was removed. See `docs/upgrading.md` for the calls that behave differently.
+
 ### Added
 
 - **LibreYOLO26, `LibreYOLO26` (sizes `n`, `s`, `m`, `l`, `xl`).** LibreYOLO's own
@@ -66,6 +70,15 @@ before 1.4.0 are documented in the
   `tiling=True` now also raises `ValueError` for panoptic, restore, matte, and
   OCR models, which failed while merging tiles, and for every segmentation
   family; some, such as EC and LoopDVR, returned boxes without masks.
+
+### Contributors
+
+- **Panyapat Wongdee**: tiling and test-time augmentation for every video frame (#1125).
+- **Xuban Ceccon**: LibreYOLO26.
+
+```
+pip install --upgrade libreyolo
+```
 
 ## [1.9.0] - 2026-12-26
 
