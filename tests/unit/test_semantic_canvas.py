@@ -71,6 +71,10 @@ def test_unet_trains_validates_and_reloads_at_imgsz(
     assert (resumed["imgsz_h"], resumed["imgsz_w"]) == canvas
     assert (resumed["train_imgsz_h"], resumed["train_imgsz_w"]) == trained
 
+    # Unless the resume asks for another one
+    LibreUNet(last, device="cpu").train(epochs=3, resume=True, imgsz=48, **train_options)
+    assert validated_at[-1] == (48, 48)
+
 
 @pytest.mark.parametrize(
     "cls,size,module,crop",

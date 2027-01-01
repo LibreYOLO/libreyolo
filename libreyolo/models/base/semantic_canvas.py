@@ -49,4 +49,7 @@ class SemanticCanvasTrainerMixin:
 
     def upgrade_resume_checkpoint(self, checkpoint):
         self.wrapper_model._restore_checkpoint_input_size(checkpoint)
+        size = imgsz_to_hw(self.config.imgsz)
+        if size != (checkpoint.get("train_imgsz_h", size[0]), checkpoint.get("train_imgsz_w", size[1])):
+            self.wrapper_model.input_size = size  # resumed with another imgsz
         return super().upgrade_resume_checkpoint(checkpoint)
