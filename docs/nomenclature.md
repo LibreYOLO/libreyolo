@@ -603,7 +603,7 @@ Detector-factory family support follows:
 | `yolo9`     | `("detect",)`                       | detect | detect-only (non-detect flagship variants removed in #436) |
 | `yolo9_e2e` | `("detect",)` (default)             | detect | detect-only |
 | `yolo9_p2`  | `("detect",)`                       | detect | detect-only |
-| `libreyolo26` | `("detect", "segment", "pose", "obb", "classify")` | detect | one architecture for five tasks; any task can start from detector weights with `train(pretrained=...)` |
+| `libreyolo26` | `("detect", "segment", "pose", "obb", "classify")` | detect | one architecture for five tasks; any task can start from detector weights with `train(pretrained=...)`, except classification in size `s` |
 | `dfine`     | `("detect", "segment", "semantic", "pose")` | detect | segment uses the D-FINE-seg mask head; semantic the D-FINE-seg dense head on the 1024x2048 Cityscapes canvas (19 classes); pose the D-FINE-seg keypoint head (COCO 17-keypoint person); COCO `-seg`, Cityscapes `-sem` (all sizes) and COCO `-pose` (size `s` only) weights on HF; fine-tuning another task from detect weights needs an explicit transfer flag |
 | `deim`      | `("detect",)` (default)             | detect | detect-only |
 | `deimv2`    | `("detect",)` (default)             | detect | detect-only |

@@ -5,10 +5,9 @@ Mid-training mutations (``close_mosaic`` for the no-aug tail, the DETR-style
 loaders run ``persistent_workers=False`` and respawn workers each epoch. With
 ``persistent_workers=True`` the forked workers keep their stale dataset copy
 and the mutation is a silent no-op. ``ensure_mutation_reaches_workers`` turns
-that silent no-op into a loud RuntimeError.
+that silent no-op into new workers, or a RuntimeError for other loaders.
 
-All loaders here use ``num_workers=0`` or plain fakes, so no subprocesses are
-spawned and no ``__main__`` guard is needed.
+Only the last test starts a worker, the others use ``num_workers=0`` or plain fakes.
 """
 
 from __future__ import annotations
@@ -165,3 +164,19 @@ def test_on_mosaic_disable_allows_persistent_loader_without_hook():
     ds = _PlainDataset()
     loader = _fake_loader(ds, num_workers=2, persistent_workers=True)
     _call_on_mosaic_disable(loader)
+
+
+class _StateDataset(_MosaicDataset):
+    def __getitem__(self, idx):
+        return int(self.mosaic_closed)
+
+
+def test_kept_workers_restart_and_see_the_change():
+    ds = _StateDataset()
+    loader = DataLoader(ds, batch_size=4, num_workers=1, persistent_workers=True)
+    assert next(iter(loader)).tolist() == [0] * 4
+    kept = loader._iterator
+    assert list(loader)[0].tolist() == [0] * 4 and loader._iterator is kept
+    ensure_mutation_reaches_workers(loader, ds, "close_mosaic")
+    ds.close_mosaic()
+    assert list(loader)[0].tolist() == [1] * 4 and loader._iterator is not kept

@@ -2073,3 +2073,26 @@ def test_yolo9_family_backends_use_class_aware_nms(family):
     )
 
     np.testing.assert_array_equal(result.boxes.cls.numpy().astype(np.int64), [0, 1])
+
+
+@pytest.mark.filterwarnings("error")
+@pytest.mark.parametrize("raw, points", [(None, 17), ((0, 5, 2), 5), ((0, 5, 4), 5), ((0, 5, 3), 5)])
+def test_empty_pose_results_always_have_three_values_per_keypoint(raw, points):
+    backend = _DummyBackend("rfdetr", task="pose", supported_tasks=("pose",))
+    result = backend._build_result(
+        np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, np.int64),
+        orig_shape=(48, 64), image_path=None, iou=0.5, classes=None, max_det=10,
+        keypoints=None if raw is None else np.zeros(raw, np.float32),
+    )
+    assert result.keypoints.data.shape == (0, points, 3)
+    assert result.keypoints.conf.shape == (0, points)
+
+
+def test_empty_pose_results_use_the_largest_skeleton():
+    backend = _DummyBackend("rfdetr", task="pose", supported_tasks=("pose",), num_keypoints_per_class=[0, 21])
+    backend.num_keypoints = 17
+    result = backend._build_result(
+        np.zeros((0, 4), np.float32), np.zeros(0, np.float32), np.zeros(0, np.int64),
+        orig_shape=(48, 64), image_path=None, iou=0.5, classes=None, max_det=10,
+    )
+    assert result.keypoints.data.shape == (0, 21, 3)
