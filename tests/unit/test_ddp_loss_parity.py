@@ -616,6 +616,8 @@ def _helper_value_worker(rank: int, world_size: int, port: int, out_dir: str) ->
         if got_zero != 0.5:
             raise RuntimeError(f"zero-mass: expected 0.5, got {got_zero}")
 
+        # A rank that closes the group while the other still uses it can crash it
+        dist.barrier()
         out_path.write_text("ok\n")
     except Exception as exc:
         out_path.write_text(f"error: {type(exc).__name__}: {exc}\n")
