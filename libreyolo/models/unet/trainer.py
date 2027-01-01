@@ -9,15 +9,15 @@ import torch
 from ...training.config import TrainConfig, UNetConfig
 from ...training.scheduler import PolyLRScheduler
 from ...training.trainer import BaseTrainer
+from ..base.semantic_canvas import SemanticCanvasTrainerMixin
 from ..base.semantic_cuda_graph import SemanticLogitsCudaGraphMixin
 from ..base.semantic_validation_loss import SemanticValidationLossMixin
 from .loss import IGNORE_INDEX, UNetLoss
 from .nn import SIZE_CONFIGS
-from .utils import _input_size_hw
 
 
 class UNetTrainer(
-    SemanticLogitsCudaGraphMixin, SemanticValidationLossMixin, BaseTrainer
+    SemanticCanvasTrainerMixin, SemanticLogitsCudaGraphMixin, SemanticValidationLossMixin, BaseTrainer
 ):
     """Trainer for the LibreUNet semantic-segmentation family."""
 
@@ -77,8 +77,6 @@ class UNetTrainer(
         # so a fine-tune keeps the terms of the weights it started from.
         extra = dict(super()._checkpoint_extra_metadata())
         extra.update(self.wrapper_model._checkpoint_metadata())
-        train_h, train_w = _input_size_hw(self.config.imgsz)
-        extra.update(train_imgsz_h=train_h, train_imgsz_w=train_w)
         return extra
 
     def get_loss_components(self, outputs: dict) -> dict[str, float]:

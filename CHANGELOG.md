@@ -24,6 +24,11 @@ before 1.4.0 are documented in the
   a `ValueError` for PIL images and NumPy arrays, and `result.orig_img` was `None`.
 - **Semantic validation during training shows its progress. (#1148)** It logs the image
   size and batch size at the start, and the images done every 30 seconds.
+### Changed
+
+- **`train(imgsz=...)` sets every size of U-Net, DDRNet and PP-LiteSeg. (#1148)** It only
+  changed the training crop: validation and `predict()` stayed at the Cityscapes size
+  (1024x2048 for U-Net and DDRNet). Without `imgsz` nothing changes.
 
 ## [1.10.0] - 2026-12-28
 

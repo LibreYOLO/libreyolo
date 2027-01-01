@@ -210,6 +210,8 @@ recognizer) key namespaces. OCR checkpoints additionally include:
 U-Net semantic checkpoints keep the whole-frame evaluation size in
 `imgsz` / `imgsz_h` / `imgsz_w` (2048 / 1024 / 2048). Training checkpoints
 add `train_imgsz_h` / `train_imgsz_w` for the actual training crop.
+After `train(imgsz=...)` both hold that size, and the model reloads at it. The
+same goes for DDRNet and PP-LiteSeg.
 Weight provenance uses optional flat `weight_license`, `weight_license_url`,
 `weight_dataset`, and boolean `weight_commercial_use` fields. Raw imports of
 the official Cityscapes artifact identify it by its pinned SHA-256 and write
