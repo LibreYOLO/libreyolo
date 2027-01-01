@@ -33,7 +33,7 @@ from ..utils.general import log_saved_result, resolve_save_path
 from ..utils.image_loader import ImageInput, ImageLoader
 from ..utils.logging import ensure_default_logging
 from ..utils.predict_args import normalize_classes, normalize_predict_kwargs
-from ..utils.results import Boxes, Results
+from ..utils.results import Boxes, Results, keep_source
 from ..utils.screen import ScreenSource, grab_screen
 from ..utils.source import SourceKind, build_stream_source, classify_source
 from ..utils.video import collect_video_results, run_video_inference
@@ -607,6 +607,7 @@ class LibreEnsemble:
             names=dict(self.names),
             speed=speed,
         )
+        keep_source(result, img, image_path)
 
         if save:
             self._save_annotated(result, img, image_path, output_path)

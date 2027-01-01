@@ -3694,6 +3694,10 @@ class Results:
         cuboids = self.boxes3d.numpy() if self.boxes3d is not None else None
         track_ids = _numpy(self.track_id)
         reading_order = _numpy(self.reading_order)
+        # Traced once: xy and xyn go through every mask on each access.
+        segments = None
+        if self.masks is not None:
+            segments = self.masks.xyn if normalize else self.masks.xy
         rows = []
         for i in range(len(boxes_np)):
             cls_id = int(boxes_np.cls[i])
@@ -3742,8 +3746,8 @@ class Results:
                     "x": [round(float(x), decimals) for x in corners[:, 0]],
                     "y": [round(float(y), decimals) for y in corners[:, 1]],
                 }
-            if self.masks is not None:
-                segment = self.masks.xyn[i] if normalize else self.masks.xy[i]
+            if segments is not None:
+                segment = segments[i]
                 row["segments"] = {
                     "x": [round(float(x), decimals) for x in segment[:, 0]],
                     "y": [round(float(y), decimals) for y in segment[:, 1]],

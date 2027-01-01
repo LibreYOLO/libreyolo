@@ -437,6 +437,29 @@ class TestPredict:
         ]
         assert all(Path(result.saved_path).exists() for result in results)
 
+    @pytest.mark.parametrize("kind", ["pil", "numpy", "list", "stream"])
+    def test_in_memory_result_can_be_plotted(self, image, kind):
+        ensemble = LibreEnsemble(list(_pair_members()))
+        bgr = np.asarray(image)[..., ::-1].copy()
+        if kind == "stream":
+            result = next(ensemble([image], stream=True))
+        elif kind == "list":
+            result = ensemble([image])[0]
+        else:
+            result = ensemble(bgr if kind == "numpy" else image)
+
+        np.testing.assert_array_equal(result.orig_img, bgr)
+        assert result.plot().shape == (80, 100, 3)
+
+    def test_file_result_does_not_keep_the_decoded_image(self, tmp_path, image):
+        src = tmp_path / "in.png"
+        image.save(src)
+
+        result = LibreEnsemble(list(_pair_members()))(str(src))
+
+        assert result._orig_img is None
+        assert result.plot().shape == (80, 100, 3)
+
     def test_val_and_export_raise(self):
         ens = LibreEnsemble(list(_pair_members()))
         with pytest.raises(NotImplementedError):

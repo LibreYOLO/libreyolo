@@ -136,6 +136,14 @@ def test_predict(tmp_path, image, task):
         assert result.obb.data.shape == (len(result.boxes), 7)
 
 
+@pytest.mark.parametrize("task", ["detect", "segment", "pose", "obb", "classify"])
+def test_predict_without_model_path(tmp_path, image, task):
+    model = LibreYOLO26(size="n", task=task, device="cpu")
+    model.predict(str(image), imgsz=160)
+    model.load_pretrained(_checkpoint(tmp_path, task))
+    model.predict(str(image), imgsz=160)
+
+
 @pytest.mark.parametrize("task", SUFFIX)
 def test_merged_model_gives_the_same(task):
     import copy
@@ -192,6 +200,49 @@ def test_nms_comes_before_the_border_also_after_export():
         SimpleNamespace(task="detect"), [boxes.numpy(), scores.numpy()], 64, 64, 64, 0.25, 0.45, 300
     )
     assert native["boxes"].tolist() == exported[0].tolist() == [[0, 0, 20, 20]] * 2
+
+
+def test_nonfinite_boxes_are_dropped_before_nms():
+    from libreyolo.backends.base import BaseBackend
+
+    class _DetectBackend(BaseBackend):
+        def _run_inference(self, blob):
+            raise NotImplementedError
+
+    backend = _DetectBackend(
+        model_path="dummy",
+        nb_classes=1,
+        device="cpu",
+        imgsz=64,
+        model_family="libreyolo26",
+        names={0: "c"},
+        task="detect",
+    )
+
+    # Two identical boxes collapse to one detection, before and after adding a non-finite one
+    pair, scores = (
+        torch.tensor([[[10.0, 10, 40, 40], [10.0, 10, 40, 40]]]),
+        torch.tensor([[[0.9], [0.85]]]),
+    )
+    assert (
+        len(postprocess([pair, scores], input_size=64, original_size=(64, 64))["boxes"])
+        == 1
+    )
+    dirty = torch.tensor(
+        [[[10.0, 10, 40, 40], [10.0, 10, 40, 40], [-float("inf"), 0, float("inf"), 20]]]
+    )
+    scores = torch.tensor([[[0.9], [0.85], [0.8]]])
+    assert (
+        len(
+            postprocess([dirty, scores], input_size=64, original_size=(64, 64))["boxes"]
+        )
+        == 1
+    )
+
+    exported = BaseBackend._parse_libreyolo26(
+        backend, [dirty.numpy(), scores.numpy()], 64, 64, 64, 0.25, 0.45, 300
+    )
+    assert len(exported[0]) == 1
 
 
 @pytest.mark.parametrize("task,overlap", [("detect", 0.7), ("obb", 0.45)])
@@ -689,7 +740,9 @@ def test_a_model_keeps_its_training_size(tmp_path, imgsz):
     again(np.zeros((96, 96, 3), np.uint8))
     assert shapes == [(96, 96) if imgsz == 96 else imgsz]
     again.val(data=data, batch=1, workers=0)
-    assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
+    # torch.jit.trace is gone in PyTorch 2.16; TorchScript export is not available there.
+    if hasattr(torch.jit, "trace"):
+        assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
     again.train(name="more", **options)
     assert LibreYOLO(str(tmp_path / "more" / "weights" / "last.pt"), device="cpu").input_size == imgsz
     fresh = LibreYOLO(str(_checkpoint(tmp_path, "detect", nc=1)), device="cpu")
