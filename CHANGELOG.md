@@ -16,6 +16,8 @@ before 1.4.0 are documented in the
 - **LibreYOLO26 `predict()` works on a model built without weights. (#1149)**
   `LibreYOLO26(size=...)` started in training mode, so `predict()` crashed, also
   after `load_pretrained()`.
+- **`Results.summary()` and `to_json()` are fast with many masks.** They traced the
+  outlines of all masks again for every detection. The rows are unchanged.
 
 ## [1.10.0] - 2026-12-28
 

@@ -724,6 +724,33 @@ def test_draw_semantic_mask_paints_classes_and_skips_ignore():
     assert not pixels[0, 9].any()  # ignore half untouched (still black)
 
 
+@pytest.mark.parametrize(("normalize", "scale"), [(False, 1.0), (True, 0.1)])
+def test_summary_traces_the_mask_outlines_once(monkeypatch, normalize, scale):
+    traced = []
+    trace = Masks._masks_to_contours
+
+    def counting_trace(self, **kwargs):
+        traced.append(kwargs)
+        return trace(self, **kwargs)
+
+    monkeypatch.setattr(Masks, "_masks_to_contours", counting_trace)
+    masks = torch.zeros(3, 10, 10)
+    for i in range(3):
+        masks[i, i : i + 3, i : i + 3] = 1
+    result = Results(
+        boxes=Boxes(torch.zeros(3, 4), torch.ones(3), torch.zeros(3)),
+        orig_shape=(10, 10),
+        masks=Masks(masks, (10, 10)),
+    )
+
+    rows = result.summary(normalize=normalize)
+
+    assert len(traced) == 1
+    for i, row in enumerate(rows):
+        assert min(row["segments"]["x"]) == pytest.approx(i * scale)
+        assert max(row["segments"]["y"]) == pytest.approx((i + 2) * scale)
+
+
 def _detect_result(orig_img=None, path=None):
     return Results(
         boxes=Boxes(
