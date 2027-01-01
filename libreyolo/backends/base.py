@@ -2770,7 +2770,8 @@ class BaseBackend(ABC):
         )
         final = (boxes - np.float32([left, top, left, top])) / np.float32(ratio)
         final = final.clip(0, np.float32([orig_w, orig_h, orig_w, orig_h]))
-        inside = (final[:, 2:] > final[:, :2]).all(axis=1)
+        finite = np.isfinite(boxes).all(axis=1)
+        inside = (final[:, 2:] > final[:, :2]).all(axis=1) & finite
         cells, class_ids = np.nonzero((scores > conf) & inside[:, None])
         max_scores = scores[cells, class_ids]
         if len(cells) > 10_000:  # MAX_CANDIDATES of the PyTorch postprocess

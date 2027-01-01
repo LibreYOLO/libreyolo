@@ -53,7 +53,7 @@ def postprocess(
     ratio, left, top, limits = _undo(input_size, original_size)
     final = _clip((boxes - boxes.new_tensor([left, top, left, top])) / ratio, limits)
     # Boxes in the padding go first, so they never take the place of a real object
-    inside = (final[:, 2:] > final[:, :2]).all(dim=1) & torch.isfinite(final).all(dim=1)
+    inside = (final[:, 2:] > final[:, :2]).all(dim=1) & torch.isfinite(boxes).all(dim=1)
     cells, classes = ((scores > conf_thres) & inside[:, None]).nonzero(as_tuple=True)
     found = scores[cells, classes]
     if len(found) > MAX_CANDIDATES:
