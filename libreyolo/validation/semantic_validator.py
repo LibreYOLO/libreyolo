@@ -9,6 +9,7 @@ model input resolution; ignore pixels (255 by default) are excluded.
 from __future__ import annotations
 
 import logging
+from time import monotonic
 from typing import Any, Dict, Optional, TYPE_CHECKING
 
 import torch
@@ -43,10 +44,12 @@ class SemanticValidator(ValidationLossMixin, BaseValidator):
         config: Optional["ValidationConfig"] = None,
         *,
         loss_adapter: Optional["ValidationLossAdapter"] = None,
+        log_progress: bool = False,
         **kwargs,
     ) -> None:
         super().__init__(model, config, **kwargs)
         self._init_validation_loss(loss_adapter)
+        self._log_progress = log_progress
 
     def _setup_dataloader(self) -> DataLoader:
         if not self.config.data:
@@ -99,6 +102,8 @@ class SemanticValidator(ValidationLossMixin, BaseValidator):
         nc = getattr(self, "_num_classes", 0)
         self._confusion = torch.zeros((nc, nc), dtype=torch.int64)
         self._reset_validation_loss()
+        if self._log_progress:
+            self._last_progress = monotonic()
 
     def _preprocess_batch(self, batch: Any) -> tuple:
         images, targets, img_info, img_ids = batch
@@ -257,6 +262,17 @@ class SemanticValidator(ValidationLossMixin, BaseValidator):
     ) -> None:
         pred_maps = preds.detach().cpu().long().view(-1)
         target_maps = targets.detach().cpu().long().view(-1)
+
+        if self._log_progress:
+            now = monotonic()
+            if now - self._last_progress >= 30:
+                # The validation loop increments seen after this batch.
+                logger.info(
+                    "Semantic validation: %d/%d images",
+                    self.seen + len(targets),
+                    len(self.dataloader.dataset),
+                )
+                self._last_progress = now
 
         valid = target_maps != self._ignore_index
         if not bool(valid.any()):

@@ -3501,7 +3501,6 @@ class BaseTrainer(ABC):
                 logger.error("Validation requires wrapper_model to be provided to trainer")
                 return None
 
-            logger.info(f"Running semantic validation for epoch {epoch + 1}")
             # A family whose reference recipe validates on a canvas different
             # from its train crop (PP-LiteSeg's 75 sizes train on 768x768 and
             # validate on 768x1536) declares it here; everyone else keeps
@@ -3521,6 +3520,12 @@ class BaseTrainer(ABC):
                 num_workers=self.config.workers,
                 split="val",
             )
+            logger.info(
+                "Running semantic validation for epoch %d (imgsz=%s, batch_size=%d)",
+                epoch + 1,
+                val_config.imgsz,
+                val_config.batch_size,
+            )
 
             eval_pytorch_model = (
                 self.ema_model.ema if self.ema_model else unwrap_model(self.model)
@@ -3531,6 +3536,7 @@ class BaseTrainer(ABC):
                 validator = SemanticValidator(
                     model=self.wrapper_model,
                     config=val_config,
+                    log_progress=True,
                     **self._validation_loss_kwargs(eval_pytorch_model),
                 )
                 results = validator.run()

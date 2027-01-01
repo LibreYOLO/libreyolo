@@ -363,6 +363,56 @@ def _run_validator(tmp_path, prediction: str, **overrides):
     return validator.run()
 
 
+def test_training_reports_semantic_validation_progress(tmp_path, caplog, monkeypatch):
+    from types import SimpleNamespace
+
+    from libreyolo.models.unet.trainer import UNetTrainer
+    from libreyolo.validation import semantic_validator
+
+    trainer = UNetTrainer.__new__(UNetTrainer)
+    trainer.wrapper_model = _StubSemanticModel()
+    trainer.wrapper_model.semantic_val_imgsz = (IMGSZ, IMGSZ * 2)
+    trainer.model = trainer.wrapper_model.model
+    trainer.ema_model = None
+    trainer.device = torch.device("cpu")
+    trainer.save_dir = tmp_path / "runs"
+    trainer.config = SimpleNamespace(
+        data=str(_make_dataset_yaml(tmp_path, n_images=5)),
+        imgsz=IMGSZ,
+        batch=2,
+        workers=0,
+        amp=False,
+        amp_dtype="float16",
+    )
+
+    # Simulate one slow batch, a fast batch and a slow partial batch.
+    clock = iter([0, 31, 32, 62])
+    monkeypatch.setattr(semantic_validator, "monotonic", lambda: next(clock))
+    with caplog.at_level("INFO"):
+        result = trainer._run_semantic_validation(epoch=2)
+
+    assert result is not None
+    assert result["metrics"]["speed/images_seen"] == 5
+    assert "epoch 3 (imgsz=(32, 64)" in caplog.text
+    assert [m for m in caplog.messages if m.startswith("Semantic validation:")] == [
+        "Semantic validation: 2/5 images",
+        "Semantic validation: 5/5 images",
+    ]
+
+
+def test_quiet_standalone_validation_stays_silent(tmp_path, caplog, monkeypatch):
+    from itertools import count
+
+    from libreyolo.validation import semantic_validator
+
+    clock = count(step=31)
+    monkeypatch.setattr(semantic_validator, "monotonic", lambda: next(clock))
+    with caplog.at_level("INFO"):
+        _run_validator(tmp_path, prediction="perfect")
+
+    assert "Semantic validation:" not in caplog.text
+
+
 def test_perfect_predictions_score_full_miou(tmp_path):
     metrics = _run_validator(tmp_path, prediction="perfect")
 
