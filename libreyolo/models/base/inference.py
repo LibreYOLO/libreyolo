@@ -2057,6 +2057,8 @@ class InferenceRunner:
                 obb_t = torch.zeros((0, 7), dtype=torch.float32)
             if getattr(self.model, "task", None) == "pose":
                 points = getattr(self.model, "num_keypoints", None) or 17
+                if getattr(detections.get("keypoints"), "ndim", 0) == 3:
+                    points = detections["keypoints"].shape[1]
                 keypoints_t = torch.zeros((0, points, 3), dtype=torch.float32)
             if detections.get("reading_order") is not None:
                 order_t = torch.zeros((0,), dtype=torch.int64)

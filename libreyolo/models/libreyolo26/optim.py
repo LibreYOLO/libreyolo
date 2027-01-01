@@ -88,26 +88,30 @@ class MuAdamW(torch.optim.Optimizer):
             weights += params
             decays += [1 - group["lr"] * group["weight_decay"]] * len(params)
             sizes += [-group["lr"] * 0.2 * math.sqrt(max(len(p), p[0].numel())) for p in params]
+        updates = self._orthogonalize(updates)
         torch._foreach_mul_(weights, decays)
-        torch._foreach_add_(weights, torch._foreach_mul(self._orthogonalize(updates), sizes))
+        torch._foreach_add_(weights, torch._foreach_mul(updates, sizes))
 
     def _orthogonalize(self, updates):
         """Hundreds of small GPU calls take longer than their maths, so they are recorded once and replayed as one.
 
         Only on a single NVIDIA GPU. Several GPUs and AMD are not tested.
         """
-        if not (self._can_record and updates[0].is_cuda and torch.version.cuda) or get_world_size() > 1:
+        device = updates[0].device
+        one_gpu = device.type == "cuda" and all(update.device == device for update in updates) and get_world_size() == 1
+        if not (one_gpu and torch.version.cuda and self._can_record):
+            self._recorded = None
             return orthogonalize_all(updates)
-        key = [(update.shape, update.dtype, update.device) for update in updates]
+        key = [(device, update.shape, update.dtype) for update in updates]
         if self._recorded is None or self._recorded[0] != key:
             self._recorded = None
             try:
                 self._recorded = key, *self._record(updates)
             except Exception as error:  # such as too little memory for the copies
                 self._can_record = False
-                logger.warning("The optimizer runs without a CUDA graph, which is slower: %r", error)
+                logger.warning("The optimizer runs without a CUDA graph, which is slower: %s", repr(error))
         if self._recorded is None:  # after the except block, which keeps the failed recording in memory
-            torch.cuda.synchronize(updates[0].device)
+            torch.cuda.synchronize(device)
             torch.cuda.empty_cache()
             return orthogonalize_all(updates)
         _, graph, inputs, outputs = self._recorded
@@ -125,8 +129,9 @@ class MuAdamW(torch.optim.Optimizer):
                 orthogonalize_all(inputs)  # CUDA needs one normal run on this stream before it can record
             torch.cuda.synchronize()
             graph = torch.cuda.CUDAGraph()
-            # thread_local, because the dataloader may pin memory in another thread
-            with torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):
+            # The outer stream block restores the stream when recording fails.
+            # thread_local, because the dataloader may pin memory in another thread.
+            with torch.cuda.stream(stream), torch.cuda.graph(graph, stream=stream, capture_error_mode="thread_local"):
                 outputs = orthogonalize_all(inputs)
         return graph, inputs, outputs
 

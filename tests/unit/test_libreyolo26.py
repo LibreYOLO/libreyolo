@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import weakref
 
 import cv2
 import numpy as np
@@ -13,7 +14,7 @@ import yaml
 
 from libreyolo import LibreYOLO, LibreYOLO26
 from libreyolo.data.obb import xywhr_iou
-from libreyolo.models.libreyolo26 import loss, obb_loss, pose_loss
+from libreyolo.models.libreyolo26 import loss, obb_loss, optim, pose_loss
 from libreyolo.models.libreyolo26.nn import SCALES, LibreYOLO26Model, fuse
 from libreyolo.models.libreyolo26.optim import MuAdamW, orthogonalize, parameter_groups
 from libreyolo.models.libreyolo26.config import LibreYOLO26Config
@@ -463,6 +464,46 @@ def test_optimizer_keeps_the_plain_maths(monkeypatch, caplog, device, fails):
     torch.testing.assert_close(weight.detach(), expected, rtol=1e-4, atol=1e-6)
     assert (optimizer._recorded is not None) == (device == "cuda" and not fails)
     assert caplog.text.count("without a CUDA graph") == int(fails)
+
+
+@pytest.mark.parametrize("failing_call", [1, 2])  # the normal run before recording, and the recording
+def test_optimizer_frees_a_recording_without_memory(monkeypatch, caplog, failing_call):
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    plain, calls, inputs = optim.orthogonalize_all, [], []
+
+    def limited(updates):
+        calls.append(1)
+        result = plain(updates)
+        if len(calls) == failing_call:
+            inputs.append(weakref.ref(updates[0]))
+            raise torch.cuda.OutOfMemoryError("no memory")
+        return result
+
+    monkeypatch.setattr(optim, "orthogonalize_all", limited)
+    weight = torch.nn.Parameter(torch.randn(8, 16, device="cuda"))
+    optimizer = MuAdamW([{"params": [weight], "use_muon": True}])
+    stream = torch.cuda.current_stream()
+    for _ in range(2):
+        weight.grad = torch.randn_like(weight)
+        optimizer.step()
+    assert torch.cuda.current_stream() == stream and optimizer._recorded is None
+    assert caplog.text.count("without a CUDA graph") == 1
+    assert inputs[0]() is None  # although caplog keeps the log record
+
+
+def test_optimizer_trains_weights_on_two_devices():
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    weights = [torch.nn.Parameter(torch.ones(8, 8, device=device)) for device in ("cuda", "cpu")]
+    optimizer = MuAdamW([{"params": [weight], "use_muon": True, "weight_decay": 0.0} for weight in weights], lr=1e-2)
+    grad = torch.randn(8, 8)
+    for _ in range(3):
+        for weight in weights:
+            weight.grad = grad.to(weight.device)
+        optimizer.step()
+    assert not torch.equal(weights[1], torch.ones(8, 8))
+    torch.testing.assert_close(weights[0].cpu(), weights[1], rtol=1e-4, atol=1e-6)
 
 
 def test_training_on_the_cpu_warns(monkeypatch, caplog):

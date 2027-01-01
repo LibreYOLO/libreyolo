@@ -4463,8 +4463,8 @@ class BaseBackend(ABC):
                 if keypoints is not None and np.ndim(keypoints) == 3:
                     points = keypoints.shape[1]
                 else:
-                    per_class = getattr(self, "num_keypoints_per_class", None) or [17]
-                    points = getattr(self, "num_keypoints", None) or max(per_class)
+                    per_class = getattr(self, "num_keypoints_per_class", None) or [0]
+                    points = max(getattr(self, "num_keypoints", None) or 0, *per_class) or 17
                 keypoints_obj = Keypoints(_zeros_f32((0, points, 3)), orig_shape)
             elif keypoints is not None:
                 keypoints_obj = Keypoints(_f32(keypoints), orig_shape)
