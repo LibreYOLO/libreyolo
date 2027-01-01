@@ -3,7 +3,7 @@
 
 ``code_map.py`` records on every push to ``dev`` which library functions each test file
 runs. This script finds the functions that differ from the base and returns the test files
-that run them, the test files the change touches, and ``ALWAYS``. When it cannot tell, it
+that run them, the ones the change touches, the ones not in the map, and ``ALWAYS``. When it cannot tell, it
 returns every test file. The whole suite still runs on ``dev`` and before a release.
 
     python tools/ci/affected_tests.py --base HEAD~1 --map code-map.json
@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import fnmatch
 import json
 import math
 import os
@@ -32,12 +33,12 @@ ALWAYS = (
     "tests/unit/cli/test_help_ascii.py",
     "tests/unit/test_factory.py",
     "tests/unit/test_hf_hub_repo_usage.py",
-    "tests/unit/test_no_parkour_sample.py",
+    "tests/unit/test_no_*_sample.py",
     "tests/unit/test_repository_capability_language.py",
     "tests/unit/test_untrusted_checkpoints.py",
 )
 # A change here can affect any test
-EVERYTHING = re.compile(r"pyproject\.toml|uv\.lock|setup\.py|\.github/workflows/unit-tests\.yml|tools/ci/.*|tests/[^/]*")
+EVERYTHING = re.compile(r"pyproject\.toml|uv\.lock|setup\.py|\.github/workflows/unit-tests\.yml|\.github/actions/.*|tools/ci/.*|tests/[^/]*")
 MAX_SHARDS = 8
 SHARD_WEIGHT = 1_500_000
 
@@ -90,11 +91,12 @@ def git(*args: str) -> str:
     return subprocess.run(["git", *args], capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
 
-def affected(base: str, code_map: dict[str, list[str]], tests: list[str]) -> tuple[set[str], str]:
+def affected(base: str, code_map: dict, tests: list[str]) -> tuple[set[str], str]:
     """The affected test files, and why everything runs if it does."""
-    selected: set[str] = set()
+    selected = set(tests) - set(code_map["tests"])
+    functions: dict[str, list[str]] = code_map["functions"]
     runners: dict[str, set[str]] = {}
-    for function, test_files in code_map.items():
+    for function, test_files in functions.items():
         runners.setdefault(function.split("::")[0], set()).update(test_files)
     sources = {test: Path(test).read_text(encoding="utf-8") for test in tests}
 
@@ -118,7 +120,7 @@ def affected(base: str, code_map: dict[str, list[str]], tests: list[str]) -> tup
         old = git("show", f"{base}:{path}")
         new = "" if status == "D" else git("show", f"HEAD:{path}")
         for function in changed_functions(old, new):
-            known = code_map.get(f"{path}::{function}")
+            known = functions.get(f"{path}::{function}")
             if known is None and function not in parts(old) and "." not in function:
                 continue  # a new function, which only runs through code that changed too
             if known is None:
@@ -141,7 +143,7 @@ def main() -> int:
         reason = "no code map"
         if Path(args.map).is_file():
             selected, reason = affected(args.base, json.loads(Path(args.map).read_text()), tests)
-    chosen = sorted(selected | set(ALWAYS))
+    chosen = sorted(selected | {t for t in tests if any(fnmatch.fnmatch(t, name) for name in ALWAYS)})
     total = min(MAX_SHARDS, math.ceil(sum(file_weight(t) for t in chosen) / SHARD_WEIGHT)) or 1
     result = {
         "tests": " ".join(chosen),

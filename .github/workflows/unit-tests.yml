@@ -52,9 +52,8 @@ jobs:
           python3 tools/ci/affected_tests.py
           ${{ github.event_name == 'pull_request' && github.base_ref == 'dev' && '--base HEAD~1' || '' }}
 
-  # Linux shards, balanced with LPT (tools/ci/shard_pytest.py). Pushes use
-  # Python 3.12, which can record the code map at no cost, with the package
-  # versions that Python 3.10 gets.
+  # Linux shards, balanced with LPT (tools/ci/shard_pytest.py). Outside pull
+  # requests the Linux jobs also record the code map, which takes Python 3.12.
   unit-tests-linux:
     needs: select
     name: ubuntu-latest / Python ${{ matrix.python-version }} (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})
@@ -75,35 +74,9 @@ jobs:
       - name: Keep temp files on disk
         run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
 
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/unit-tests-setup
         with:
-          python-version: ${{ matrix.python-version }}
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-
-      - name: Create virtual environment
-        run: uv venv --python ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        # The onnx extra keeps the ONNX-dependent unit tests (raw export
-        # contract, picodet/classification round-trips) from silently
-        # skipping in this gate — they importorskip onnx/onnxruntime.
-        # The clip extra (ftfy + regex) keeps the LibreCLIP tokenizer tests
-        # from erroring on a missing optional tokenizer dependency.
-        run: |
-          uv pip compile pyproject.toml --python-version 3.10 --no-sources --torch-backend cpu --group dev --extra rfdetr --extra onnx --extra clip -q -o "$RUNNER_TEMP/versions.txt"
-          uv pip install --no-sources --torch-backend cpu --group dev --constraint "$RUNNER_TEMP/versions.txt" -e ".[rfdetr,onnx,clip]"
-
-      - name: Record the code map
-        if: github.event_name != 'pull_request'
-        run: |
-          echo "PYTHONPATH=tools/ci" >> "$GITHUB_ENV"
-          echo "CODE_MAP_DIR=$PWD/code-map" >> "$GITHUB_ENV"
-          echo "PYTEST_ADDOPTS=-p code_map" >> "$GITHUB_ENV"
-          uv run --no-sync python tools/ci/code_map.py install
+          code-map: ${{ github.event_name != 'pull_request' }}
 
       - name: Run unit tests (shard ${{ matrix.shard }}/${{ needs.select.outputs.total }})
         env:
@@ -130,37 +103,11 @@ jobs:
           -n auto --dist loadfile --durations=25
 
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && !cancelled()
         with:
           name: code-map-${{ matrix.shard }}
           path: code-map
           retention-days: 1
-
-  code-map:
-    if: github.event_name != 'pull_request'
-    needs: unit-tests-linux
-    name: code map
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: code-map-*
-          path: code-map
-
-      - run: python3 tools/ci/code_map.py merge code-map code-map.json
-
-      - uses: actions/cache/save@v4
-        with:
-          path: code-map.json
-          key: code-map-${{ github.sha }}
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: code-map
-          path: code-map.json
 
   # Fast cross-OS compatibility gate for pull requests targeting dev: runs
   # OS-sensitive tests (CLI, paths/datasets, spawn/main-guard, torch-free
@@ -182,20 +129,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-
-      - name: Create virtual environment
-        run: uv venv --python ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+      - uses: ./.github/actions/unit-tests-setup
 
       - name: Run cross-OS compatibility tests
         env:
@@ -231,20 +165,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-
-      - name: Create virtual environment
-        run: uv venv --python ${{ matrix.python-version }}
-
-      - name: Install dependencies
-        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+      - uses: ./.github/actions/unit-tests-setup
 
       - name: Run full unit tests (shard ${{ matrix.shard }}/3)
         env:
@@ -278,25 +199,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/unit-tests-setup
         with:
-          python-version: "3.10"
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-
-      - name: Create virtual environment
-        run: uv venv --python 3.10
-
-      - name: Install dependencies
-        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[fiftyone]"
+          extras: fiftyone
+          code-map: ${{ github.event_name != 'pull_request' }}
 
       - name: Run FiftyOne integration tests
         env:
           PYTEST_TIMEOUT: "120"
         run: uv run --no-sync pytest tests/unit/test_integrations_fiftyone.py -m "unit or fiftyone" --durations=25
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && !cancelled()
+        with:
+          name: code-map-fiftyone
+          path: code-map
+          retention-days: 1
 
   # Multi-rank gloo tests. Serial, and Linux only.
   #
@@ -321,20 +239,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - uses: ./.github/actions/unit-tests-setup
         with:
-          python-version: "3.10"
-
-      - uses: astral-sh/setup-uv@v4
-        with:
-          enable-cache: true
-          cache-dependency-glob: "pyproject.toml"
-
-      - name: Create virtual environment
-        run: uv venv --python 3.10
-
-      - name: Install dependencies
-        run: uv pip install --no-sources --torch-backend cpu --group dev -e ".[rfdetr,onnx,clip]"
+          code-map: ${{ github.event_name != 'pull_request' }}
 
       - name: Run distributed tests
         env:
@@ -342,3 +249,36 @@ jobs:
           PYTEST_TIMEOUT: "120"
           TESTS: ${{ needs.select.outputs.distributed }}
         run: uv run --no-sync pytest $TESTS -m "${{ env.PR_GATE_MARKERS }} and distributed" --durations=25
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request' && !cancelled()
+        with:
+          name: code-map-distributed
+          path: code-map
+          retention-days: 1
+
+  code-map:
+    if: github.event_name != 'pull_request' && !cancelled()
+    needs: [unit-tests-linux, fiftyone-integration, distributed-tests]
+    name: code map
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: code-map-*
+          path: code-map
+
+      - run: python3 tools/ci/code_map.py merge code-map code-map.json
+
+      - uses: actions/cache/save@v4
+        with:
+          path: code-map.json
+          key: code-map-${{ github.sha }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: code-map
+          path: code-map.json

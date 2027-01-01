@@ -39,6 +39,7 @@ MAP = {
     "libreyolo/model.py::Model.train": ["tests/unit/test_train.py"],
     "libreyolo/model.py::helper": ["tests/unit/test_predict.py"],
 }
+ALL = ["test_all.py", "test_docs.py", "test_other.py", "test_predict.py", "test_train.py"]
 RUNNERS = {"test_predict.py", "test_all.py", "test_train.py"}
 
 
@@ -102,9 +103,16 @@ def test_selects_the_tests_that_run_the_changed_code(tool, repo, path, old, new,
     Path(path).write_text(Path(path).read_text().replace(old, new, 1))
     commit()
     tests = tool.discover_test_files(Path("tests/unit"))
-    selected, reason = tool.affected("HEAD~1", MAP, tests)
+    code_map = {"tests": [f"tests/unit/{name}" for name in ALL], "functions": MAP}
+    selected, reason = tool.affected("HEAD~1", code_map, tests)
     assert bool(reason) == (expected == "all")
     assert selected == (set(tests) if expected == "all" else {f"tests/unit/{name}" for name in expected})
+
+
+def test_a_test_file_that_was_never_recorded_runs(tool, repo):
+    tests = tool.discover_test_files(Path("tests/unit"))
+    code_map = {"tests": tests[1:], "functions": MAP}
+    assert tool.affected("HEAD", code_map, tests) == ({tests[0]}, "")
 
 
 def test_everything_runs_without_a_map(tool, repo, tmp_path, monkeypatch):
@@ -121,7 +129,7 @@ def test_everything_runs_without_a_map(tool, repo, tmp_path, monkeypatch):
 
 def test_the_tests_that_always_run_exist(tool):
     root = TOOLS.parents[1]
-    assert [test for test in tool.ALWAYS if not (root / test).is_file()] == []
+    assert [test for test in tool.ALWAYS if not list(root.glob(test))] == []
 
 
 @pytest.mark.skipif(sys.version_info < (3, 12), reason="sys.monitoring needs Python 3.12")
@@ -137,4 +145,5 @@ def test_code_map_records_the_functions_of_each_test_file(tmp_path):
     subprocess.run(command, cwd=tmp_path, env=env, check=True)
     subprocess.run([sys.executable, str(TOOLS / "code_map.py"), "merge", "map", "map.json"], cwd=tmp_path, check=True)
     code_map = json.loads((tmp_path / "map.json").read_text())
-    assert code_map["libreyolo/cli/command_utils.py::parse_imgsz_str"] == ["test_one.py"]
+    assert code_map["tests"] == ["test_one.py", "test_two.py"]
+    assert code_map["functions"]["libreyolo/cli/command_utils.py::parse_imgsz_str"] == ["test_one.py"]
