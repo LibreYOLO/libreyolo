@@ -5,6 +5,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
+## [Unreleased]
+
 ## [1.10.0] - 2026-12-28
 
 This release adds LibreYOLO26, our own YOLO family, for detection, segmentation, pose, oriented boxes and classification, in five sizes and with Apache-2.0 weights. Video prediction now honours `tiling=True` and `augment=True`. Nothing was removed. See `docs/upgrading.md` for the calls that behave differently.
