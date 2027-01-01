@@ -20,6 +20,8 @@ before 1.4.0 are documented in the
   outlines of all masks again for every detection. The rows are unchanged.
 - **`track(save=True)` and `track(show=True)` draw the skeleton of pose models.** The
   frames only had boxes and track ids. They now look like `result.plot()`.
+- **`LibreEnsemble` results of in-memory images can be plotted.** `result.plot()` raised
+  a `ValueError` for PIL images and NumPy arrays, and `result.orig_img` was `None`.
 
 ## [1.10.0] - 2026-12-28
 
