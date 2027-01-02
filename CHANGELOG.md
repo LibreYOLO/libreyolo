@@ -9,6 +9,12 @@ before 1.4.0 are documented in the
 
 ### Fixed
 
+- **YOLO9 and YOLO-NAS reset the class names when the class count changes. (#1144)**
+  They kept the old names. Training on a dataset YAML with `nc` but no `names` then
+  failed at the first checkpoint save with fewer classes, or labelled the classes
+  with the old names (such as `person`) with more. Loading a checkpoint without
+  `names` at another class count also kept the old names. The names now become
+  `class_0` to `class_{nc-1}`, as in the other families.
 - **The PicoSAM3 Axelera and ONNX export comparison is now deterministic.**
   Unseeded weights sometimes produced large outputs where float32 rounding
   exceeded the fixed absolute tolerance. The test now seeds the weights and

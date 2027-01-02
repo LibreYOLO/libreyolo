@@ -343,6 +343,7 @@ class LibreYOLONAS(BaseModel):
 
     def _rebuild_for_new_classes(self, new_nb_classes: int):
         self.nb_classes = new_nb_classes
+        self.names = {i: f"class_{i}" for i in range(new_nb_classes)}
         if self.task == "obb":
             self.model.replace_num_classes(new_nb_classes)
             self.model.to(self.device)
