@@ -206,7 +206,7 @@ _add(
     _LIBREYOLO26_TASKS,
     ("tflite", "executorch", "mnn"),
     reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
-    since="1.11",
+    since="1.10",
     constraint="FP32, batch 1, fixed input size",
 )
 _add(
@@ -215,7 +215,7 @@ _add(
     ("detect", "segment", "classify"),
     ("paddle",),
     reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
-    since="1.11",
+    since="1.10",
     constraint="Windows CPU, Python 3.11, PaddlePaddle 2.6.2, X2Paddle 1.6.0, ONNX 1.17, FP32, batch 1, fixed input size",
 )
 _add(
@@ -256,7 +256,7 @@ _add(
         "two-input raw logit parity, factory reload, metadata, and public "
         "probability parity in tests/e2e/test_ncnn_round17.py."
     ),
-    since="1.11",
+    since="1.10",
     constraint=(
         "PNNX/NCNN 20261020 CPU FP32, batch 1, fixed 224x224 input; two-input "
         "raw parity, factory reload, metadata, and public predict parity"
@@ -271,7 +271,7 @@ _add(
         "Native and exported logits, probabilities, labels, and preprocessing "
         "are covered by test_convnextv2_export.py, with nonzero GRN parameters."
     ),
-    since="1.11",
+    since="1.10",
     constraint="OpenVINO 2026.5 CPU FP32, batch 1, fixed square input",
 )
 _add(
@@ -285,7 +285,7 @@ _add(
         "parity, metadata, and public probability cosine plus top-1 parity "
         "in tests/e2e/test_executorch.py."
     ),
-    since="1.11",
+    since="1.10",
     constraint=("ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape"),
 )
 _add(
@@ -395,7 +395,7 @@ _add(
         "raw-output parity on a random probe and a real image, metadata, "
         "factory reload, and public detection parity in tests/e2e/test_paddle.py."
     ),
-    since="1.11",
+    since="1.10",
     constraint=(
         "X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, "
         "batch 1, fixed square input; measured on YOLOX-t at 416 and YOLOX-s at 640; "
@@ -598,7 +598,7 @@ _add(
         "4-class head sliced from it matches too "
         "(tests/e2e/test_ppyoloe_export.py)."
     ),
-    since="1.11",
+    since="1.10",
     constraint=(
         "ExecuTorch 1.2, XNNPACK, CPU, FP32, fixed 640 canvas, batch 1; "
         "SHA-pinned source-hosted s checkpoint"
@@ -615,7 +615,7 @@ _add(
         "signal margin, and matches public post-NMS detections; a 4-class "
         "head sliced from it matches too (tests/e2e/test_ppyoloe_export.py)."
     ),
-    since="1.11",
+    since="1.10",
     constraint=(
         "PNNX/NCNN 20261020 CPU FP32, fixed 640 canvas, batch 1; SHA-pinned "
         "source-hosted s checkpoint"

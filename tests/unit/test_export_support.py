@@ -460,7 +460,7 @@ def test_convnextv2_edge_exports_are_validated():
     ):
         entry = get_support("convnextv2", "classify", fmt)
         assert entry.tier == "validated"
-        assert entry.since == "1.11"
+        assert entry.since == "1.10"
         assert runtime in entry.constraint
         assert "CPU" in entry.constraint and "FP32" in entry.constraint
         assert "batch 1" in entry.constraint
@@ -500,7 +500,7 @@ def test_ppyoloe_edge_exports_are_validated():
     ):
         entry = get_support("ppyoloe", "detect", fmt)
         assert entry.tier == "validated"
-        assert entry.since == "1.11"
+        assert entry.since == "1.10"
         assert runtime in entry.constraint
         assert "CPU" in entry.constraint and "FP32" in entry.constraint
         assert "fixed 640 canvas, batch 1" in entry.constraint
