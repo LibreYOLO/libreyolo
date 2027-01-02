@@ -14,6 +14,11 @@ you to edit code or re-check numbers.
   size. If your script or config file passes `imgsz`, the mIoU of new runs is measured at
   that size, so it is not comparable with older runs. Leave `imgsz` out to train with the
   original recipe, or pass `imgsz=` to `val()` and `predict()` to choose another size.
+- **An `nc` in a dataset YAML without `names` must be a class count (#1145).**
+  `load_data_config()` now raises `ValueError` for an `nc` that is not a whole number
+  (such as `2.5` or `true`) even without `names`, and for `nc: 0` without `names`. Some
+  families used to cast such an `nc` with `int()` and train on it. Write the real class
+  count in `nc`, or remove `nc` and list the classes in `names`.
 
 ## v1.9.0 to v1.10.0
 

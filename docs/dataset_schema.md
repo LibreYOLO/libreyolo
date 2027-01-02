@@ -29,7 +29,10 @@ Applies to `detect`, `segment`, `pose`, and `obb`.
   a bool, negative, fractional, inf or nan `nc`, or a string that is not
   decimal digits (such as `'-2'` or `'2.0'`), raises `ValueError` as not a
   whole number of classes (`parse_nc` in `libreyolo/data/utils.py`, which
-  LibreDoctor shares). `nc` itself is passed on as written.
+  LibreDoctor shares). This holds with or without `names`; without `names`,
+  `nc: 0` also raises `ValueError`, since nothing else gives a class.
+  `nc: 0` with `names: []` still loads, as an empty LibreLabel project, but
+  cannot be trained. `nc` itself is passed on as written.
 - `download`: optional; Python download scripts require explicit opt-in.
 - `annotations`: optional mapping of split names to native COCO JSON files for
   detection, instance segmentation, and OBB.
