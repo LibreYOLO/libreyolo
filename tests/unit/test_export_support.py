@@ -177,6 +177,7 @@ def test_executorch_realtime_support_is_evidence_backed():
         ("nafnet", "restore"),
         ("picodet", "detect"),
         ("pidnet", "semantic"),
+        ("ppyoloe", "detect"),
         ("realesrgan", "restore"),
         ("resnet", "classify"),
         ("rtdetr", "detect"),
@@ -468,6 +469,20 @@ def test_round18_records_nine_ncnn_parity_cells_and_two_holds():
     yolo9_p2 = get_support("yolo9_p2", "detect", "ncnn")
     assert yolo9_p2.tier == "available"
     assert "no detections above 0.05" in yolo9_p2.reason
+
+
+def test_ppyoloe_edge_exports_are_validated():
+    for fmt, runtime in (
+        ("executorch", "ExecuTorch 1.2"),
+        ("ncnn", "PNNX/NCNN 20261020"),
+    ):
+        entry = get_support("ppyoloe", "detect", fmt)
+        assert entry.tier == "validated"
+        assert entry.since == "1.11"
+        assert runtime in entry.constraint
+        assert "CPU" in entry.constraint and "FP32" in entry.constraint
+        assert "fixed 640 canvas, batch 1" in entry.constraint
+        assert "test_ppyoloe_export.py" in entry.reason
 
 
 def test_round10_promotes_three_tensorrt_detectors():

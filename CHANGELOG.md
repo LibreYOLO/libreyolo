@@ -16,6 +16,10 @@ before 1.4.0 are documented in the
 
 ### Changed
 
+- **PP-YOLOE ExecuTorch and NCNN exports are validated. (#1142)** They were `available`.
+  The published `s` checkpoint now passes raw and public detection parity on both, with
+  a two-input signal check, and so does a 4-class head sliced from it. CPU, FP32,
+  batch 1, fixed 640 canvas (ExecuTorch 1.2 XNNPACK, PNNX/NCNN 20261020).
 - **LibreYOLO26 is the default model.** `libreyolo predict`, `track` and `train` use
   `libreyolo26-n` when no model is given, instead of `yolox-s`. `libreyolo profile`,
   `ui` and the suggested boxes of `libreyolo label` use it instead of `yolo9-t`.
