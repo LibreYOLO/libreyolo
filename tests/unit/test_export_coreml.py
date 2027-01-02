@@ -122,6 +122,29 @@ def _patch_ct(monkeypatch):
 
 class TestExportCoreML:
     @_REQUIRES_JIT_TRACE
+    @pytest.mark.parametrize("family,task", [("libreyolo26", "classify"), ("rfdetr", "detect")])
+    def test_normalization_buffers_follow_trace_input(self, tmp_path, monkeypatch, family, task):
+        from libreyolo.export.coreml import export_coreml
+
+        _patch_ct(monkeypatch)
+        # A non-CPU device catches misplaced buffers without requiring an accelerator.
+        dummy = torch.empty(1, 3, 8, 8, device="meta")
+
+        def check_trace(wrapper, example):
+            assert wrapper._mean.device == wrapper._std.device == example.device == dummy.device
+            assert wrapper(example).shape == example.shape
+            return wrapper
+
+        monkeypatch.setattr(torch.jit, "trace", check_trace)
+        export_coreml(
+            torch.nn.Identity(),
+            dummy,
+            output_path=str(tmp_path / "model.mlpackage"),
+            metadata={"task": task},
+            model_family=family,
+        )
+
+    @_REQUIRES_JIT_TRACE
     def test_fp32_basic_call(self, tmp_path, monkeypatch):
         fake, mlmodel = _patch_ct(monkeypatch)
         from libreyolo.export.coreml import export_coreml
@@ -635,6 +658,7 @@ class TestYolo9SiblingFamilies:
 
 
 _COREML_VAL_PARITY_CASES = [
+    ("libreyolo26", (64, 64, 3)),
     ("yolo9", (48, 64, 3)),
     ("yolo9_p2", (48, 64, 3)),
     ("yolo9_e2e", (48, 64, 3)),
@@ -702,7 +726,7 @@ def test_val_and_predict_feed_coreml_identical_pixels(family, shape):
 
 
 @pytest.mark.parametrize(
-    "family", ["yolo9", "yolo9_p2", "yolo9_e2e", "rtdetr", "rfdetr"]
+    "family", ["libreyolo26", "yolo9", "yolo9_p2", "yolo9_e2e", "rtdetr", "rfdetr"]
 )
 def test_val_and_predict_feed_coreml_identical_pixels_when_resized(family):
     """Families whose native predict() and val() share OpenCV linear resize

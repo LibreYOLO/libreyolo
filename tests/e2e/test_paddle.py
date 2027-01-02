@@ -273,6 +273,38 @@ def test_trained_g1_paddle_export_and_cpu_parity(case, sample_image, tmp_path):
 
 
 @requires_paddle
+@pytest.mark.parametrize(("size", "imgsz"), (("t", 416), ("s", 640)))
+def test_yolox_paddle_export_and_cpu_parity(size, imgsz, sample_image, tmp_path):
+    from libreyolo import LibreYOLO
+    from libreyolo.export.exporter import PaddleExporter
+
+    model = LibreYOLO(f"LibreYOLOX{size}.pt", device="cpu")
+    assert model.FAMILY == "yolox"
+    assert model.task == "detect"
+    artifact = _assert_paddle_parity(
+        model, sample_image, tmp_path / f"yolox-{size}_paddle", imgsz=imgsz
+    )
+    metadata = yaml.safe_load((artifact / "metadata.yaml").read_text())
+    assert metadata["model_family"] == "yolox"
+    assert metadata["task"] == "detect"
+
+    # YOLOX takes 0-255 input, so objectness stays low on the randn probe;
+    # also check raw parity on a real preprocessed image with confident boxes.
+    image = model._preprocess(sample_image, input_size=imgsz)[0]
+    with (
+        PaddleExporter(model)._model_context(
+            torch.device("cpu"), False, False, 1, (imgsz, imgsz)
+        ) as (prepared, _),
+        torch.inference_mode(),
+    ):
+        expected = prepared(image).numpy()
+    assert int((expected[..., 4] > 0.5).sum()) > 0
+    actual = LibreYOLO(str(artifact), device="cpu")._run_inference(image.numpy())[0]
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=4e-3)
+
+
+@requires_paddle
 def test_yolo9_p2_transfer_paddle_export_and_cpu_parity(sample_image, tmp_path):
     from libreyolo import LibreYOLO9P2
     from libreyolo.utils.download import download_weights

@@ -381,18 +381,19 @@ def load_data_config(
         validate_classes: Check the class fields before any download and
             before the ``single_cls``/``classes`` overrides: the keys of a
             ``names`` mapping must be the class ids ``0..N-1``, returned as
-            ints (see ``parse_names_keys``), then ``nc`` must match the number
-            of ``names`` when the YAML declares both. Only tools that inspect
-            broken YAMLs (LibreDoctor) turn it off; ``names`` is then returned
-            as written.
+            ints (see ``parse_names_keys``), then ``nc``, when set, must be a
+            whole number of classes (see ``parse_nc``), at least 1 without
+            ``names``, and equal to the number of ``names`` when the YAML
+            declares both. Only tools that inspect broken YAMLs (LibreDoctor)
+            turn it off; ``names`` is then returned as written.
 
     Raises:
         FileNotFoundError: If the dataset YAML cannot be found.
         ValueError: If the configuration is invalid, including, when
             ``validate_classes`` is set, ``names`` keys that are not the
             class ids ``0..N-1`` (see ``parse_names_keys``), or an ``nc``
-            that is not a whole number (see ``parse_nc``) or differs from the
-            number of ``names``.
+            that is not a whole number (see ``parse_nc``), is 0 without
+            ``names`` or differs from the number of ``names``.
 
     Returns:
         Dictionary with dataset configuration including:
@@ -635,19 +636,29 @@ def parse_names_keys(names: dict, yaml_path: str | os.PathLike) -> dict[int, obj
 
 
 def _check_nc_matches_names(config: object, yaml_path: Path) -> None:
-    """Raise if a dataset YAML declares an ``nc`` that disagrees with ``names``.
+    """Raise if a dataset YAML declares an invalid ``nc`` or one that disagrees
+    with ``names``.
 
-    Skipped when the YAML root is not a mapping, when ``nc`` or ``names`` is
-    omitted, or when ``names`` is not a list, tuple or dict. ``nc`` is read
-    by ``parse_nc``; ``nc: 0`` with ``names: []`` is a valid empty project.
+    Skipped when the YAML root is not a mapping or ``nc`` is omitted. ``nc`` is
+    read by ``parse_nc`` whether or not ``names`` is set. Without ``names`` (a
+    list, tuple or dict), ``nc: 0`` is rejected: nothing else gives a class.
+    ``nc: 0`` with ``names: []`` still loads, as an empty LibreLabel project.
+    Otherwise the count is compared with ``names``.
     """
     if not isinstance(config, dict):
         return
     nc = config.get("nc")
-    names = config.get("names")
-    if nc is None or not isinstance(names, (list, tuple, dict)):
+    if nc is None:
         return
     count = parse_nc(nc, yaml_path)
+    names = config.get("names")
+    if not isinstance(names, (list, tuple, dict)):
+        if count == 0:
+            raise ValueError(
+                f"Dataset YAML {yaml_path} declares nc=0 and no 'names' list; a "
+                "dataset needs at least one class."
+            )
+        return
     if count != len(names):
         raise ValueError(
             f"Dataset YAML {yaml_path} declares nc={count} but 'names' has "

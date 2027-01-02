@@ -142,7 +142,7 @@ class TestNcParsing:
         ids=["str-two", "int-3", "str-3"],
     )
     def test_nc_without_names(self, make_dataset, nc, invalid):
-        # The loader skips its check without names. Doctor reports
+        # Without names there is no count to compare. Doctor reports
         # config.missing_names, no count mismatch, and an invalid nc on top.
         ds = make_dataset()
         ds.sample("train", "a.jpg")

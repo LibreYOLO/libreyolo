@@ -27,6 +27,12 @@ you to edit code or re-check numbers.
   Check `len(result) == 0` for an empty frame. Code that checks only
   `result.keypoints is None` can miss it.
 
+- **An `nc` in a dataset YAML without `names` must be a class count (#1145).**
+  `load_data_config()` now raises `ValueError` for an `nc` that is not a whole number
+  (such as `2.5` or `true`) even without `names`, and for `nc: 0` without `names`. Some
+  families used to cast such an `nc` with `int()` and train on it. Write the real class
+  count in `nc`, or remove `nc` and list the classes in `names`.
+
 ## v1.9.0 to v1.10.0
 
 Nothing was removed, and `LibreYOLO26` is the only new name in

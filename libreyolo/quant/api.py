@@ -826,7 +826,7 @@ def quantized_export(wrapper, format: str = "onnx", **kwargs) -> str:
 
     try:
         return BaseExporter.create("onnx", wrapper)(
-            _pre_trace_hook=_pre_trace, **kwargs
+            _pre_trace_hook=_pre_trace, _model_precision=recipe, **kwargs
         )
     finally:
         _set_export_mode(wrapper.model, False)

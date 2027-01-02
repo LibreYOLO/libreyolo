@@ -125,7 +125,7 @@ obb/segment ambiguity (a 9-field line is valid in both).
 
 | id | severity | what |
 |---|---|---|
-| `balance.class_zero_instances` | WARNING | class in `names` with 0 train instances |
+| `balance.class_zero_instances` | WARNING | class in `names` (ids `0..nc-1`) with 0 train instances; skipped without `names` |
 | `balance.class_few_instances` | WARNING | class below threshold (default 10 instances or images) |
 | `balance.imbalance` | INFO/WARN | max/min instance ratio; WARN past 100:1, silent below 1.5:1 |
 | `balance.split_coverage` | WARNING | class present in val but absent from train (or inverse) |

@@ -12,7 +12,25 @@ training. It also speeds up LibreYOLO26 training and fixes how three semantic
 segmentation models use `imgsz`. Check the validation resolution before
 comparing mIoU across runs.
 
+### Added
+
+- **LibreYOLO26 exports.** TFLite (LiteRT), ExecuTorch and MNN support detection,
+  segmentation, pose, oriented boxes and classification. Paddle supports detection,
+  segmentation and classification. These exports use FP32 and fixed inputs. (#1179)
+- **Core ML.** `model.export(format="coreml")` creates a fixed-size `.mlpackage`
+  for all five LibreYOLO26 tasks. Detection returns boxes and class scores before
+  NMS. Conversion was checked for all tasks. Apple runtime inference is unverified. (#1179)
+- **Pose results.** `Results.summary()`, `to_json()` and CLI JSON output include
+  keypoint coordinates and visibility when available. (#1135, #1177)
+
 ### Changed
+
+- **Dataset YAML.** Without `names`, supply a positive whole number for `nc`.
+  Invalid class counts now raise `ValueError`. (#1145, #1176)
+- **Export validation.** ConvNeXt V2 classification passed NCNN, OpenVINO and
+  ExecuTorch comparisons. PP-YOLOE detection passed NCNN and ExecuTorch. YOLOX-t
+  at 416 and YOLOX-s at 640 passed Paddle comparisons. YOLOX-n still differs on
+  near-black inputs. (#1178, #1180, #1181)
 
 - **Default model.** Without a model argument, `libreyolo predict`, `track` and
   `train` now use `libreyolo26-n`. Pass `model=yolox-s` to keep the previous
@@ -36,6 +54,11 @@ comparing mIoU across runs.
   periodically logs progress. (#1146, #1155)
 
 ### Fixed
+
+- **LibreDoctor.** `balance.class_zero_instances` checks only named classes,
+  avoiding a scan over every ID up to a large `nc`. (#1139, #1176)
+- **INT8 exports.** The log, ONNX metadata and DeepStream configuration report
+  the correct precision for models quantized with `quantize()`. (#1168, #1175)
 
 - **NCNN detection.** YOLO-NAS and PP-YOLOE now use PNNX output names to
   distinguish boxes from scores when there are four classes. Existing exports
@@ -76,15 +99,17 @@ comparing mIoU across runs.
 
 - Beehtrix improved PyTorch test compatibility.
 - datell1357 added semantic validation progress.
-- Panyapat Wongdee improved mask summaries, pose tracking and ensemble plotting.
-- picjul fixed NCNN output order and class names after a class count change.
+- Panyapat Wongdee improved pose JSON, mask summaries, tracking and ensemble plotting.
+- picjul fixed NCNN output order, class names and dataset checks, and validated
+  ConvNeXt V2, PP-YOLOE and YOLOX exports.
+- tinfoil-knight corrected INT8 export precision labels.
 - Rohit Rao fixed invalid box handling and stabilized the PicoSAM3 export comparison.
 - Xuban Ceccon improved training, prediction, semantic image sizing, CI and documentation.
 
 ### Stats
 
-Since v1.10.0, 64 commits changed 101 files, adding 2,171 lines, removing 492
-and introducing two new unit test modules.
+From v1.10.0 through `dev` at `ad185209`, 85 commits changed 130 files,
+adding 3,139 lines, removing 614 and introducing two new unit test modules.
 
 ```bash
 pip install --upgrade libreyolo
