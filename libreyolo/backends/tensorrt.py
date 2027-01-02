@@ -343,6 +343,8 @@ class TensorRTBackend(BaseBackend):
         for name in self.output_names:
             self.context.set_tensor_address(name, self.outputs[name].data_ptr())
 
+        # Wait for the input copy queued on PyTorch's current stream.
+        self.stream.wait_stream(torch.cuda.current_stream())
         self.context.execute_async_v3(self.stream.cuda_stream)
         self.stream.synchronize()
 

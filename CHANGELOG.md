@@ -33,6 +33,8 @@ pose results.
 
 ### Fixed
 
+- **TensorRT inference.** Wait for the new image to finish copying to the GPU
+  before running inference. A delayed copy could return detections from the previous frame. (#1170)
 - **LibreYOLO26 prediction.** `predict()` works on a model created without a
   checkpoint and after `load_pretrained()`. (#1149, #1156)
 - **Invalid boxes.** LibreYOLO26 discards boxes with non-finite coordinates
@@ -68,7 +70,7 @@ pose results.
 
 ### Stats
 
-Since v1.10.0, 55 commits changed 59 files, adding 1,852 lines, removing 377
+Since v1.10.0, 57 commits changed 61 files, adding 1,881 lines, removing 377
 and introducing two new unit test modules.
 
 ```bash
