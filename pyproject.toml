@@ -309,6 +309,9 @@ paddle = [
     # Paddle 3.x rejects the generated mixed scalar arithmetic during capture.
     "paddlepaddle==2.6.2; python_version < '3.13'",
     "x2paddle==1.6.0; python_version < '3.13'",
+    # onnxsim 0.9 imports ml_dtypes even with ONNX 1.17. Without it the
+    # static Resize nodes required by X2Paddle are left unsimplified.
+    "ml-dtypes>=0.5.4,<0.6; python_version < '3.12'",
     # Imported by X2Paddle but omitted from its wheel metadata.
     "six>=1.16.0; python_version < '3.13'",
 ]

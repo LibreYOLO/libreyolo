@@ -189,12 +189,40 @@ _add(
     "blocked",
     ("libreyolo26",),
     _LIBREYOLO26_TASKS,
-    tuple(
-        fmt
-        for fmt in EXPORT_FORMATS
-        if fmt not in ("onnx", "torchscript", "openvino", "tensorrt", "ncnn")
-    ),
-    reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or NCNN.",
+    ("rknn", "axelera", "qnn", "coreml", "coreai"),
+    reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.",
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("tflite", "executorch", "mnn"),
+    reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
+    since="1.11",
+    constraint="FP32, batch 1, fixed input size",
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    ("detect", "segment", "classify"),
+    ("paddle",),
+    reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
+    since="1.11",
+    constraint="Windows CPU, Python 3.11, PaddlePaddle 2.6.2, X2Paddle 1.6.0, ONNX 1.17, FP32, batch 1, fixed input size",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    ("pose",),
+    ("paddle",),
+    reason="X2Paddle produces incompatible batch and candidate axes at the pose concatenation.",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    ("obb",),
+    ("paddle",),
+    reason="X2Paddle 1.6.0 does not support Atan in the oriented box decoder.",
 )
 
 # Existing parity-backed paths. New validated rows must land with a parity test.

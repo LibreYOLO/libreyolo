@@ -302,7 +302,12 @@ def test_yolonas_detect_tflite_is_validated():
 
 
 def test_paddle_support_matches_measured_family_task_matrix():
+    assert "Atan" in get_support("libreyolo26", "obb", "paddle").reason
+    assert get_support("libreyolo26", "pose", "paddle").tier == "blocked"
     validated = {
+        ("libreyolo26", "classify"),
+        ("libreyolo26", "detect"),
+        ("libreyolo26", "segment"),
         ("yolo9", "detect"),
         ("yolo9_e2e", "detect"),
         ("yolo9_p2", "detect"),

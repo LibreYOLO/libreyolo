@@ -355,8 +355,10 @@ non-FP32 precision. A `.pte` is backend-specific and is not a native PyTorch
 checkpoint.
 
 MNN exports write the flat metadata to a required `<model>.mnn.json` sidecar.
-The v1 contract is CPU, FP32, detection-only, and a fixed NCHW input shape for
-the detector families with explicit MNN support entries. It additionally requires:
+The v1 contract uses CPU, FP32 and a fixed NCHW input shape. LibreYOLO26
+supports detection, segmentation, pose, oriented boxes and classification.
+Its loader reads pose metadata and classification evaluation settings from the
+sidecar. Other supported families remain detection-only. The sidecar also requires:
 
 - `mnn_version`: installed MNN package version used to export.
 - `mnn_backend`: `"cpu"`.
@@ -366,7 +368,7 @@ the detector families with explicit MNN support entries. It additionally require
   order.
 - `mnn_batch`: fixed artifact batch, equal to `mnn_input_shape[0]`.
 
-The loader rejects dynamic, non-FP32, non-detection, unsupported-family, or
+The loader rejects dynamic, non-FP32, unsupported task or family, or
 inconsistent shape metadata. A `.mnn` artifact is backend-specific and is not
 a native PyTorch checkpoint. DEIMv2 converts, reloads, runs, and preserves
 public post-NMS detections in the MNN end-to-end test, but its shared ONNX

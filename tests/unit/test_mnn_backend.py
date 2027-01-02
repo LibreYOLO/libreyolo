@@ -118,6 +118,27 @@ def _write_artifact(
     return path
 
 
+@pytest.mark.parametrize(
+    "task,settings",
+    [
+        ("classify", {"crop_pct": 0.875, "interpolation": "bicubic"}),
+        ("pose", {"num_keypoints": 17, "keypoint_dim": 3}),
+    ],
+)
+def test_libreyolo26_reads_task_metadata(tmp_path, monkeypatch, task, settings):
+    _install_fake_mnn(monkeypatch, (np.zeros((1, 2), dtype=np.float32),))
+    path = _write_artifact(tmp_path, family="libreyolo26", batch=1, outputs=("out",))
+    sidecar = Path(f"{path}.json")
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    metadata.update(task=task, default_task=task, supported_tasks=[task], **settings)
+    sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+
+    backend = MNNBackend(str(path))
+    assert backend.task == task
+    for name, value in settings.items():
+        assert getattr(backend, name) == value
+
+
 def test_backend_loads_cpu_module_and_preserves_output_order(tmp_path, monkeypatch):
     first = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
     second = np.arange(12, dtype=np.float32).reshape(2, 3, 2)

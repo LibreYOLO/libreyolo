@@ -43,6 +43,8 @@ def test_mnn_registry_and_support_contract():
     assert get_support("yolo9", "detect", "mnn").tier == "validated"
     assert get_support("rfdetr", "detect", "mnn").tier == "validated"
     assert get_support("deimv2", "detect", "mnn").tier == "available"
+    for task in ("detect", "segment", "pose", "obb", "classify"):
+        assert get_support("libreyolo26", task, "mnn").tier == "validated"
     assert get_support("yolox", "detect", "mnn").tier == "blocked"
 
 
