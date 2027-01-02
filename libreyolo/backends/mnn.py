@@ -160,6 +160,11 @@ class MNNBackend(BaseBackend):
             default_task=default_task,
             supported_tasks=supported_tasks,
         )
+        # Older sidecars list the whole family, but the graph has one head.
+        if resolved_task != metadata_task:
+            raise ValueError(
+                f"MNN graph was exported for {metadata_task!r}, got task={resolved_task!r}."
+            )
         if resolved_task != "detect" and not (
             model_family == "libreyolo26"
             and resolved_task in {"segment", "pose", "obb", "classify"}
@@ -257,8 +262,8 @@ class MNNBackend(BaseBackend):
             names=names,
             model_size=model_size,
             task=resolved_task,
-            supported_tasks=supported_tasks,
-            default_task=default_task,
+            supported_tasks=(metadata_task,),
+            default_task=metadata_task,
             letterbox_pad=metadata.get("letterbox_pad"),
             channels=metadata.get("channels"),
             **(classify_eval_kwargs(metadata) if resolved_task == "classify" else {}),

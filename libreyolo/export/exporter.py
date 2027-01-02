@@ -3327,7 +3327,7 @@ class BaseExporter(ABC):
         default_task = getattr(self.model, "DEFAULT_TASK", "detect")
         if not isinstance(default_task, str):
             default_task = "detect"
-        if self.model._get_model_name() in {"mask_rcnn", "rfdetr"}:
+        if self.model._get_model_name() in {"libreyolo26", "mask_rcnn", "rfdetr"}:
             return task, [task], task
         return task, list(supported_tasks), default_task
 

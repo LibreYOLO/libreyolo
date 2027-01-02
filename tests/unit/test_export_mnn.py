@@ -85,6 +85,15 @@ def test_mnn_rejects_unsupported_precision_and_nms(monkeypatch, kwargs, error, m
         MNNExporter(_wrapper())(**kwargs)
 
 
+def test_libreyolo26_export_advertises_only_the_graph_task():
+    wrapper = _wrapper("libreyolo26")
+    wrapper.task = "segment"
+    wrapper.SUPPORTED_TASKS = ("detect", "segment", "pose", "obb", "classify")
+    metadata = MNNExporter(wrapper)._build_metadata("fp32", False, None, imgsz=(64, 64))
+    assert metadata["task"] == metadata["default_task"] == "segment"
+    assert metadata["supported_tasks"] == ["segment"]
+
+
 def test_mnn_metadata_is_fixed_fp32_contract():
     metadata = MNNExporter(_wrapper())._build_metadata(
         "fp32", True, None, imgsz=(64, 64)
