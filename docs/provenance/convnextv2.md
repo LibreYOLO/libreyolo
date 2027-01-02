@@ -69,6 +69,24 @@ The LICENSE is the upstream combined MIT-code/CC-BY-NC-weight file, verbatim.
   classification summary rendered.
 
 Not measured: full ImageNet accuracy, upstream training reproduction, CUDA,
-actual multi-GPU DDP, or other export runtimes. TorchScript runtime validation
-uses device="cpu"; the local PyTorch build rejected automatic MPS loading of
-traced scalar constants. DDP checkpoint preservation is unit-tested separately.
+actual multi-GPU DDP, or export runtimes other than ONNX, TorchScript, QNN,
+NCNN, OpenVINO and ExecuTorch. TorchScript runtime validation uses
+device="cpu"; the local PyTorch build rejected automatic MPS loading of
+traced scalar constants. DDP checkpoint preservation is unit-tested
+separately.
+
+## Edge export checks (2027-01-02)
+
+Random Atto classifiers with nonzero GRN parameters, CPU, FP32, batch 1,
+fixed square input:
+
+- NCNN (PNNX/NCNN 20261020), 224px, five classes: two-input raw logit
+  parity within 1e-3 of the logit scale, factory reload, metadata and public
+  probability parity (`convnextv2` case in `tests/e2e/test_ncnn_round17.py`).
+- OpenVINO 2026.5, 64px, seven classes: logits, probabilities, labels and
+  metadata reload (`test_convnextv2_export.py`).
+- ExecuTorch 1.2 (XNNPACK), 64px, three classes: two-input raw logit parity
+  with a 100x input-sensitivity margin, metadata and public probability
+  parity (`convnextv2_classify` in `tests/e2e/test_executorch.py`).
+
+OpenVINO batched or dynamic inputs were not tested.

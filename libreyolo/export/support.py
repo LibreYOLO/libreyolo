@@ -248,6 +248,48 @@ _add(
 )
 _add(
     "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("ncnn",),
+    reason=(
+        "A random Atto classifier with nonzero GRN parameters is covered by "
+        "two-input raw logit parity, factory reload, metadata, and public "
+        "probability parity in tests/e2e/test_ncnn_round17.py."
+    ),
+    since="1.11",
+    constraint=(
+        "PNNX/NCNN 20261020 CPU FP32, batch 1, fixed 224x224 input; two-input "
+        "raw parity, factory reload, metadata, and public predict parity"
+    ),
+)
+_add(
+    "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("openvino",),
+    reason=(
+        "Native and exported logits, probabilities, labels, and preprocessing "
+        "are covered by test_convnextv2_export.py, with nonzero GRN parameters."
+    ),
+    since="1.11",
+    constraint="OpenVINO 2026.5 CPU FP32, batch 1, fixed square input",
+)
+_add(
+    "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("executorch",),
+    reason=(
+        "A deterministic input-sensitive fixture with nonzero GRN parameters "
+        "covers XNNPACK conversion, runtime execution, per-output logits "
+        "parity, metadata, and public probability cosine plus top-1 parity "
+        "in tests/e2e/test_executorch.py."
+    ),
+    since="1.11",
+    constraint=("ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape"),
+)
+_add(
+    "validated",
     ("yolo9",),
     ("detect",),
     ("onnx", "torchscript", "tflite"),

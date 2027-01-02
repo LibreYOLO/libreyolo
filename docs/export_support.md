@@ -18,7 +18,7 @@ in preflight.
 | clip | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  | ✓ |
 | clip | embed | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |  |  |
 | convnext | classify | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | ✓ | ✓ |  | ✓ |
-| convnextv2 | classify | ✓ | ✓ | available | available | available |  |  |  |  | ✓ | available |  |  |  |
+| convnextv2 | classify | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ | ✓ |  |  |  |
 | crm | generate3d |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | ddcolor | restore |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | ddrnet | semantic | ✓ |  |  |  | available |  |  |  | available | ✓ |  |  |  |  |
@@ -266,7 +266,10 @@ A check mark applies only under any constraint listed here.
 - `convnext` / `classify` / `coreai`: fixed export canvas; a representative published trained ImageNet checkpoint for each family is covered on Apple hardware by direct named-output parity with a 3e-04 tolerance and a 100x input-sensitivity margin
 - `convnextv2` / `classify` / `onnx`: FP32; 224px ImageNet-1K classifiers; Atto CPU runtime parity
 - `convnextv2` / `classify` / `torchscript`: FP32; 224px ImageNet-1K classifiers; Atto CPU runtime parity
+- `convnextv2` / `classify` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
+- `convnextv2` / `classify` / `openvino`: OpenVINO 2026.5 CPU FP32, batch 1, fixed square input
 - `convnextv2` / `classify` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
+- `convnextv2` / `classify` / `ncnn`: PNNX/NCNN 20261020 CPU FP32, batch 1, fixed 224x224 input; two-input raw parity, factory reload, metadata, and public predict parity
 - `ddrnet` / `semantic` / `onnx`: FP32 dense logits at a fixed canvas (stride 8; the backend resizes them bilinearly to the source and takes the argmax, as predict())
 - `ddrnet` / `semantic` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `deeplabv3` / `semantic` / `onnx`: FP32, batch 1, fixed 520x520 input
@@ -756,10 +759,7 @@ These converter paths are callable with the recorded validation context.
 - `centernet` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `centernet` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
 - `centernet` / `detect` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
-- `convnextv2` / `classify` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `convnextv2` / `classify` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
-- `convnextv2` / `classify` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
-- `convnextv2` / `classify` / `ncnn`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `ddrnet` / `semantic` / `openvino`: OpenVINO CPU FP32 IR from the ONNX graph; predict() labels matched the native model on COCO images (s at 1024x1024, m at 1024x2048), not yet in the runtime parity suite. Constraint: FP32, fixed canvas
 - `ddrnet` / `semantic` / `axelera`: INT8 export compiled with Axelera's toolchain; DDRNet runs on the Metis AIPU as three compiled parts at its native 1024x2048 frame, as PIDNet (both branches with the DAPPM's per-branch layers; the DAPPM sums and compression; the head), joined on the host by bilinear upsampling and channel concatenation only. Compiled whole, the compiler did not finish in 3 hours. Supported, not validated: DDRNet is trained on Cityscapes, so the paired measurement is fidelity to FP32 at the same frame on COCO val2017 images (s: mIoU 0.791, 94.0% of pixels agree on 300; m: 0.810, 94.5% on 300; docs/axelera.md); the loss is in the high-resolution branch. Faster than the FP32 CPU at 4 host threads (its best run, batch 1): s 3.04 / 7.46 img/s at batch 1 / 8 vs 1.90; m 1.46 / 4.61 vs 0.57. Constraint: supported sizes: s, m (measured fidelity, SIZE_ACCURACY_NOTES); l has no published Cityscapes checkpoint (UNMEASURED_SIZES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1 per part call, fixed 1024x2048 input (the native frame; height and width multiples of 64, width a multiple of height)
 - `deeplabv3` / `semantic` / `axelera`: INT8 export compiled with Axelera's toolchain; the whole DeepLabV3 graph runs on the Metis AIPU after exact graph rewrites (the ASPP image-pooling branch becomes a broadcast add, oversized ASPP convolutions are split by channels, and for R50/R101 each dilated ASPP convolution runs as per-tap 1x1 convolutions plus zero-filled shifts), and the host upsamples the class logits. Supported, not validated: on a paired 300-image COCO val2017 set with VOC-21 masks mIoU stays below FP32 by 3.77 points (MobileNetV3), 5.09 (R50) and 20.93 (R101; docs/axelera.md). Constraint: supported sizes: mv3, r50, r101 (measured drops, SIZE_ACCURACY_NOTES). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed 520x520 input
