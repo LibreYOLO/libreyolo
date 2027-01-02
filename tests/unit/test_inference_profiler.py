@@ -215,3 +215,20 @@ def test_cli_infer_missing_source(tmp_path):
     # source resolution happens before any model load, so this needs no weights
     r = runner.invoke(_app(), ["profile", "infer", str(tmp_path / "nope.jpg")])
     assert r.exit_code == 2
+
+
+@pytest.mark.parametrize("args", [["infer"], ["run", "coco8.yaml"]])
+def test_profile_reads_the_size_from_the_weights(monkeypatch, args):
+    import libreyolo
+    from libreyolo.cli.commands.profile import profile_app
+
+    sizes = []
+
+    def load(**kwargs):
+        sizes.append(kwargs["size"])
+        raise typer.Exit()
+
+    monkeypatch.setattr(libreyolo, "LibreYOLO", load)
+    runner.invoke(profile_app, [*args, "--weights", "LibreYOLO9t.pt"])
+    runner.invoke(profile_app, [*args, "--weights", "LibreYOLO9t.pt", "--size", "t"])
+    assert sizes == [None, "t"]

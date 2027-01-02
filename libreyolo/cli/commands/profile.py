@@ -3,7 +3,7 @@
 Built for agents. Every subcommand prints results to stdout and supports
 ``--json``, so an LLM can drive the loop:
 
-    libreyolo profile run   coco1000 --weights LibreYOLO26n.pt --size n   # profile TRAINING
+    libreyolo profile run   coco1000 --weights LibreYOLO26n.pt            # profile TRAINING
     libreyolo profile infer path/to/img --weights LibreYOLO26n.pt         # profile INFERENCE
     libreyolo profile summary <trace>                # what's the bottleneck?
     libreyolo profile kernels <trace> --top 20       # drill to the kernels
@@ -81,7 +81,7 @@ def _resolve_infer_source(source: str) -> list[str]:
 def run_cmd(
     data: str = typer.Argument(..., help="Dataset yaml/name (e.g. coco128)"),
     weights: str = typer.Option("LibreYOLO26n.pt", "--weights", help="Model weights file / name"),
-    size: str = typer.Option("n", "--size", help="Model size variant"),
+    size: Optional[str] = typer.Option(None, "--size", help="Model size variant; read from the weights if not set"),
     batch: int = typer.Option(16, "--batch", help="Micro-batch (-1 auto-fits ~70%% VRAM)"),
     imgsz: int = typer.Option(640, "--imgsz"),
     workers: int = typer.Option(8, "--workers"),
@@ -200,7 +200,7 @@ def run_cmd(
 def infer_cmd(
     source: Optional[str] = typer.Argument(None, help="Image or directory (default: bundled sample image)"),
     weights: str = typer.Option("LibreYOLO26n.pt", "--weights", help="Model weights file / name"),
-    size: str = typer.Option("n", "--size", help="Model size variant"),
+    size: Optional[str] = typer.Option(None, "--size", help="Model size variant; read from the weights if not set"),
     batch: int = typer.Option(1, "--batch", help="Images per forward pass"),
     imgsz: int = typer.Option(640, "--imgsz"),
     half: bool = typer.Option(False, "--half/--no-half", help="Autocast forward (CUDA only)"),

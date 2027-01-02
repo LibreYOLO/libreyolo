@@ -12,7 +12,9 @@ before 1.4.0 are documented in the
 - **LibreYOLO26 is the default model.** `libreyolo predict`, `track` and `train` use
   `libreyolo26-n` when no model is given, instead of `yolox-s`. `libreyolo profile`,
   `ui` and the suggested boxes of `libreyolo label` use it instead of `yolo9-t`.
-  Pass `model=yolox-s` or `--weights LibreYOLO9t.pt --size t` for the old behaviour.
+  Pass `model=yolox-s` or `--weights LibreYOLO9t.pt` for the old behaviour.
+- **`libreyolo profile` reads the size from the weights.** `--size` was always `t`, so
+  `--weights LibreYOLOXs.pt` failed without `--size s`.
 
 ### Fixed
 
