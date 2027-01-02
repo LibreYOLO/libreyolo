@@ -223,6 +223,78 @@ def test_ncnn_cpu_backend_disables_implicit_fp16_runtime(monkeypatch, tmp_path):
     assert backend.net.opt.use_fp16_storage is False
 
 
+@pytest.mark.parametrize("family", ["ppyoloe", "yolonas"])
+def test_ncnn_restores_pnnx_output_order_with_four_classes(
+    monkeypatch, tmp_path, family
+):
+    """out1 (scores) listed first must not be read as boxes when nc == 4 (#1141)."""
+    import numpy as np
+
+    from libreyolo.backends.base import BaseBackend
+    from libreyolo.backends.ncnn import NcnnBackend
+
+    boxes = np.array([[10, 20, 30, 40], [50, 50, 60, 60]], dtype=np.float32)
+    scores = np.array([[0.9, 0.1, 0.0, 0.0], [0.0, 0.0, 0.2, 0.0]], dtype=np.float32)
+    blobs = {"out0": boxes, "out1": scores}
+
+    class FakeExtractor:
+        def input(self, _name, _mat):
+            return 0
+
+        def extract(self, name):
+            return 0, blobs[name]
+
+    class FakeNet:
+        def __init__(self):
+            self.opt = SimpleNamespace()
+
+        def load_param(self, _path):
+            return 0
+
+        def load_model(self, _path):
+            return 0
+
+        def input_names(self):
+            return ("in0",)
+
+        def output_names(self):
+            return ("out1", "out0")
+
+        def create_extractor(self):
+            return FakeExtractor()
+
+    fake_ncnn = SimpleNamespace(Net=FakeNet, Mat=lambda a: a, build_with_gpu=False)
+    monkeypatch.setitem(sys.modules, "ncnn", fake_ncnn)
+    (tmp_path / "model.ncnn.param").write_text("7767517\n")
+    (tmp_path / "model.ncnn.bin").write_bytes(b"")
+    (tmp_path / "metadata.yaml").write_text(
+        f"model_family: {family}\ntask: detect\nimgsz: 64\nnb_classes: 4\n"
+    )
+
+    backend = NcnnBackend(tmp_path, device="cpu")
+    outputs = backend._run_inference(np.zeros((1, 3, 64, 64), dtype=np.float32))
+
+    np.testing.assert_array_equal(outputs[0][0], boxes)
+    np.testing.assert_array_equal(outputs[1][0], scores)
+    if family == "ppyoloe":
+        kept_boxes, kept_scores, kept_cls = BaseBackend._parse_ppyoloe(
+            outputs, 64, 64, 64, 0.5
+        )
+        np.testing.assert_allclose(kept_boxes, boxes[:1])
+        np.testing.assert_allclose(kept_scores, [0.9])
+        assert kept_cls.tolist() == [0]
+
+
+def test_order_by_pnnx_index_requires_out0_to_outn():
+    from libreyolo.backends.ncnn import _order_by_pnnx_index
+
+    assert _order_by_pnnx_index(["out1", "out0"], ["b", "a"]) == ["a", "b"]
+    assert _order_by_pnnx_index(["boxes", "scores"], ["a", "b"]) is None
+    assert _order_by_pnnx_index(["out0", "out2"], ["a", "b"]) is None
+    assert _order_by_pnnx_index(["out0", "out0"], ["a", "b"]) is None
+    assert _order_by_pnnx_index(["out0"], ["a", "b"]) is None
+
+
 class TestNCNNExportValidation:
     """Test ncnn export validation in exporter."""
 
