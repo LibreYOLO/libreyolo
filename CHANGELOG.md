@@ -9,6 +9,13 @@ before 1.4.0 are documented in the
 
 ### Added
 
+- **LibreYOLO26 exports to TFLite (LiteRT), ExecuTorch and MNN for all five
+  tasks.** Paddle supports detection, segmentation and classification. These
+  exports use FP32 and a fixed input size.
+- **LibreYOLO26 exports to Core ML.** Use `model.export(format="coreml")` to
+  create a fixed-size `.mlpackage` at the model's default resolution. Detection
+  returns boxes and class scores before NMS.
+
 - **`Results.summary()` and `to_json()` include the keypoints of pose models. (#1135)**
   Each row has `"keypoints": {"x": [...], "y": [...], "visible": [...]}`. `visible` is
   the confidence of each keypoint, left out when the model gives none. `libreyolo
@@ -16,6 +23,10 @@ before 1.4.0 are documented in the
 
 ### Changed
 
+- **ConvNeXt V2 NCNN, OpenVINO and ExecuTorch exports are validated. (#1140)** They were
+  `available`: a random Atto classifier with nonzero GRN parameters now passes raw logit
+  and public probability parity on each, on CPU in FP32 with batch 1 and a fixed input
+  (PNNX/NCNN 20261020, OpenVINO 2026.5, ExecuTorch 1.2 XNNPACK).
 - **PP-YOLOE ExecuTorch and NCNN exports are validated. (#1142)** They were `available`.
   The published `s` checkpoint now passes raw and public detection parity on both, with
   a two-input signal check, and so does a 4-class head sliced from it. CPU, FP32,

@@ -43,6 +43,8 @@ def test_mnn_registry_and_support_contract():
     assert get_support("yolo9", "detect", "mnn").tier == "validated"
     assert get_support("rfdetr", "detect", "mnn").tier == "validated"
     assert get_support("deimv2", "detect", "mnn").tier == "available"
+    for task in ("detect", "segment", "pose", "obb", "classify"):
+        assert get_support("libreyolo26", task, "mnn").tier == "validated"
     assert get_support("yolox", "detect", "mnn").tier == "blocked"
 
 
@@ -81,6 +83,15 @@ def test_mnn_rejects_unsupported_precision_and_nms(monkeypatch, kwargs, error, m
     monkeypatch.setattr(mnn_export, "check_mnn_available", lambda: Path("tool"))
     with pytest.raises(error, match=message):
         MNNExporter(_wrapper())(**kwargs)
+
+
+def test_libreyolo26_export_advertises_only_the_graph_task():
+    wrapper = _wrapper("libreyolo26")
+    wrapper.task = "segment"
+    wrapper.SUPPORTED_TASKS = ("detect", "segment", "pose", "obb", "classify")
+    metadata = MNNExporter(wrapper)._build_metadata("fp32", False, None, imgsz=(64, 64))
+    assert metadata["task"] == metadata["default_task"] == "segment"
+    assert metadata["supported_tasks"] == ["segment"]
 
 
 def test_mnn_metadata_is_fixed_fp32_contract():

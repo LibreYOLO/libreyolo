@@ -179,6 +179,14 @@ _add(
     constraint="CPU, batch 1, fixed input size",
 )
 _add(
+    "available",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("coreml",),
+    reason="ML Program conversion tested on Linux. Apple runtime parity unverified.",
+    constraint="Fixed RGB image, batch 1, nms=False",
+)
+_add(
     "blocked",
     ("libreyolo26",),
     ("segment", "pose", "obb"),
@@ -189,12 +197,40 @@ _add(
     "blocked",
     ("libreyolo26",),
     _LIBREYOLO26_TASKS,
-    tuple(
-        fmt
-        for fmt in EXPORT_FORMATS
-        if fmt not in ("onnx", "torchscript", "openvino", "tensorrt", "ncnn")
-    ),
-    reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or NCNN.",
+    ("rknn", "axelera", "qnn", "coreai"),
+    reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.",
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("tflite", "executorch", "mnn"),
+    reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
+    since="1.11",
+    constraint="FP32, batch 1, fixed input size",
+)
+_add(
+    "validated",
+    ("libreyolo26",),
+    ("detect", "segment", "classify"),
+    ("paddle",),
+    reason="CPU predictions match PyTorch on released n weights (tests/e2e/test_libreyolo26.py).",
+    since="1.11",
+    constraint="Windows CPU, Python 3.11, PaddlePaddle 2.6.2, X2Paddle 1.6.0, ONNX 1.17, FP32, batch 1, fixed input size",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    ("pose",),
+    ("paddle",),
+    reason="X2Paddle produces incompatible batch and candidate axes at the pose concatenation.",
+)
+_add(
+    "blocked",
+    ("libreyolo26",),
+    ("obb",),
+    ("paddle",),
+    reason="X2Paddle 1.6.0 does not support Atan in the oriented box decoder.",
 )
 
 # Existing parity-backed paths. New validated rows must land with a parity test.
@@ -209,6 +245,48 @@ _add(
     ),
     since="1.5",
     constraint="FP32; 224px ImageNet-1K classifiers; Atto CPU runtime parity",
+)
+_add(
+    "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("ncnn",),
+    reason=(
+        "A random Atto classifier with nonzero GRN parameters is covered by "
+        "two-input raw logit parity, factory reload, metadata, and public "
+        "probability parity in tests/e2e/test_ncnn_round17.py."
+    ),
+    since="1.11",
+    constraint=(
+        "PNNX/NCNN 20261020 CPU FP32, batch 1, fixed 224x224 input; two-input "
+        "raw parity, factory reload, metadata, and public predict parity"
+    ),
+)
+_add(
+    "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("openvino",),
+    reason=(
+        "Native and exported logits, probabilities, labels, and preprocessing "
+        "are covered by test_convnextv2_export.py, with nonzero GRN parameters."
+    ),
+    since="1.11",
+    constraint="OpenVINO 2026.5 CPU FP32, batch 1, fixed square input",
+)
+_add(
+    "validated",
+    ("convnextv2",),
+    ("classify",),
+    ("executorch",),
+    reason=(
+        "A deterministic input-sensitive fixture with nonzero GRN parameters "
+        "covers XNNPACK conversion, runtime execution, per-output logits "
+        "parity, metadata, and public probability cosine plus top-1 parity "
+        "in tests/e2e/test_executorch.py."
+    ),
+    since="1.11",
+    constraint=("ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape"),
 )
 _add(
     "validated",

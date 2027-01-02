@@ -118,6 +118,27 @@ def _write_artifact(
     return path
 
 
+@pytest.mark.parametrize(
+    "task,settings",
+    [
+        ("classify", {"crop_pct": 0.875, "interpolation": "bicubic"}),
+        ("pose", {"num_keypoints": 17, "keypoint_dim": 3}),
+    ],
+)
+def test_libreyolo26_reads_task_metadata(tmp_path, monkeypatch, task, settings):
+    _install_fake_mnn(monkeypatch, (np.zeros((1, 2), dtype=np.float32),))
+    path = _write_artifact(tmp_path, family="libreyolo26", batch=1, outputs=("out",))
+    sidecar = Path(f"{path}.json")
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    metadata.update(task=task, default_task=task, supported_tasks=[task], **settings)
+    sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+
+    backend = MNNBackend(str(path))
+    assert backend.task == task
+    for name, value in settings.items():
+        assert getattr(backend, name) == value
+
+
 def test_backend_loads_cpu_module_and_preserves_output_order(tmp_path, monkeypatch):
     first = np.arange(24, dtype=np.float32).reshape(2, 3, 4)
     second = np.arange(12, dtype=np.float32).reshape(2, 3, 2)
@@ -226,6 +247,22 @@ def test_backend_rejects_invalid_contract(tmp_path, monkeypatch, key, value, mes
 
     with pytest.raises((ValueError, NotImplementedError), match=message):
         MNNBackend(str(path))
+
+
+@pytest.mark.parametrize("exported,requested", [("detect", "segment"), ("pose", "detect")])
+def test_mnn_rejects_task_override_for_fixed_graph(tmp_path, monkeypatch, exported, requested):
+    _install_fake_mnn(monkeypatch, ())
+    path = _write_artifact(tmp_path, family="libreyolo26", batch=1)
+    sidecar = Path(f"{path}.json")
+    metadata = json.loads(sidecar.read_text(encoding="utf-8"))
+    metadata.update(
+        task=exported, supported_tasks=["detect", "segment", "pose", "obb", "classify"]
+    )
+    sidecar.write_text(json.dumps(metadata), encoding="utf-8")
+
+    assert MNNBackend(str(path), task=exported).task == exported
+    with pytest.raises(ValueError, match=f"exported for '{exported}'.*'{requested}'"):
+        MNNBackend(str(path), task=requested)
 
 
 def test_backend_rejects_mismatched_nb_classes_override(tmp_path, monkeypatch):

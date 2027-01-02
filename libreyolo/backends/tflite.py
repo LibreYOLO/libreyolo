@@ -193,6 +193,23 @@ class TFLiteBackend(BaseBackend):
                 and output.shape[1] in {4, self.nb_classes}
             ):
                 output = np.transpose(output, (0, 2, 1))
+            if (
+                self.model_family == "libreyolo26"
+                and self.task in {"detect", "segment", "obb"}
+                and outputs
+            ):
+                # The boxes stay [B, cells, coords]. LiteRT can move the cell
+                # axis of the other heads last and the mask channels last.
+                cells = outputs[0].shape[1]
+                if output.ndim == 3 and output.shape[1] != cells and output.shape[2] == cells:
+                    output = output.transpose(0, 2, 1)
+                elif (
+                    self.task == "segment"
+                    and len(outputs) == 3
+                    and output.ndim == 4
+                    and output.shape[-1] == outputs[2].shape[-1]
+                ):
+                    output = output.transpose(0, 3, 1, 2)
             outputs.append(np.ascontiguousarray(output))
         if getattr(self, "_output_layout", None) == SPLIT_OUTPUT_LAYOUT:
             return [self._merge_split_outputs(outputs)]
