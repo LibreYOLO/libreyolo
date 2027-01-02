@@ -570,6 +570,41 @@ _add(
     constraint="OpenVINO CPU FP32, fixed 640 canvas, batch 1 and 2",
 )
 _add(
+    "validated",
+    ("ppyoloe",),
+    ("detect",),
+    ("executorch",),
+    reason=(
+        "The published s checkpoint converts through XNNPACK, reloads, keeps "
+        "raw boxes within 1e-2 px and scores within 5e-5 with a 100x "
+        "two-input signal margin, and matches public post-NMS detections; a "
+        "4-class head sliced from it matches too "
+        "(tests/e2e/test_ppyoloe_export.py)."
+    ),
+    since="1.11",
+    constraint=(
+        "ExecuTorch 1.2, XNNPACK, CPU, FP32, fixed 640 canvas, batch 1; "
+        "SHA-pinned source-hosted s checkpoint"
+    ),
+)
+_add(
+    "validated",
+    ("ppyoloe",),
+    ("detect",),
+    ("ncnn",),
+    reason=(
+        "The published s checkpoint converts through PNNX, reloads, keeps raw "
+        "boxes within 1e-2 px and scores within 5e-5 with a 20x two-input "
+        "signal margin, and matches public post-NMS detections; a 4-class "
+        "head sliced from it matches too (tests/e2e/test_ppyoloe_export.py)."
+    ),
+    since="1.11",
+    constraint=(
+        "PNNX/NCNN 20261020 CPU FP32, fixed 640 canvas, batch 1; SHA-pinned "
+        "source-hosted s checkpoint"
+    ),
+)
+_add(
     "available",
     ("yolo9", "yolo9_e2e", "yolonas", "picodet"),
     ("detect",),
