@@ -7,13 +7,18 @@ The full list of changes for any release is in
 [CHANGELOG.md](../CHANGELOG.md); this page carries only the parts that require
 you to edit code or re-check numbers.
 
-## v1.10.0 to v1.11.0
+## v1.10.0 to v1.10.1
 
 - **`train(imgsz=...)` also sets the validation and prediction size of U-Net, DDRNet and
   PP-LiteSeg (#1148).** These models kept validating and predicting at their Cityscapes
-  size. If your script or config file passes `imgsz`, the mIoU of new runs is measured at
-  that size, so it is not comparable with older runs. Leave `imgsz` out to train with the
-  original recipe, or pass `imgsz=` to `val()` and `predict()` to choose another size.
+  size. If your script or config file passes `imgsz`, new runs measure mIoU at that
+  size. Compare runs at the same validation resolution. Omit `imgsz` to train with
+  the original recipe, or pass `imgsz` to `val()` and `predict()` to choose another size.
+
+- **Empty pose results include keypoints (#1146).** The shared PyTorch and exported
+  result builders return empty keypoints shaped `(0, K, 3)` when there are no detections.
+  Check `len(result) == 0` for an empty frame. Code that checks only
+  `result.keypoints is None` can miss it.
 
 ## v1.9.0 to v1.10.0
 

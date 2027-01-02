@@ -5,34 +5,72 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
-## [Unreleased]
+## [1.10.1] - 2027-01-02
+
+This patch reduces training overhead in LibreYOLO26 and fixes how three semantic
+segmentation models use `imgsz`. When upgrading, check the validation resolution
+before comparing mIoU across runs and use the detection count to identify empty
+pose results.
+
+### Changed
+
+- **Semantic segmentation.** For U-Net, DDRNet and PP-LiteSeg, an explicit
+  `train(imgsz=...)` now sets the training crop, validation resolution and default
+  prediction size saved in the checkpoint. Omit it to keep each model's original
+  training recipe on a fresh run. The CLI respects model defaults for omitted
+  U-Net and DDRNet training options. (#1148, #1158)
+- **Empty pose results.** When no objects are detected, the shared PyTorch and
+  exported result builders return empty keypoints shaped `(0, K, 3)`. Use
+  `len(result) == 0` to check for an empty frame. (#1146)
+- **LibreYOLO26 training.** Training reuses data loader workers between epochs.
+  The default optimizer batches matching Muon updates across parameter groups
+  and can use a CUDA graph for orthogonalization on a single NVIDIA GPU.
+  Training continues if capture fails. (#1146)
+- **Training feedback.** Automatic CPU fallback now emits a warning. During
+  training, semantic validation reports the image and batch sizes and
+  periodically logs progress. (#1146, #1155)
 
 ### Fixed
 
-- **The PicoSAM3 Axelera and ONNX export comparison is now deterministic.**
-  Unseeded weights sometimes produced large outputs where float32 rounding
-  exceeded the fixed absolute tolerance. The test now seeds the weights and
-  allows a small relative error alongside the absolute tolerance.
-- **LibreYOLO26 drops boxes with non-finite coordinates before clipping them. (#1150)**
-  A box with an infinite edge (such as `[-inf, 0, +inf, 20]`) was clipped into a
-  full-width phantom and broke NMS for the whole image. The raw boxes are now checked
-  for finiteness first, in both the PyTorch and the exported (numpy) path.
-- **LibreYOLO26 `predict()` works on a model built without weights. (#1149)**
-  `LibreYOLO26(size=...)` started in training mode, so `predict()` crashed, also
-  after `load_pretrained()`.
-- **`Results.summary()` and `to_json()` are fast with many masks.** They traced the
-  outlines of all masks again for every detection. The rows are unchanged.
-- **`track(save=True)` and `track(show=True)` draw the skeleton of pose models.** The
-  frames only had boxes and track ids. They now look like `result.plot()`.
-- **`LibreEnsemble` results of in-memory images can be plotted.** `result.plot()` raised
-  a `ValueError` for PIL images and NumPy arrays, and `result.orig_img` was `None`.
-- **Semantic validation during training shows its progress. (#1148)** It logs the image
-  size and batch size at the start, and the images done every 30 seconds.
-### Changed
+- **LibreYOLO26 prediction.** `predict()` works on a model created without a
+  checkpoint and after `load_pretrained()`. (#1149, #1156)
+- **Invalid boxes.** LibreYOLO26 discards boxes with non-finite coordinates
+  before non-maximum suppression in detection, segmentation and pose, including
+  exported models. One invalid box could suppress valid detections. (#1150, #1153)
+- **Mask summaries.** `summary()` and `to_json()` trace mask outlines once per
+  call, preserving the output rows. (#1136)
+- **Pose tracking.** Saved and displayed tracking videos include skeletons. (#1137)
+- **Ensemble plotting.** Results from PIL images and NumPy arrays retain the
+  source image for `plot()`. (#1138)
 
-- **`train(imgsz=...)` sets every size of U-Net, DDRNet and PP-LiteSeg. (#1148)** It only
-  changed the training crop: validation and `predict()` stayed at the Cityscapes size
-  (1024x2048 for U-Net and DDRNet). Without `imgsz` nothing changes.
+### Tests and maintenance
+
+- Development PRs select affected unit tests. Pushes to `dev` and release PRs
+  still run the full three-platform unit suite. (#1159)
+- Test fixes cover PyTorch builds without TorchScript tracing, the PicoSAM3
+  export comparison, distributed test shutdown and Windows CPU compatibility.
+  (#1151, #1154, #1157, #1159, #1161)
+- The dev nightly workflow uses `pyproject.toml` for its uv cache. The PP-LiteSeg
+  resume test loads its checkpoint, and LibreYOLO26 export tests compare images
+  at matching input sizes. (#1162)
+- Updated the English and Chinese introductions and the package description. (#1160)
+
+### Contributors
+
+- Beehtrix improved PyTorch test compatibility.
+- datell1357 added semantic validation progress.
+- Panyapat Wongdee improved mask summaries, pose tracking and ensemble plotting.
+- Rohit Rao fixed invalid box handling and stabilized the PicoSAM3 export comparison.
+- Xuban Ceccon improved training, prediction, semantic image sizing, CI and documentation.
+
+### Stats
+
+Since v1.10.0, 50 commits changed 58 files, adding 1,808 lines, removing 367
+and introducing two new unit test modules.
+
+```bash
+pip install --upgrade libreyolo
+```
 
 ## [1.10.0] - 2026-12-28
 
@@ -98,16 +136,6 @@ This release adds LibreYOLO26, our own YOLO family, for detection, segmentation,
   `tiling=True` now also raises `ValueError` for panoptic, restore, matte, and
   OCR models, which failed while merging tiles, and for every segmentation
   family; some, such as EC and LoopDVR, returned boxes without masks.
-- LibreYOLO26 keeps its dataloader workers between epochs, and its optimizer runs as one
-  recorded GPU program on a single NVIDIA GPU, with the same results. On Windows an epoch
-  takes less than half the time on small datasets.
-- Training warns when it runs on the CPU because no GPU was found, and says how to get
-  PyTorch with CUDA. On Windows, pip installs a PyTorch without it.
-
-### Fixed
-
-- Pose models return empty `keypoints` when a photo has no people, not `None`, so
-  `result.keypoints.xy` works on every frame of a video.
 
 ### Contributors
 
