@@ -28,6 +28,31 @@ def _bare_tensorrt_backend(
     return backend
 
 
+def test_tensorrt_waits_for_input_copy_before_execution(monkeypatch):
+    from unittest.mock import Mock
+
+    backend = _bare_tensorrt_backend("model.engine")
+    backend._current_batch = 1
+    backend._dynamic_batch = False
+    backend.input_name = "images"
+    backend.output_names = []
+    backend.inputs = {"images": Mock()}
+    backend.stream = Mock()
+    backend.context = Mock()
+    producer = object()
+    monkeypatch.setattr(torch.Tensor, "cuda", lambda self: self)
+    monkeypatch.setattr(torch.cuda, "current_stream", lambda: producer)
+
+    events = []
+    backend.inputs["images"].copy_.side_effect = lambda x: events.append("copy")
+    backend.stream.wait_stream.side_effect = lambda stream: events.append(("wait", stream))
+    backend.context.execute_async_v3.side_effect = lambda handle: events.append("execute")
+
+    backend._infer(np.ones((1, 3, 4, 4), dtype=np.float32))
+
+    assert events == ["copy", ("wait", producer), "execute"]
+
+
 @pytest.mark.parametrize(
     ("path", "family"),
     [
