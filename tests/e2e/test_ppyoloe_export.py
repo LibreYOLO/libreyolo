@@ -3,7 +3,8 @@
 Every advertised row in ``docs/export_support.md`` is executed here rather than
 inferred from an ONNX success: TorchScript, ONNX, OpenVINO and a real TensorRT
 engine build each run through ``LibreYOLO(artifact)`` and are compared to eager
-PyTorch on batch 1 and batch 2.
+PyTorch on batch 1 and batch 2. ExecuTorch and NCNN run at fixed batch 1, with
+a two-input signal check and a 4-class head.
 """
 
 from __future__ import annotations
@@ -183,6 +184,181 @@ def test_openvino_parity(tmp_path, parkour_fixture_image):
     assert backend.model_family == "ppyoloe"
     _assert_raw_parity(model, backend, parkour_fixture_image, box_atol=5.0, score_atol=1e-2)
     _assert_public_parity(model, backend, parkour_fixture_image, box_atol=0.5, score_atol=1e-3)
+
+
+_EDGE_SUFFIX = {"executorch": ".pte", "ncnn": "_ncnn"}
+# ONNX's box tolerance. Scores measured about 4e-6 on x86 CPU; 5e-5 leaves room
+# for other SIMD kernels and is still 200x tighter than OpenVINO's raw 1e-2.
+EDGE_BOX_ATOL = 1e-2
+EDGE_SCORE_ATOL = 5e-5
+
+
+def _require_edge(fmt, monkeypatch):
+    if fmt == "executorch":
+        from .test_executorch import _require_executorch
+
+        _require_executorch(monkeypatch)
+    else:
+        pytest.importorskip("pnnx")
+        pytest.importorskip("ncnn")
+
+
+def _export_edge(model, tmp_path, fmt, name="LibrePPYOLOEs"):
+    # Not _export: it would write LibrePPYOLOEs.executorch, which does not
+    # reload, and these runtimes take a fixed batch 1 graph.
+    return model.export(
+        format=fmt,
+        output_path=str(tmp_path / f"{name}{_EDGE_SUFFIX[fmt]}"),
+        imgsz=IMGSZ,
+        batch=1,
+        dynamic=False,
+        half=False,
+        simplify=False,
+    )
+
+
+def _assert_signal_margin(model, backend, fmt):
+    """Two random inputs must move each output far more than the conversion error.
+
+    As in tests/e2e/test_executorch.py (max-abs, 100x) and
+    tests/e2e/test_ncnn_round18.py (RMS, 20x): the signal is the runtime's own
+    output change, the error its distance from the reference.
+    """
+    from libreyolo.export.exporter import ExecuTorchExporter, NcnnExporter
+
+    if fmt == "executorch":
+        exporter, margin = ExecuTorchExporter(model), 100.0
+
+        def size(a):
+            return float(np.max(np.abs(a)))
+    else:
+        exporter, margin = NcnnExporter(model), 20.0
+
+        def size(a):
+            return float(np.sqrt(np.mean(np.square(a.astype(np.float64)))))
+
+    inputs = [
+        torch.rand(1, 3, IMGSZ, IMGSZ, generator=torch.Generator().manual_seed(seed))
+        for seed in (21, 22)
+    ]
+    with (
+        exporter._model_context(
+            torch.device("cpu"), False, False, 1, (IMGSZ, IMGSZ)
+        ) as (wrapped, _),
+        torch.no_grad(),
+    ):
+        want = [_split_outputs([o.numpy() for o in wrapped(x)]) for x in inputs]
+    got = [_split_outputs(backend._run_inference(x.numpy())) for x in inputs]
+    for index in range(2):  # boxes, then scores
+        assert size(want[0][index] - want[1][index]) > 1e-8
+        signal = size(got[0][index] - got[1][index])
+        error = max(size(got[k][index] - want[k][index]) for k in range(2))
+        assert signal > margin * max(error, 1e-12)
+
+
+def _run_edge_parity(tmp_path, monkeypatch, image, fmt):
+    from libreyolo import LibreYOLO
+
+    _require_edge(fmt, monkeypatch)
+    weights = require_test_weights(WEIGHTS, expected_family="ppyoloe")
+    model = _native(weights)
+    backend = LibreYOLO(str(_export_edge(model, tmp_path, fmt)), device="cpu")
+
+    assert backend.model_family == "ppyoloe"
+    assert backend.task == "detect"
+    assert backend.imgsz == IMGSZ
+    assert backend.names == model.names
+    _assert_raw_parity(
+        model,
+        backend,
+        image,
+        box_atol=EDGE_BOX_ATOL,
+        score_atol=EDGE_SCORE_ATOL,
+        batches=(1,),
+    )
+    _assert_public_parity(
+        model, backend, image, box_atol=EDGE_BOX_ATOL, score_atol=EDGE_SCORE_ATOL
+    )
+    _assert_signal_margin(model, backend, fmt)
+
+
+@pytest.mark.extended_backend
+@pytest.mark.network
+@pytest.mark.executorch
+def test_executorch_parity(tmp_path, monkeypatch, parkour_fixture_image):
+    _run_edge_parity(tmp_path, monkeypatch, parkour_fixture_image, "executorch")
+
+
+@pytest.mark.extended_backend
+@pytest.mark.network
+@pytest.mark.ncnn
+def test_ncnn_parity(tmp_path, monkeypatch, parkour_fixture_image):
+    _run_edge_parity(tmp_path, monkeypatch, parkour_fixture_image, "ncnn")
+
+
+def _four_class(weights):
+    """The published head sliced to COCO classes 0-3.
+
+    With 4 classes boxes and scores share the (1, A, 4) shape, which NCNN once
+    returned in the wrong order (#1141).
+    """
+    from libreyolo import LibrePPYOLOE
+
+    full = _native(weights)
+    small = LibrePPYOLOE(None, size="s", nb_classes=4, device="cpu")
+    small.model.load_state_dict(
+        {
+            key: value[:4] if key.startswith("head.pred_cls.") else value
+            for key, value in full.model.state_dict().items()
+        }
+    )
+    small.model.eval()
+    small.names = {i: full.names[i] for i in range(4)}
+    return small
+
+
+@pytest.mark.extended_backend
+@pytest.mark.network
+@pytest.mark.parametrize(
+    "fmt",
+    [
+        pytest.param("executorch", marks=pytest.mark.executorch),
+        pytest.param("ncnn", marks=pytest.mark.ncnn),
+    ],
+)
+def test_four_class_edge_parity(tmp_path, monkeypatch, parkour_fixture_image, fmt):
+    from libreyolo import LibreYOLO
+
+    _require_edge(fmt, monkeypatch)
+    weights = require_test_weights(WEIGHTS, expected_family="ppyoloe")
+    model = _four_class(weights)
+    backend = LibreYOLO(
+        str(_export_edge(model, tmp_path, fmt, "LibrePPYOLOEs_nc4")), device="cpu"
+    )
+    assert backend.names == model.names
+
+    # _split_outputs cannot tell (1, A, 4) boxes from scores, so compare in
+    # the eager order: boxes, then scores.
+    x = _raw_probe(parkour_fixture_image, 1)
+    want_boxes, want_scores = _eager(model, x)
+    outputs = backend._run_inference(x.numpy())
+    assert len(outputs) == 2
+    got_boxes, got_scores = (np.asarray(o) for o in outputs)
+    assert got_boxes.shape == want_boxes.shape
+    assert got_scores.shape == want_scores.shape
+    assert np.abs(got_scores - want_scores).max() <= EDGE_SCORE_ATOL
+    keep = want_scores.max(axis=-1) > RAW_BOX_SCORE_FLOOR
+    # Four classes leave fewer confident anchors than the 100 the 80-class
+    # probe needs (98 on this image).
+    assert keep.sum() > 50, "probe carries too little signal to gate on"
+    assert np.abs(got_boxes[keep] - want_boxes[keep]).max() <= EDGE_BOX_ATOL
+    _assert_public_parity(
+        model,
+        backend,
+        parkour_fixture_image,
+        box_atol=EDGE_BOX_ATOL,
+        score_atol=EDGE_SCORE_ATOL,
+    )
 
 
 @pytest.mark.tensorrt

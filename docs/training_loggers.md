@@ -32,7 +32,7 @@ from libreyolo.training import TrainEpochEvent
 def on_epoch(e: TrainEpochEvent):
     print(f"epoch {e.epoch}/{e.total_epochs} loss={e.train_loss:.4f}")
 
-model = LibreYOLO("LibreYOLO9s.pt")
+model = LibreYOLO("LibreYOLO26s.pt")
 model.train(data="coco8.yaml", epochs=10, callbacks=on_epoch)
 ```
 
@@ -238,7 +238,7 @@ log_checkpoints=False)` — project falls back to `WANDB_PROJECT`, then
 `"libreyolo"`. The resolved config becomes the run config;
 `log_checkpoints=True` uploads `weights/best.pt` as a model artifact.
 
-Run names default to `<family><size>-<task>` (e.g. `yolo9s-detect`).
+Run names default to `<family><size>-<task>` (e.g. `libreyolo26s-detect`).
 
 ### Comet
 

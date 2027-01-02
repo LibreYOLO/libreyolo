@@ -44,6 +44,7 @@ from ...utils.serialization import (
     wrap_libreyolo_checkpoint,
 )
 from ..base.model import BaseModel
+from ..base.semantic_canvas import SemanticCanvasMixin
 from .convert import (
     IMAGENET_BACKBONES,
     UPSTREAM_LICENSE_URL,
@@ -120,7 +121,7 @@ def preprocess_numpy(
     return np.ascontiguousarray(arr.transpose(2, 0, 1), dtype=np.float32), 1.0
 
 
-class LibreDDRNet(BaseModel):
+class LibreDDRNet(SemanticCanvasMixin, BaseModel):
     """DDRNet-23-slim / DDRNet-23 / DDRNet-39 for dense semantic segmentation."""
 
     FAMILY: ClassVar[str] = "ddrnet"
@@ -286,15 +287,8 @@ class LibreDDRNet(BaseModel):
     def semantic_scale_jitter(self) -> tuple[float, float]:
         return tuple(SIZE_CONFIGS[self.size]["rescale_range"])
 
-    @property
-    def semantic_train_imgsz(self) -> tuple[int, int]:
-        """Source train crop (1024x1024)."""
+    def _recipe_train_crop(self) -> tuple[int, int]:
         return tuple(SIZE_CONFIGS[self.size]["train_crop"])
-
-    @property
-    def semantic_val_imgsz(self) -> tuple[int, int]:
-        """Whole-frame evaluation canvas (1024x2048), not the train crop."""
-        return tuple(SIZE_CONFIGS[self.size]["imgsz"])
 
     def _prepare_scratch_init(self) -> None:
         for key in _WEIGHT_METADATA_KEYS:
@@ -626,19 +620,24 @@ class LibreDDRNet(BaseModel):
         A model built without a checkpoint first loads the official ImageNet
         backbone (downloaded once into ``weights/``), as the upstream recipe
         does; ``pretrained=False`` trains from random initialization instead.
+
+        ``imgsz`` sets the size for training, validation and later inference.
+        Left out, it trains on 1024x1024 crops and validates at 1024x2048.
         """
         from .trainer import DDRNetTrainer
 
         if not resume:
             self._maybe_init_imagenet_backbone()
 
-        train_imgsz = imgsz if imgsz is not None else self.semantic_train_imgsz
+        train_imgsz = imgsz if imgsz is not None else kwargs.pop("_resume_crop", self.semantic_train_imgsz)
         train_h, train_w = _input_size_hw(train_imgsz)
         if train_h % STRIDE or train_w % STRIDE:
             raise ValueError(
                 f"DDRNet training imgsz={train_imgsz!r} must have both sides "
                 f"divisible by {STRIDE}."
             )
+        if imgsz is not None and not resume:
+            self.input_size = (train_h, train_w)
 
         train_kwargs = dict(
             data=data,
@@ -663,6 +662,7 @@ class LibreDDRNet(BaseModel):
         trainer = DDRNetTrainer(
             model=self.model,
             wrapper_model=self,
+            resume_imgsz=imgsz,
             callbacks=callbacks,
             loggers=loggers,
             **train_kwargs,

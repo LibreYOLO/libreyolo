@@ -31,6 +31,7 @@ from .base import (
     _imgsz_hw,
     _read_metadata_imgsz,
     _read_pose_metadata,
+    classify_eval_kwargs,
 )
 
 logger = logging.getLogger(__name__)
@@ -169,6 +170,7 @@ class CoreMLBackend(BaseBackend):
             letterbox_pad=meta.get("letterbox_pad"),
             channels=meta.get("channels"),
             **pose_metadata,
+            **(classify_eval_kwargs(meta) if resolved_task == "classify" else {}),
         )
 
     @staticmethod
@@ -319,6 +321,20 @@ class CoreMLBackend(BaseBackend):
             padded = Image.new("RGB", (input_w, input_h), (114, 114, 114))
             padded.paste(resized, (0, 0))
             chw = np.array(padded).transpose(2, 0, 1).astype(np.float32)
+        elif family == "libreyolo26" and self.task == "classify":
+            from ..data.augment.classify import build_classify_transforms
+
+            transform = build_classify_transforms(
+                input_h, augment=False, crop_pct=self.crop_pct,
+                interpolation=self.interpolation, mean=(0, 0, 0), std=(1, 1, 1),
+            )
+            return (transform(img) * 255).unsqueeze(0), original_img, original_size, 1.0
+        elif family == "libreyolo26":
+            from ..preprocess.libreyolo26 import letterbox
+
+            padded = letterbox(np.asarray(img), (input_h, input_w))
+            chw = padded.transpose(2, 0, 1).astype(np.float32)
+            ratio = 1.0
         elif family in _YOLO9_FAMILIES:
             # Same letterbox as the .pt (pad placement from export metadata).
             padded, ratio, _dx, _dy = apply_letterbox_hwc(
@@ -440,11 +456,14 @@ class CoreMLBackend(BaseBackend):
         """
         family = (self.model_family or "").lower()
         is_3ch_batch = input_tensor.ndim == 4 and input_tensor.shape[1] == 3
-        if family in _YOLO9_FAMILIES or family == "rtdetr":
+        classifier = family == "libreyolo26" and self.task == "classify"
+        if family in _YOLO9_FAMILIES or family == "rtdetr" or (
+            family == "libreyolo26" and not classifier
+        ):
             input_tensor = input_tensor * 255.0
         elif family == "yolox" and is_3ch_batch:
             input_tensor = input_tensor[:, [2, 1, 0], :, :]
-        elif family == "rfdetr" and is_3ch_batch:
+        elif (family == "rfdetr" or classifier) and is_3ch_batch:
             if isinstance(input_tensor, torch.Tensor):
                 mean = torch.tensor(
                     IMAGENET_MEAN,

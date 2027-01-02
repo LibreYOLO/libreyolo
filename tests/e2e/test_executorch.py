@@ -196,7 +196,7 @@ def _assert_public_task_parity(case, native, runtime, image, imgsz):
         )
     )
 
-    if case in {"convnext_classify", "dinov2_classify"}:
+    if case in {"convnext_classify", "convnextv2_classify", "dinov2_classify"}:
         expected_probs = expected.probs.data.detach().float().cpu()
         actual_probs = actual.probs.data.detach().float().cpu()
         cosine = torch.nn.functional.cosine_similarity(
@@ -379,6 +379,14 @@ def _strengthen_rfdetr_obb_fixture(model) -> None:
         angle_head = model.model.model.angle_embed.layers[-1]
         torch.nn.init.uniform_(angle_head.weight, -0.02, 0.02)
         torch.nn.init.uniform_(angle_head.bias, -0.02, 0.02)
+
+
+def _strengthen_convnextv2_fixture(model) -> None:
+    """Make the zero-initialized GRN parameters nonzero so GRN is not a no-op."""
+    with torch.no_grad():
+        for name, parameter in model.model.named_parameters():
+            if name.endswith(("grn.gamma", "grn.beta")):
+                parameter.normal_(std=0.1)
 
 
 @pytest.mark.parametrize(
@@ -807,6 +815,7 @@ def test_additional_detection_raw_parity(tmp_path, monkeypatch, family):
     ("case", "imgsz"),
     [
         ("convnext_classify", 64),
+        pytest.param("convnextv2_classify", 64, marks=pytest.mark.convnextv2),
         ("dinov2_classify", 224),
         ("depth_anything3_depth", 56),
         ("nafnet_restore", 64),
@@ -842,6 +851,7 @@ def test_additional_task_raw_parity(tmp_path, monkeypatch, case, imgsz):
 
     from libreyolo import (
         LibreConvNeXt,
+        LibreConvNeXtV2,
         LibreDepthAnything3,
         LibreDINOv2,
         LibreEC,
@@ -860,6 +870,9 @@ def test_additional_task_raw_parity(tmp_path, monkeypatch, case, imgsz):
     constructors = {
         "convnext_classify": lambda: LibreConvNeXt(
             None, size="t", nb_classes=3, device="cpu"
+        ),
+        "convnextv2_classify": lambda: LibreConvNeXtV2(
+            None, size="atto", nb_classes=3, device="cpu"
         ),
         "dinov2_classify": lambda: LibreDINOv2(
             None, size="n", task="classify", nb_classes=3, device="cpu"
@@ -914,6 +927,8 @@ def test_additional_task_raw_parity(tmp_path, monkeypatch, case, imgsz):
         _strengthen_yolonas_pose_fixture(model)
     elif case == "rfdetr_obb":
         _strengthen_rfdetr_obb_fixture(model)
+    elif case == "convnextv2_classify":
+        _strengthen_convnextv2_fixture(model)
     model.model.eval()
     first = torch.rand(
         1,

@@ -1,0 +1,51 @@
+name: Unit tests setup
+description: Installs LibreYOLO for the unit tests
+
+inputs:
+  extras:
+    description: >
+      Optional dependencies. Tests that miss onnx skip silently, and the LibreCLIP
+      tokenizer tests fail without clip (ftfy and regex).
+    default: rfdetr,onnx,clip
+  code-map:
+    description: >
+      Record which functions each test file runs (tools/ci/code_map.py). This takes
+      Python 3.12, here with the package versions that Python 3.10 gets.
+    default: "false"
+
+runs:
+  using: composite
+  steps:
+    # Some Windows runners announce AMX but crash on it (0xc000001d), which kills
+    # every test that multiplies bfloat16 matrices on the CPU.
+    - if: runner.os == 'Windows'
+      shell: bash
+      run: echo "ONEDNN_MAX_CPU_ISA=AVX512_CORE_BF16" >> "$GITHUB_ENV"
+
+    - uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.code-map == 'true' && '3.12' || '3.10' }}
+
+    - uses: astral-sh/setup-uv@v4
+      with:
+        enable-cache: true
+        cache-dependency-glob: "pyproject.toml"
+
+    - shell: bash
+      env:
+        EXTRAS: ${{ inputs.extras }}
+        CODE_MAP: ${{ inputs.code-map }}
+        INSTALL: --no-sources --torch-backend cpu --group dev
+      run: |
+        uv venv
+        if [ "$CODE_MAP" = true ]; then
+          uv pip compile pyproject.toml --python-version 3.10 $INSTALL --extra ${EXTRAS//,/ --extra } -q -o versions.txt
+          INSTALL="$INSTALL --constraint versions.txt"
+        fi
+        uv pip install $INSTALL -e ".[$EXTRAS]"
+        if [ "$CODE_MAP" = true ]; then
+          uv run --no-sync python tools/ci/code_map.py install
+          echo "PYTHONPATH=tools/ci" >> "$GITHUB_ENV"
+          echo "CODE_MAP_DIR=$PWD/code-map" >> "$GITHUB_ENV"
+          echo "PYTEST_ADDOPTS=-p code_map" >> "$GITHUB_ENV"
+        fi

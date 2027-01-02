@@ -1,5 +1,6 @@
-"""Training refuses a dataset YAML whose nc disagrees with names (#1083) or
-whose names keys are not the class ids 0..N-1 (#1098).
+"""Training refuses a dataset YAML whose nc disagrees with names (#1083),
+whose names keys are not the class ids 0..N-1 (#1098), or whose nc is not a
+class count even without names (#1145).
 
 The checks live in ``load_data_config``; these tests cover the train() paths
 of the flagship families: the error surfaces as ``ValueError`` (not the
@@ -30,6 +31,9 @@ BAD_CLASS_FIELDS = [
         r"missing \[1\], unexpected \[2\]",
         id="sparse-names",
     ),
+    # Without names, an invalid nc used to reach train() (#1145).
+    pytest.param({"nc": 2.5}, r"not a whole number of classes", id="nc-fraction"),
+    pytest.param({"nc": 0}, r"nc=0 and no 'names' list;", id="nc-zero"),
 ]
 
 

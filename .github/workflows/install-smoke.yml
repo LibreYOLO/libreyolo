@@ -26,7 +26,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # PRs to dev check Linux. macOS and Windows follow once they are in dev.
+        os: ${{ fromJSON(github.event_name == 'pull_request' && github.base_ref == 'dev' && '["ubuntu-latest"]' || '["ubuntu-latest", "macos-latest", "windows-latest"]') }}
         python-version: ["3.10"]
 
     steps:

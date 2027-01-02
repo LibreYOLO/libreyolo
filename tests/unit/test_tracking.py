@@ -708,6 +708,47 @@ class TestTrackImageSequences:
         assert len(results) == 3
         assert output_path.exists()
 
+    @pytest.mark.parametrize("task", ["detect", "segment", "pose"])
+    def test_saved_frames_match_plot(self, tmp_path, monkeypatch, task):
+        """The saved video shows what plot() shows, the skeleton included."""
+        pytest.importorskip("cv2", reason="opencv-python required for video tests")
+        from libreyolo.utils.results import Keypoints
+        from libreyolo.utils.video import VideoWriter
+
+        def predict(image, **kwargs):
+            result = _make_results([[10, 10, 50, 50]], [0.9], [0])
+            result.orig_shape = (64, 64)
+            if task == "segment":
+                masks = torch.zeros(1, 64, 64)
+                masks[0, 20:40, 20:40] = 1
+                result.masks = Masks(masks, (64, 64))
+            if task == "pose":
+                keypoints = torch.full((1, 17, 3), 30.0)
+                keypoints[0, 5, :2] = 15.0
+                result.keypoints = Keypoints(keypoints, (64, 64))
+            result.orig_img = image
+            return result
+
+        frames = []
+        monkeypatch.setattr(
+            VideoWriter, "write_frame", lambda self, frame: frames.append(frame)
+        )
+        model = _StubTrackModel()
+        model._runner_instance = predict
+
+        results = list(
+            BaseModel.track(
+                model,
+                _make_frames(2, size=(64, 64)),
+                save=True,
+                output_path=str(tmp_path / "tracked.mp4"),
+            )
+        )
+
+        assert len(frames) == 2
+        for frame, result in zip(frames, results):
+            np.testing.assert_array_equal(frame, result.plot())
+
     def test_save_rejects_images_with_changed_dimensions(self, tmp_path):
         pytest.importorskip("cv2", reason="opencv-python required for video tests")
         model = _StubTrackModel()

@@ -16,7 +16,13 @@ import numpy as np
 
 from ..tasks import normalize_supported_tasks, normalize_task, resolve_task
 from ..utils.serialization import warn_on_metadata_schema_version
-from .base import BaseBackend, ImageSize, _read_metadata_imgsz
+from .base import (
+    BaseBackend,
+    ImageSize,
+    _read_metadata_imgsz,
+    _read_pose_metadata,
+    classify_eval_kwargs,
+)
 
 
 def import_mnn(purpose: str):
@@ -48,6 +54,7 @@ def import_mnn(purpose: str):
 logger = logging.getLogger(__name__)
 
 _SUPPORTED_FAMILIES = {
+    "libreyolo26",
     "yolo9",
     "rfdetr",
     "yolo9_e2e",
@@ -153,9 +160,17 @@ class MNNBackend(BaseBackend):
             default_task=default_task,
             supported_tasks=supported_tasks,
         )
-        if resolved_task != "detect":
+        # Older sidecars list the whole family, but the graph has one head.
+        if resolved_task != metadata_task:
             raise ValueError(
-                f"MNN v1 supports detection exports only, got task={resolved_task!r}."
+                f"MNN graph was exported for {metadata_task!r}, got task={resolved_task!r}."
+            )
+        if resolved_task != "detect" and not (
+            model_family == "libreyolo26"
+            and resolved_task in {"segment", "pose", "obb", "classify"}
+        ):
+            raise ValueError(
+                f"MNN v1 does not support {model_family} task={resolved_task!r}."
             )
 
         input_names = _required_string_list(metadata, "mnn_input_names")
@@ -247,10 +262,12 @@ class MNNBackend(BaseBackend):
             names=names,
             model_size=model_size,
             task=resolved_task,
-            supported_tasks=supported_tasks,
-            default_task=default_task,
+            supported_tasks=(metadata_task,),
+            default_task=metadata_task,
             letterbox_pad=metadata.get("letterbox_pad"),
             channels=metadata.get("channels"),
+            **(classify_eval_kwargs(metadata) if resolved_task == "classify" else {}),
+            **(_read_pose_metadata(metadata) if resolved_task == "pose" else {}),
         )
 
     def _resolve_predict_imgsz(self, imgsz: ImageSize | None = None) -> ImageSize:

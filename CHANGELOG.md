@@ -5,6 +5,116 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
+## [1.10.1] - 2027-01-02
+
+This patch makes LibreYOLO26n the default for CLI prediction, tracking and
+training. It also speeds up LibreYOLO26 training and fixes how three semantic
+segmentation models use `imgsz`. Check the validation resolution before
+comparing mIoU across runs.
+
+### Added
+
+- **LibreYOLO26 exports.** TFLite (LiteRT), ExecuTorch and MNN support detection,
+  segmentation, pose, oriented boxes and classification. Paddle supports detection,
+  segmentation and classification. These exports use FP32 and fixed inputs. (#1179)
+- **Core ML.** `model.export(format="coreml")` creates a fixed-size `.mlpackage`
+  for all five LibreYOLO26 tasks. Detection returns boxes and class scores before
+  NMS. Conversion was checked for all tasks. Apple runtime inference is unverified. (#1179)
+- **Pose results.** `Results.summary()`, `to_json()` and CLI JSON output include
+  keypoint coordinates and visibility when available. (#1135, #1177)
+
+### Changed
+
+- **Dataset YAML.** Without `names`, supply a positive whole number for `nc`.
+  Invalid class counts now raise `ValueError`. (#1145, #1176)
+- **Export validation.** ConvNeXt V2 classification passed NCNN, OpenVINO and
+  ExecuTorch comparisons. PP-YOLOE detection passed NCNN and ExecuTorch. YOLOX-t
+  at 416 and YOLOX-s at 640 passed Paddle comparisons. YOLOX-n still differs on
+  near-black inputs. (#1178, #1180, #1181)
+
+- **Default model.** Without a model argument, `libreyolo predict`, `track` and
+  `train` now use `libreyolo26-n`. Pass `model=yolox-s` to keep the previous
+  default. The profiler, web UI and suggested boxes in `libreyolo label` also
+  default to LibreYOLO26n. (#1171)
+- **Semantic segmentation.** For U-Net, DDRNet and PP-LiteSeg, an explicit
+  `train(imgsz=...)` now sets the training crop, validation resolution and default
+  prediction size saved in the checkpoint. This also applies when resuming with
+  an explicit size that matches the saved crop. Omit it to keep each model's
+  original recipe on a fresh run. The CLI respects model defaults for omitted
+  U-Net and DDRNet training options. (#1148, #1158, #1167)
+- **Empty pose results.** When no objects are detected, the shared PyTorch and
+  exported result builders return empty keypoints shaped `(0, K, 3)`. Use
+  `len(result) == 0` to check for an empty frame. (#1146)
+- **LibreYOLO26 training.** Training reuses data loader workers between epochs.
+  The default optimizer batches matching Muon updates across parameter groups
+  and can use a CUDA graph for orthogonalization on a single NVIDIA GPU.
+  Training continues if capture fails. (#1146)
+- **Training feedback.** Automatic CPU fallback now emits a warning. During
+  training, semantic validation reports the image and batch sizes and
+  periodically logs progress. (#1146, #1155)
+
+### Fixed
+
+- **LibreDoctor.** `balance.class_zero_instances` checks only named classes,
+  avoiding a scan over every ID up to a large `nc`. (#1139, #1176)
+- **INT8 exports.** The log, ONNX metadata and DeepStream configuration report
+  the correct precision for models quantized with `quantize()`. (#1168, #1175)
+
+- **NCNN detection.** YOLO-NAS and PP-YOLOE now use PNNX output names to
+  distinguish boxes from scores when there are four classes. Existing exports
+  with standard PNNX names work without re-exporting. (#1141, #1165)
+- **Class names.** When the class count changes without new names, YOLO9 and
+  YOLO-NAS use `class_0`, `class_1`, etc. Keeping the old names could break
+  checkpoint saving or attach the wrong labels. (#1144, #1169)
+- **Profiler.** `profile run` and `profile infer` read the model size from the
+  weights when you omit `--size`. (#1171)
+- **TensorRT inference.** Wait for the new image to finish copying to the GPU
+  before running inference. A delayed copy could return detections from the previous frame. (#1170)
+- **LibreYOLO26 prediction.** `predict()` works on a model created without a
+  checkpoint and after `load_pretrained()`. (#1149, #1156)
+- **Invalid boxes.** LibreYOLO26 discards boxes with non-finite coordinates
+  before non-maximum suppression in detection, segmentation and pose, including
+  exported models. One invalid box could suppress valid detections. (#1150, #1153)
+- **Mask summaries.** `summary()` and `to_json()` trace mask outlines once per
+  call, preserving the output rows. (#1136)
+- **Pose tracking.** Saved and displayed tracking videos include skeletons. (#1137)
+- **Ensemble plotting.** Results from PIL images and NumPy arrays retain the
+  source image for `plot()`. (#1138)
+
+### Tests and maintenance
+
+- Development PRs select affected unit tests. Pushes to `dev` and release PRs
+  still run the full three-platform unit suite. (#1159)
+- Test fixes cover PyTorch builds without TorchScript tracing, the PicoSAM3
+  export comparison, distributed test shutdown and Windows CPU compatibility.
+  (#1151, #1154, #1157, #1159, #1161)
+- The dev nightly workflow uses `pyproject.toml` for its uv cache. The PP-LiteSeg
+  resume test loads its checkpoint, and LibreYOLO26 export tests compare images
+  at matching input sizes. (#1162)
+- The nightly batch comparisons use matching input sizes for LibreYOLO26 and
+  disable cuDNN TF32 for the DEIM comparison. (#1166)
+- Updated the English and Chinese introductions and the package description. (#1160)
+
+### Contributors
+
+- Beehtrix improved PyTorch test compatibility.
+- datell1357 added semantic validation progress.
+- Panyapat Wongdee improved pose JSON, mask summaries, tracking and ensemble plotting.
+- picjul fixed NCNN output order, class names and dataset checks, and validated
+  ConvNeXt V2, PP-YOLOE and YOLOX exports.
+- tinfoil-knight corrected INT8 export precision labels.
+- Rohit Rao fixed invalid box handling and stabilized the PicoSAM3 export comparison.
+- Xuban Ceccon improved training, prediction, semantic image sizing, CI and documentation.
+
+### Stats
+
+From v1.10.0 through `dev` at `ad185209`, 85 commits changed 130 files,
+adding 3,139 lines, removing 614 and introducing two new unit test modules.
+
+```bash
+pip install --upgrade libreyolo
+```
+
 ## [1.10.0] - 2026-12-28
 
 This release adds LibreYOLO26, our own YOLO family, for detection, segmentation, pose, oriented boxes and classification, in five sizes and with Apache-2.0 weights. Video prediction now honours `tiling=True` and `augment=True`. Nothing was removed. See `docs/upgrading.md` for the calls that behave differently.
@@ -20,7 +130,8 @@ This release adds LibreYOLO26, our own YOLO family, for detection, segmentation,
     56.0 (`l`), 57.7 (`xl`).
   - All five tasks train. `train()` uses the settings behind the RF100-VL scores of
     the LibreYOLO26 repository, with a Muon and AdamW optimizer (`optimizer="muadamw"`).
-  - `train(pretrained="LibreYOLO26m-obj365.pt")` starts any task from a detector, for
+  - `train(pretrained="LibreYOLO26m-obj365.pt")` starts any task from a detector
+    (not classification in size `s`, which has another backbone), for
     example `LibreYOLO26(size="m", task="obb")` for oriented boxes on your own classes.
   - Training without loading any weights logs a warning, because it starts from random
     weights.

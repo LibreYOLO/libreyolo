@@ -15,7 +15,7 @@ Most of this page covers **training** (`model.train(profile=True)` /
 ```python
 from libreyolo import LibreYOLO
 
-model = LibreYOLO("LibreYOLO9t.pt", size="t")
+model = LibreYOLO("LibreYOLO26n.pt", size="n")
 model.train(data="coco1000", profile=True)
 ```
 
@@ -120,8 +120,8 @@ inspect the trace at any abstraction level. Each command writes results to
 stdout and supports `--json`.
 
 ```
-libreyolo profile run     coco128 --weights LibreYOLO9t.pt --size t [--repeat 3 --warmup 5 --steps 20]
-libreyolo profile infer   img_or_dir --weights LibreYOLO9t.pt --size t [--batch 1 --half --runs 100]
+libreyolo profile run     coco128 --weights LibreYOLO26n.pt [--repeat 3 --warmup 5 --steps 20]
+libreyolo profile infer   img_or_dir --weights LibreYOLO26n.pt [--batch 1 --half --runs 100]
 libreyolo profile summary <profile.json>          # util, verdict, host overhead, kernel mix, top kernels
 libreyolo profile get     <profile.json> <field>  # ONE metric (img_per_s, forward_gpu_ms, host_overhead_ms, ...)
 libreyolo profile phases  <profile.json>          # per-phase gpu/wall ms + kernel & op counts
@@ -166,7 +166,7 @@ emits the **same `profile.json`**, so every lens above (`summary`, `get`,
 `kernels`, `ops`, `phases`, `compare`) works on inference profiles unchanged.
 
 ```
-libreyolo profile infer path/to/img.jpg --weights LibreYOLO9t.pt --size t --batch 1
+libreyolo profile infer path/to/img.jpg --weights LibreYOLO26n.pt --batch 1
 ```
 
 Source defaults to a bundled sample image (so it runs standalone). It reports

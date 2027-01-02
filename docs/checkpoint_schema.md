@@ -14,8 +14,8 @@ Every official LibreYOLO `.pt` checkpoint must contain:
     "model": state_dict,
     "schema_version": "1.0",
     "libreyolo_version": "0.x.y",
-    "model_family": "yolo9",
-    "size": "t",
+    "model_family": "libreyolo26",
+    "size": "n",
     "task": "detect",
     "nc": 80,
     "names": {0: "cat", 1: "dog"},
@@ -28,7 +28,7 @@ Required field meanings:
 - `model`: PyTorch state dict for the model weights.
 - `schema_version`: metadata contract version. v1.0 uses the string `"1.0"`.
 - `libreyolo_version`: LibreYOLO version that produced the checkpoint.
-- `model_family`: registered LibreYOLO family, such as `yolo9`, `rfdetr`,
+- `model_family`: registered LibreYOLO family, such as `libreyolo26`, `rfdetr`,
   `dfine`, or `ec`.
 - `size`: model variant within the family, such as `t`, `s`, `r18`, or `atto`.
 - `task`: canonical task, one of `detect`, `segment`, `semantic`, `panoptic`,
@@ -210,6 +210,8 @@ recognizer) key namespaces. OCR checkpoints additionally include:
 U-Net semantic checkpoints keep the whole-frame evaluation size in
 `imgsz` / `imgsz_h` / `imgsz_w` (2048 / 1024 / 2048). Training checkpoints
 add `train_imgsz_h` / `train_imgsz_w` for the actual training crop.
+After `train(imgsz=...)` both hold that size, and the model reloads at it. The
+same goes for DDRNet and PP-LiteSeg.
 Weight provenance uses optional flat `weight_license`, `weight_license_url`,
 `weight_dataset`, and boolean `weight_commercial_use` fields. Raw imports of
 the official Cityscapes artifact identify it by its pinned SHA-256 and write
@@ -353,8 +355,10 @@ non-FP32 precision. A `.pte` is backend-specific and is not a native PyTorch
 checkpoint.
 
 MNN exports write the flat metadata to a required `<model>.mnn.json` sidecar.
-The v1 contract is CPU, FP32, detection-only, and a fixed NCHW input shape for
-the detector families with explicit MNN support entries. It additionally requires:
+The v1 contract uses CPU, FP32 and a fixed NCHW input shape. LibreYOLO26
+supports detection, segmentation, pose, oriented boxes and classification.
+Its loader reads pose metadata and classification evaluation settings from the
+sidecar. Other supported families remain detection-only. The sidecar also requires:
 
 - `mnn_version`: installed MNN package version used to export.
 - `mnn_backend`: `"cpu"`.
@@ -364,7 +368,7 @@ the detector families with explicit MNN support entries. It additionally require
   order.
 - `mnn_batch`: fixed artifact batch, equal to `mnn_input_shape[0]`.
 
-The loader rejects dynamic, non-FP32, non-detection, unsupported-family, or
+The loader rejects dynamic, non-FP32, unsupported task or family, or
 inconsistent shape metadata. A `.mnn` artifact is backend-specific and is not
 a native PyTorch checkpoint. DEIMv2 converts, reloads, runs, and preserves
 public post-NMS detections in the MNN end-to-end test, but its shared ONNX

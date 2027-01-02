@@ -229,6 +229,59 @@ class TestBalanceChecks:
         (zero,) = findings_for(report, "balance.class_zero_instances")
         assert "bird" in zero.message
 
+    @pytest.mark.parametrize(
+        ("nc", "names", "expected"),
+        [
+            # A large nc next to few names lists only the names (#1139).
+            ("1000", ["cat", "dog"], ["dog"]),
+            (1000, ["cat", "dog"], ["dog"]),
+            # Negative ids and ids without a name are not listed.
+            (3, {-1: "neg", 0: "cat", 1: "dog"}, ["dog"]),
+            (3, {0: "cat", 2: "bird"}, ["bird"]),
+            # Names past nc are not listed either.
+            (2, ["cat", "dog", "bird"], ["dog"]),
+        ],
+        ids=["string-nc", "int-nc", "negative-id", "gap", "names-past-nc"],
+    )
+    def test_zero_instances_lists_only_named_classes(
+        self, make_dataset, nc, names, expected
+    ):
+        ds = make_dataset()
+        ds.set_yaml(nc=nc, names=names)
+        ds.sample("train", "a.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        ds.sample("val", "c.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        report = run_fast(ds)
+        (zero,) = findings_for(report, "balance.class_zero_instances")
+        assert zero.count == len(expected)
+        assert zero.details == {"classes": expected}
+
+    def test_zero_instances_sorted_and_truncated(self, make_dataset):
+        # Written by hand: yaml.safe_dump would sort the names keys.
+        ds = make_dataset()
+        keys = (11, 3, 0, 10, 2, 1, 4, 5, 6, 7, 8, 9)
+        names = ", ".join(f"{i}: a{i}" for i in keys)
+        ds.yaml_path.write_text(
+            f"path: {ds.root.as_posix()}\ntrain: images/train\nval: images/val\n"
+            f"nc: '1000'\nnames: {{{names}}}\n"
+        )
+        ds.sample("train", "a.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        ds.sample("val", "c.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        (zero,) = findings_for(run_fast(ds), "balance.class_zero_instances")
+        assert zero.count == 11
+        assert zero.details == {"classes": [f"a{i}" for i in range(1, 12)]}
+        assert "a10..." in zero.message
+        assert "a11" not in zero.message
+
+    def test_zero_instances_skipped_without_names(self, make_dataset):
+        # config.missing_names already reports a YAML without names (#1139).
+        ds = make_dataset(nc=3, names=["cat", "dog", "bird"])
+        ds.set_yaml(names=None)
+        ds.sample("train", "a.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        ds.sample("val", "c.jpg", boxes="0 0.5 0.5 0.2 0.2\n")
+        report = run_fast(ds)
+        assert "config.missing_names" in finding_ids(report)
+        assert not findings_for(report, "balance.class_zero_instances")
+
     def test_imbalance_warns_past_ratio(self, make_dataset):
         ds = make_dataset()
         ds.sample("train", "a.jpg", boxes="0 0.5 0.5 0.2 0.2\n" * 150)

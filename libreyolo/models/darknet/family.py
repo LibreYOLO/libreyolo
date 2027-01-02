@@ -195,5 +195,5 @@ class DarknetFamily(BaseModel):
             f"{type(self).__name__} is inference-only in this LibreYOLO release. "
             "Training/fine-tuning for the Darknet-lineage families "
             "(YOLOv2/v3/v4) is not yet implemented; use a modern trainable "
-            "family (YOLO9, RF-DETR) for custom training."
+            "family (LibreYOLO26, RF-DETR) for custom training."
         )

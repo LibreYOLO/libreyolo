@@ -9,7 +9,9 @@ exported directory can be loaded through the same factory as other runtimes.
 
 Export needs Python 3.10 or 3.11: on 3.12 and newer, PaddlePaddle 2.6.2 cannot
 build the static graph X2Paddle writes, and LibreYOLO stops with that message.
-WSL2 with Ubuntu 22.04 is the validated Windows path.
+Most cells were validated on WSL2 with Ubuntu 22.04; some were measured on
+native Windows, as their constraint in [export_support.md](export_support.md)
+says.
 
 ```bash
 pip install "libreyolo[paddle]"
@@ -54,6 +56,9 @@ The artifact is a directory containing `model.pdmodel`, `model.pdiparams`, and
 - Supported G1: YOLO9-E2E and YOLO9-P2 detection; EC detection, pose, and
   segmentation; RT-DETRv4, D-FINE, DEIM, and DEIMv2 detection; and YOLO-NAS
   detection and pose.
+- Supported outside G0/G1: YOLOX detection, measured on YOLOX-t at 416 and
+  YOLOX-s at 640 on native Windows 11. YOLOX-n misses raw parity on near-black
+  input, as ONNX Runtime does.
 - Not supported: dynamic shapes, FP16, INT8, embedded NMS, or GPU runtime.
 - The validated conversion graph requires ONNX opset 15. Passing another
   `opset` value fails before tracing.

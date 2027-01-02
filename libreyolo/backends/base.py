@@ -2770,7 +2770,8 @@ class BaseBackend(ABC):
         )
         final = (boxes - np.float32([left, top, left, top])) / np.float32(ratio)
         final = final.clip(0, np.float32([orig_w, orig_h, orig_w, orig_h]))
-        inside = (final[:, 2:] > final[:, :2]).all(axis=1)
+        finite = np.isfinite(boxes).all(axis=1)
+        inside = (final[:, 2:] > final[:, :2]).all(axis=1) & finite
         cells, class_ids = np.nonzero((scores > conf) & inside[:, None])
         max_scores = scores[cells, class_ids]
         if len(cells) > 10_000:  # MAX_CANDIDATES of the PyTorch postprocess
@@ -4459,7 +4460,14 @@ class BaseBackend(ABC):
 
         if len(boxes) == 0:
             keypoints_obj = None
-            if keypoints is not None:
+            if self.task == "pose":
+                if keypoints is not None and np.ndim(keypoints) == 3:
+                    points = keypoints.shape[1]
+                else:
+                    per_class = getattr(self, "num_keypoints_per_class", None) or [0]
+                    points = max(getattr(self, "num_keypoints", None) or 0, *per_class) or 17
+                keypoints_obj = Keypoints(_zeros_f32((0, points, 3)), orig_shape)
+            elif keypoints is not None:
                 keypoints_obj = Keypoints(_f32(keypoints), orig_shape)
             return Results(
                 boxes=Boxes(

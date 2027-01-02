@@ -1,15 +1,18 @@
 [project]
 name = "libreyolo"
-version = "1.10.0"
-description = "MIT-licensed computer vision library: one Python API for YOLO, RF-DETR, RT-DETR and dozens more model families, with training and export where a family supports them."
+version = "1.10.1"
+description = "MIT-licensed computer vision library: one Python API for LibreYOLO26, RF-DETR, YOLOv9 and dozens more model families, for detection, segmentation, pose, oriented boxes, classification and more."
 keywords = [
     "yolo",
+    "libreyolo26",
     "object-detection",
     "computer-vision",
     "pytorch",
     "deep-learning",
     "instance-segmentation",
     "pose-estimation",
+    "oriented-bounding-boxes",
+    "image-classification",
     "rf-detr",
     "rt-detr",
     "yolov9",
@@ -306,6 +309,9 @@ paddle = [
     # Paddle 3.x rejects the generated mixed scalar arithmetic during capture.
     "paddlepaddle==2.6.2; python_version < '3.13'",
     "x2paddle==1.6.0; python_version < '3.13'",
+    # onnxsim 0.9 imports ml_dtypes even with ONNX 1.17. Without it the
+    # static Resize nodes required by X2Paddle are left unsimplified.
+    "ml-dtypes>=0.5.4,<0.6; python_version < '3.12'",
     # Imported by X2Paddle but omitted from its wheel metadata.
     "six>=1.16.0; python_version < '3.13'",
 ]
@@ -377,6 +383,8 @@ siglip2-convert = [
     "transformers>=5.1.0",
 ]
 coreml = [
+    # coremltools 9 casts traced shape arrays to scalars, rejected by NumPy 2.4+.
+    "numpy<2.4; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
     # coremltools ships wheels for macOS and Linux x86_64 only (no Windows
     # support); CoreML models run on macOS. No release publishes Python 3.14
     # wheels yet, and its C++ source build fails without the right toolchain.

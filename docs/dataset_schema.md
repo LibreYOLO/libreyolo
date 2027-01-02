@@ -29,7 +29,10 @@ Applies to `detect`, `segment`, `pose`, and `obb`.
   a bool, negative, fractional, inf or nan `nc`, or a string that is not
   decimal digits (such as `'-2'` or `'2.0'`), raises `ValueError` as not a
   whole number of classes (`parse_nc` in `libreyolo/data/utils.py`, which
-  LibreDoctor shares). `nc` itself is passed on as written.
+  LibreDoctor shares). This holds with or without `names`; without `names`,
+  `nc: 0` also raises `ValueError`, since nothing else gives a class.
+  `nc: 0` with `names: []` still loads, as an empty LibreLabel project, but
+  cannot be trained. `nc` itself is passed on as written.
 - `download`: optional; Python download scripts require explicit opt-in.
 - `annotations`: optional mapping of split names to native COCO JSON files for
   detection, instance segmentation, and OBB.
@@ -88,7 +91,7 @@ divide by 255 take `gray / 255`. Families with per-channel mean and std take
 the average of the three normalized planes, which is one mean and std: for
 ImageNet statistics, `(gray / 255 - 0.4488) / 0.2260`.
 
-Supported on YOLO9 (and YOLO9-E2E, YOLO9-P2), YOLO7, YOLOX, YOLO-NAS,
+Supported on LibreYOLO26, YOLO9 (and YOLO9-E2E, YOLO9-P2), YOLO7, YOLOX, YOLO-NAS,
 RTMDet, PP-YOLOE, PicoDet, D-FINE, DEIM, DEIMv2, RT-DETR, RT-DETRv2,
 RT-DETRv4, RF-DETR, EC and FOMO, for every task, training mode and export
 format each family already supports.

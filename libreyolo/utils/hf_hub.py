@@ -570,7 +570,7 @@ def _build_hub_repo_usages() -> dict[str, HubRepoUsage]:
         ),
         imports=(("libreyolo", "LibreYOLO"),),
         code=(
-            'model = LibreYOLO("LibreYOLO9t.pt")',
+            'model = LibreYOLO("LibreYOLO26n.pt")',
             (
                 'results = model.track("video.mp4", tracker="deepocsort", '
                 'embedder="osnet_ain_x0_5")'
@@ -853,7 +853,7 @@ def _validate_push_repo_id(repo_id: str) -> None:
     if not isinstance(repo_id, str) or not _is_valid_repo_id(repo_id):
         raise ValueError(
             f"Invalid Hugging Face repository id {repo_id!r}. Expected "
-            "'owner/name', e.g. 'someuser/my-yolo9-finetune'."
+            "'owner/name', e.g. 'someuser/my-libreyolo26-finetune'."
         )
 
 

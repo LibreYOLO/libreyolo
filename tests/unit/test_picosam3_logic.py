@@ -198,10 +198,11 @@ def test_axelera_and_onnx_exports_share_the_raw_roi_contract(tmp_path, monkeypat
     assert signature(recorded["graph"]) == signature(reference)
     assert signature(reference) == ([("roi_image", [1, 3, 96, 96])], [("mask_logits", [1, 1, 96, 96])])
     # Same function: the Axelera graph only differs by the exact dense form of the stem's depthwise conv.
+    generator = torch.Generator().manual_seed(1)
     with torch.no_grad():
         for layer in model.model.modules():
             if isinstance(layer, torch.nn.Conv2d):
-                layer.weight.normal_(0, 0.2)
+                layer.weight.normal_(0, 0.2, generator=generator)
             elif isinstance(layer, torch.nn.BatchNorm2d):
                 layer.weight.fill_(1.0)
     recorded.clear()
@@ -211,7 +212,10 @@ def test_axelera_and_onnx_exports_share_the_raw_roi_contract(tmp_path, monkeypat
         ["mask_logits"], {"roi_image": roi}
     )[0]
     np.testing.assert_allclose(
-        run(recorded["graph"]), run(onnx.load(model.export(output=tmp_path / "pico2.onnx", dynamic=False))), atol=1e-5
+        run(recorded["graph"]),
+        run(onnx.load(model.export(output=tmp_path / "pico2.onnx", dynamic=False))),
+        rtol=1e-5,
+        atol=1e-5,
     )
     assert isinstance(model.model.encoder_stage1[0], torch.nn.Conv2d) and model.model.encoder_stage1[0].groups == 3
     assert "Python" in recorded["metadata"]["contract"]

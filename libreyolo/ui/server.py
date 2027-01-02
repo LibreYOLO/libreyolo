@@ -641,7 +641,7 @@ class _Handler(BaseHTTPRequestHandler):
             unavailable = [n for n in names if not avail.get(n, True)]
             usable = [n for n in names if avail.get(n, True)]
             default = (
-                "yolo9-t" if "yolo9-t" in usable else (usable[0] if usable else "")
+                "libreyolo26-n" if "libreyolo26-n" in usable else (usable[0] if usable else "")
             )
             self._send(
                 200,
@@ -696,7 +696,7 @@ class _Handler(BaseHTTPRequestHandler):
         """
         length = int(self.headers.get("Content-Length", 0) or 0)
         data = self.rfile.read(length) if length else b""
-        model = qs.get("model", ["yolo9-t"])[0]
+        model = qs.get("model", ["libreyolo26-n"])[0]
         try:
             conf = float(qs.get("conf", ["0.25"])[0])
         except ValueError:

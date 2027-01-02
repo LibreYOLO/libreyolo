@@ -8,7 +8,7 @@ This is the CI/test contract for LibreYOLO. Times are UTC.
 
 | Layer | Workflow / owner | Runs on | Trigger | Green means |
 | --- | --- | --- | --- | --- |
-| Unit | `.github/workflows/unit-tests.yml` | GitHub Linux (4 balanced shards), macOS, Windows; Python 3.10. Dev PRs run the full suite on Linux + `os-compat` & PR-diff tests on macOS/Windows; pushes to `dev`/`release` and release PRs run the full suite across all three OSes (3 shards on macOS/Windows). `distributed`-marked gloo tests run in a separate serial Linux-only job. | push to `dev`, PR to `dev`, manual | CPU-safe library and CLI/API behavior works. |
+| Unit | `.github/workflows/unit-tests.yml` | GitHub Linux (up to 8 balanced shards), macOS, Windows; Python 3.10, and 3.12 for Linux pushes. Dev PRs run the tests they can affect; pushes to `dev`/`release` and release PRs run the full suite across all three OSes (3 shards on macOS/Windows). `distributed`-marked gloo tests run in a separate serial Linux-only job. | push to `dev`, PR to `dev`, manual | CPU-safe library and CLI/API behavior works. |
 | Install smoke | `.github/workflows/install-smoke.yml` | GitHub clean VMs; Python 3.10 | push to `dev`, PR to `dev`, manual, daily, publish | A clean user env can install, import, and start LibreYOLO. |
 | GPU e2e nightly | `.github/workflows/e2e-nightly-dev.yml` | GitHub-hosted controller; Modal L4 GPU worker | daily schedule, manual | Selected real-model GPU tests execute and pass on latest `dev`. |
 | GPU e2e manual | `.github/workflows/e2e-nightly-{release,pypi}.yml` | self-hosted `gpu`, `libreyolo-e2e` tower runner | manual | Selected real-model GPU tests execute and pass on `release` or latest PyPI when explicitly requested. |
@@ -33,11 +33,8 @@ make test_pr_gate
 LIBREYOLO_PR_GATE=1 OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1 uv run --no-sync pytest tests/unit -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
 
 # In GitHub Actions, tools/ci/shard_pytest.py deterministically partitions the
-# unit files across 4 Linux shards (all events), 3 macOS/Windows shards (pushes
-# to dev/release and release PRs), or the fast cross-OS compatibility slice +
-# PR-changed test files (dev PRs):
+# unit files across shards:
 uv run --no-sync python tools/ci/shard_pytest.py shard --shard 1 --total 4 -- -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
-uv run --no-sync python tools/ci/shard_pytest.py os-compat --base-ref origin/dev -- -m "unit and not external_data and not network and not distributed" -n auto --dist loadfile
 
 # The `distributed`-marked gloo tests run serially, in a separate Linux-only
 # job (each test mp.spawns its own ranks; gloo process-group init costs ~105s
@@ -67,12 +64,20 @@ Contract:
 - Tests that intentionally require non-local network access must use
   `@pytest.mark.network` and remain outside the PR-gate marker expression.
 
-Platform rule: every pull request to `dev` runs 100% of the non-distributed
-unit suite across 4 parallel Linux shards plus the cross-OS compatibility slice
-(and any unit test files changed by the PR) on macOS and Windows. Pushes to
-`dev`/`release` and release PRs run 100% of the suite across all three OSes
-(sharded 4 ways on Linux and 3 ways on macOS/Windows). A development PR into
-`dev` is considered passing when the full Linux shards are green; a failure
+Selection rule: a pull request to `dev` runs the unit tests it can affect
+(`tools/ci/affected_tests.py`). Every push to `dev` records which library
+functions each test file runs (`tools/ci/code_map.py`). A PR runs the test files
+that run a function it changes, the ones it touches, the ones that are not in the
+map and a few that always run. It compares with the commit of the map, so an older
+map only means more tests. It runs all of them when it changes the packaging,
+the CI or the shared test files, or code that no test is known to run. The map
+cannot see a result that an earlier test cached or code that only runs on import,
+so the full suite on `dev` has the last word: when it fails, fix `dev` first.
+
+Platform rule: the selected tests run on Linux, and the ones in the cross-OS
+compatibility slice also on macOS and Windows. Pushes to `dev`/`release` and
+release PRs run 100% of the suite across all three OSes. A development PR into
+`dev` is considered passing when the Linux shards are green; a failure
 isolated to macOS/Windows is recorded in the PR and fixed as a follow-up. Every
 other check (the Linux-only `distributed` job, provenance, the install smoke
 matrix, wheel and sdist checks) must pass as usual. Release PRs are the
@@ -87,7 +92,9 @@ move the coverage to the appropriate e2e, nightly, or manual suite.
 ConvNeXt V2: `tests/unit/test_convnextv2_parity.py` compares all eight
 official 224px classifiers to the pinned Meta graph (set
 `CONVNEXTV2_UPSTREAM` and `CONVNEXTV2_CHECKPOINTS`). Local unit tests cover
-checkpoint, training/resume, and ONNX/TorchScript behavior.
+checkpoint, training/resume, and ONNX/TorchScript/OpenVINO behavior; NCNN
+and ExecuTorch parity run in `tests/e2e/test_ncnn_round17.py` and
+`tests/e2e/test_executorch.py` (`-m convnextv2`).
 `tests/e2e/test_convnextv2.py -m e2e` checks real weights and smoke10
 fine-tuning; it is not added to the detection-only nightly catalog.
 Evidence and limits: [ConvNeXt V2](provenance/convnextv2.md).

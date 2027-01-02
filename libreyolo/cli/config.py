@@ -181,7 +181,7 @@ def weight_unavailable_reason(model: str) -> Optional[str]:
 
 
 def detect_family_from_name(model_name: str) -> Optional[str]:
-    """Detect model family from a CLI model name like 'yolox-s' or 'yolo9-m'."""
+    """Detect model family from a CLI model name like 'yolox-s' or 'libreyolo26-m'."""
     _build_name_map()
     lower = model_name.lower()
     resolved = _CLI_NAME_TO_WEIGHTS.get(lower)
@@ -550,11 +550,11 @@ def _build_rfdetr_train_kwargs(
 
 
 # Families whose train() resolves its own size-, task- or checkpoint-specific
-# recipe (GTR resume settings, PP-LiteSeg's per-size train crop, YOLO-NAS's
+# recipe (GTR resume settings, the train crops of PP-LiteSeg, U-Net and DDRNet, YOLO-NAS's
 # per-task optimizer/LR/AMP). Forwarding the generic Typer defaults would
 # overwrite that recipe silently, so the CLI passes only the train options the
 # user set.
-_FAMILY_RESOLVED_TRAIN_DEFAULTS = frozenset({"gtr", "instanthmr", "ppliteseg", "yolonas"})
+_FAMILY_RESOLVED_TRAIN_DEFAULTS = frozenset({"ddrnet", "gtr", "instanthmr", "ppliteseg", "unet", "yolonas"})
 
 # The same for one task of a family: D-FINE semantic resolves its learning rate
 # per size and trains on the whole model canvas unless imgsz is set.

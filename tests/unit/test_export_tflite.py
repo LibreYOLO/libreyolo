@@ -609,6 +609,33 @@ def test_tflite_exporter_forwards_int8_and_calibration(monkeypatch, tmp_path):
     assert next(iter(captured["calibration_data"])).shape[1:] == (3, 16, 16)
 
 
+@pytest.mark.parametrize("converted", [False, True])
+def test_libreyolo26_segment_output_layout(converted):
+    from libreyolo.backends.tflite import TFLiteBackend
+
+    # Include a four-class head, where both boxes and scores have width 4.
+    shapes = [(1, 7, 4), (1, 7, 4), (1, 7, 3), (1, 3, 5, 5), (1, 7, 1)]
+    expected = [np.arange(np.prod(s), dtype=np.float32).reshape(s) for s in shapes]
+    tensors = expected.copy()
+    if converted:
+        for i in (1, 2, 4):
+            tensors[i] = tensors[i].transpose(0, 2, 1)
+        tensors[3] = tensors[3].transpose(0, 2, 3, 1)
+
+    backend = TFLiteBackend.__new__(TFLiteBackend)
+    backend.model_family = "libreyolo26"
+    backend.task = "segment"
+    backend.interpreter = MagicMock()
+    backend.interpreter.get_tensor.side_effect = tensors
+    backend.input_details = [{"index": 0, "shape": (1, 3, 8, 8), "dtype": np.float32}]
+    backend.output_details = [
+        {"index": i, "dtype": np.float32} for i in range(len(tensors))
+    ]
+    outputs = backend._run_inference(np.zeros((1, 3, 8, 8), dtype=np.float32))
+    for actual, reference in zip(outputs, expected, strict=True):
+        np.testing.assert_array_equal(actual, reference)
+
+
 def test_tflite_backend_restores_yolonas_channel_first_outputs():
     from libreyolo.backends.tflite import TFLiteBackend
 

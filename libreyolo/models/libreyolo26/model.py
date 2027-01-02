@@ -125,6 +125,7 @@ class LibreYOLO26(BaseModel):
             self.crop_pct, self.interpolation = 0.875, "bicubic"
         if isinstance(model_path, str):
             self._load_weights(model_path)
+        self.model.eval()
 
     def _init_model(self):
         if self.task == "classify":

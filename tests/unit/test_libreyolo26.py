@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 import math
+import weakref
 
 import cv2
 import numpy as np
@@ -13,7 +14,7 @@ import yaml
 
 from libreyolo import LibreYOLO, LibreYOLO26
 from libreyolo.data.obb import xywhr_iou
-from libreyolo.models.libreyolo26 import loss, obb_loss, pose_loss
+from libreyolo.models.libreyolo26 import loss, obb_loss, optim, pose_loss
 from libreyolo.models.libreyolo26.nn import SCALES, LibreYOLO26Model, fuse
 from libreyolo.models.libreyolo26.optim import MuAdamW, orthogonalize, parameter_groups
 from libreyolo.models.libreyolo26.config import LibreYOLO26Config
@@ -136,6 +137,14 @@ def test_predict(tmp_path, image, task):
         assert result.obb.data.shape == (len(result.boxes), 7)
 
 
+@pytest.mark.parametrize("task", ["detect", "segment", "pose", "obb", "classify"])
+def test_predict_without_model_path(tmp_path, image, task):
+    model = LibreYOLO26(size="n", task=task, device="cpu")
+    model.predict(str(image), imgsz=160)
+    model.load_pretrained(_checkpoint(tmp_path, task))
+    model.predict(str(image), imgsz=160)
+
+
 @pytest.mark.parametrize("task", SUFFIX)
 def test_merged_model_gives_the_same(task):
     import copy
@@ -192,6 +201,49 @@ def test_nms_comes_before_the_border_also_after_export():
         SimpleNamespace(task="detect"), [boxes.numpy(), scores.numpy()], 64, 64, 64, 0.25, 0.45, 300
     )
     assert native["boxes"].tolist() == exported[0].tolist() == [[0, 0, 20, 20]] * 2
+
+
+def test_nonfinite_boxes_are_dropped_before_nms():
+    from libreyolo.backends.base import BaseBackend
+
+    class _DetectBackend(BaseBackend):
+        def _run_inference(self, blob):
+            raise NotImplementedError
+
+    backend = _DetectBackend(
+        model_path="dummy",
+        nb_classes=1,
+        device="cpu",
+        imgsz=64,
+        model_family="libreyolo26",
+        names={0: "c"},
+        task="detect",
+    )
+
+    # Two identical boxes collapse to one detection, before and after adding a non-finite one
+    pair, scores = (
+        torch.tensor([[[10.0, 10, 40, 40], [10.0, 10, 40, 40]]]),
+        torch.tensor([[[0.9], [0.85]]]),
+    )
+    assert (
+        len(postprocess([pair, scores], input_size=64, original_size=(64, 64))["boxes"])
+        == 1
+    )
+    dirty = torch.tensor(
+        [[[10.0, 10, 40, 40], [10.0, 10, 40, 40], [-float("inf"), 0, float("inf"), 20]]]
+    )
+    scores = torch.tensor([[[0.9], [0.85], [0.8]]])
+    assert (
+        len(
+            postprocess([dirty, scores], input_size=64, original_size=(64, 64))["boxes"]
+        )
+        == 1
+    )
+
+    exported = BaseBackend._parse_libreyolo26(
+        backend, [dirty.numpy(), scores.numpy()], 64, 64, 64, 0.25, 0.45, 300
+    )
+    assert len(exported[0]) == 1
 
 
 @pytest.mark.parametrize("task,overlap", [("detect", 0.7), ("obb", 0.45)])
@@ -403,6 +455,118 @@ def test_optimizer_learns_and_resumes():
     other = MuAdamW([{**g, "params": g["params"]} for g in groups], lr=1e-2)
     other.load_state_dict(optimizer.state_dict())
     assert len(other.state) == len(optimizer.state)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_optimizer_updates_groups_together_as_one_by_one(device):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    torch.manual_seed(0)
+    start = [torch.randn(shape, device=device) for shape in [(8, 4, 3, 3), (4, 32), (8, 36), (16, 8, 1, 1)]]
+    rates = [1e-2, 1e-2, 1e-3, 1e-3]
+    together, alone = ([torch.nn.Parameter(w.clone()) for w in start] for _ in range(2))
+    groups = [{"params": together[:2], "lr": 1e-2, "use_muon": True}, {"params": together[2:], "lr": 1e-3, "use_muon": True}]
+    optimizers = [MuAdamW(groups)] + [MuAdamW([{"params": [p], "lr": lr, "use_muon": True}]) for p, lr in zip(alone, rates)]
+    for step in range(6):
+        for a, b in zip(together, alone):
+            a.grad = torch.randn_like(a)
+            b.grad = a.grad.clone()
+        if step >= 3:  # as when a layer is frozen, which needs a new recording
+            together[1].grad = alone[1].grad = None
+        for optimizer in optimizers:
+            optimizer.step()
+    for a, b, w in zip(together, alone, start):
+        assert not torch.equal(a, w)
+        torch.testing.assert_close(a, b, rtol=1e-4, atol=1e-6)
+
+
+def _plain_muon_step(p, grad, buffer, lr, decay):
+    """One weight at a time, as the optimizer of 1.10.0 did it."""
+    buffer.lerp_(grad, 0.05)
+    update = grad.lerp(buffer, 0.95).flatten(1)
+    wide = update.shape[0] <= update.shape[1]
+    x = (update if wide else update.T)[None]
+    x = x / (x.norm() + 1e-7)
+    for _ in range(5):
+        square = x @ x.mT
+        x = 3.4445 * x + (-4.7750 * square + 2.0315 * square @ square) @ x
+    size = lr * 0.2 * math.sqrt(max(update.shape))
+    return p * (1 - lr * decay) - size * (x[0] if wide else x[0].T).reshape(p.shape)
+
+
+@pytest.mark.parametrize("device, fails", [("cpu", False), ("cuda", False), ("cuda", True)])
+def test_optimizer_keeps_the_plain_maths(monkeypatch, caplog, device, fails):
+    if device == "cuda" and not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    if fails:
+        def no_memory():
+            raise torch.cuda.OutOfMemoryError("no memory for the graph")
+
+        monkeypatch.setattr(torch.cuda, "CUDAGraph", no_memory)
+    torch.manual_seed(0)
+    weight = torch.nn.Parameter(torch.randn(8, 4, 3, 3, device=device))
+    expected, buffer = weight.detach().clone(), torch.zeros_like(weight)
+    optimizer = MuAdamW([{"params": [weight], "lr": 1e-2, "use_muon": True, "weight_decay": 0.05}])
+    with caplog.at_level("WARNING", logger="libreyolo"):
+        for _ in range(4):
+            weight.grad = torch.randn_like(weight)
+            expected = _plain_muon_step(expected, weight.grad, buffer, 1e-2, 0.05)
+            optimizer.step()
+    torch.testing.assert_close(weight.detach(), expected, rtol=1e-4, atol=1e-6)
+    assert (optimizer._recorded is not None) == (device == "cuda" and not fails)
+    assert caplog.text.count("without a CUDA graph") == int(fails)
+
+
+@pytest.mark.parametrize("failing_call", [1, 2])  # the normal run before recording, and the recording
+def test_optimizer_frees_a_recording_without_memory(monkeypatch, caplog, failing_call):
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    plain, calls, inputs = optim.orthogonalize_all, [], []
+
+    def limited(updates):
+        calls.append(1)
+        result = plain(updates)
+        if len(calls) == failing_call:
+            inputs.append(weakref.ref(updates[0]))
+            raise torch.cuda.OutOfMemoryError("no memory")
+        return result
+
+    monkeypatch.setattr(optim, "orthogonalize_all", limited)
+    weight = torch.nn.Parameter(torch.randn(8, 16, device="cuda"))
+    optimizer = MuAdamW([{"params": [weight], "use_muon": True}])
+    stream = torch.cuda.current_stream()
+    for _ in range(2):
+        weight.grad = torch.randn_like(weight)
+        optimizer.step()
+    assert torch.cuda.current_stream() == stream and optimizer._recorded is None
+    assert caplog.text.count("without a CUDA graph") == 1
+    assert inputs[0]() is None  # although caplog keeps the log record
+
+
+def test_optimizer_trains_weights_on_two_devices():
+    if not torch.cuda.is_available():
+        pytest.skip("needs a GPU")
+    weights = [torch.nn.Parameter(torch.ones(8, 8, device=device)) for device in ("cuda", "cpu")]
+    optimizer = MuAdamW([{"params": [weight], "use_muon": True, "weight_decay": 0.0} for weight in weights], lr=1e-2)
+    grad = torch.randn(8, 8)
+    for _ in range(3):
+        for weight in weights:
+            weight.grad = grad.to(weight.device)
+        optimizer.step()
+    assert not torch.equal(weights[1], torch.ones(8, 8))
+    torch.testing.assert_close(weights[0].cpu(), weights[1], rtol=1e-4, atol=1e-6)
+
+
+def test_training_on_the_cpu_warns(monkeypatch, caplog):
+    monkeypatch.setattr(torch.cuda, "is_available", lambda: False)
+    monkeypatch.setattr(torch.backends.mps, "is_available", lambda: False)
+    monkeypatch.setattr(torch.version, "cuda", None)
+    monkeypatch.setattr("sys.platform", "win32")
+    trainer = object.__new__(LibreYOLO26Trainer)
+    trainer.config, trainer.is_distributed = LibreYOLO26Config(), False
+    with caplog.at_level("WARNING", logger="libreyolo"):
+        assert trainer._setup_device().type == "cpu"
+    assert "pytorch.org" in caplog.text
 
 
 def test_every_weight_is_in_one_group():
@@ -689,7 +853,9 @@ def test_a_model_keeps_its_training_size(tmp_path, imgsz):
     again(np.zeros((96, 96, 3), np.uint8))
     assert shapes == [(96, 96) if imgsz == 96 else imgsz]
     again.val(data=data, batch=1, workers=0)
-    assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
+    # torch.jit.trace is gone in PyTorch 2.16; TorchScript export is not available there.
+    if hasattr(torch.jit, "trace"):
+        assert LibreYOLO(again.export(format="torchscript", output_path=str(tmp_path / "e.torchscript"))).imgsz == imgsz
     again.train(name="more", **options)
     assert LibreYOLO(str(tmp_path / "more" / "weights" / "last.pt"), device="cpu").input_size == imgsz
     fresh = LibreYOLO(str(_checkpoint(tmp_path, "detect", nc=1)), device="cpu")
@@ -743,3 +909,17 @@ def test_training_without_weights_warns(tmp_path, monkeypatch, caplog):
 def test_scales_are_complete():
     assert list(SCALES) == ["n", "s", "m", "l", "xl"]
     assert all(set(weights) == set(SCALES) for weights in QUALITY_WEIGHT.values())
+
+
+@pytest.mark.parametrize("exported", [False, True])
+def test_a_photo_without_people_gives_empty_keypoints(tmp_path, exported):
+    model = LibreYOLO(str(_checkpoint(tmp_path, "pose")), device="cpu")
+    points = model.num_keypoints
+    if exported:
+        pytest.importorskip("onnxruntime")
+        path = model.export(format="onnx", imgsz=64, output_path=str(tmp_path / "model.onnx"))
+        model = LibreYOLO(path, device="cpu")
+    result = model(np.zeros((64, 64, 3), np.uint8), conf=0.99)
+    assert len(result) == 0 and result.masks is None
+    assert result.keypoints.xy.shape == (0, points, 2) and result.keypoints.conf.shape == (0, points)
+    assert result.plot() is not None and result.summary() == []

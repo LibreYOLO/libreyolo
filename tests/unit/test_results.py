@@ -1,5 +1,7 @@
 """Unit tests for Results and Boxes classes."""
 
+import json
+
 import pytest
 import torch
 import numpy as np
@@ -362,6 +364,46 @@ class TestResults:
         assert row["obb"]["rotation"] == pytest.approx(0.5)
         assert len(row["corners"]["x"]) == 4
 
+    @pytest.mark.parametrize("as_numpy", [False, True])
+    @pytest.mark.parametrize(
+        ("normalize", "first", "second"),
+        [
+            (False, {"x": [10.0, 30.0], "y": [20.0, 40.0]}, {"x": [60.0, 0.0], "y": [80.0, 0.0]}),
+            (True, {"x": [0.05, 0.15], "y": [0.2, 0.4]}, {"x": [0.3, 0.0], "y": [0.8, 0.0]}),
+        ],
+    )
+    def test_summary_includes_keypoints(self, normalize, first, second, as_numpy):
+        keypoints = torch.tensor(
+            [
+                [[10.0, 20.0, 0.91234], [30.0, 40.0, 0.5]],
+                [[60.0, 80.0, 0.75], [0.0, 0.0, 0.0]],
+            ]
+        )
+        result = Results(
+            boxes=Boxes(torch.zeros(2, 4), torch.ones(2), torch.zeros(2)),
+            orig_shape=(100, 200),
+            names={0: "person"},
+            keypoints=Keypoints(keypoints, (100, 200)),
+        )
+        if as_numpy:
+            result = result.numpy()
+
+        rows = result.summary(normalize=normalize, decimals=3)
+
+        # A point that was not found keeps its place, with visible 0.
+        assert rows[0]["keypoints"] == {**first, "visible": [0.912, 0.5]}
+        assert rows[1]["keypoints"] == {**second, "visible": [0.75, 0.0]}
+        assert json.loads(result.to_json(normalize=normalize, decimals=3)) == rows
+
+    def test_summary_leaves_out_visible_without_keypoint_confidence(self):
+        result = Results(
+            boxes=Boxes(torch.zeros(1, 4), torch.ones(1), torch.zeros(1)),
+            orig_shape=(100, 200),
+            keypoints=Keypoints(torch.tensor([[[10.0, 20.0], [30.0, 40.0]]]), (100, 200)),
+        )
+
+        assert result.summary()[0]["keypoints"] == {"x": [10.0, 30.0], "y": [20.0, 40.0]}
+
     def test_obb_tracking_and_shape_validation(self):
         obb = OBB(
             torch.tensor([[10.0, 20.0, 30.0, 40.0, 0.0, 99.0, 0.8, 2.0]]),
@@ -722,6 +764,33 @@ def test_draw_semantic_mask_paints_classes_and_skips_ignore():
 
     assert pixels[0, 0].any()  # class-1 half painted
     assert not pixels[0, 9].any()  # ignore half untouched (still black)
+
+
+@pytest.mark.parametrize(("normalize", "scale"), [(False, 1.0), (True, 0.1)])
+def test_summary_traces_the_mask_outlines_once(monkeypatch, normalize, scale):
+    traced = []
+    trace = Masks._masks_to_contours
+
+    def counting_trace(self, **kwargs):
+        traced.append(kwargs)
+        return trace(self, **kwargs)
+
+    monkeypatch.setattr(Masks, "_masks_to_contours", counting_trace)
+    masks = torch.zeros(3, 10, 10)
+    for i in range(3):
+        masks[i, i : i + 3, i : i + 3] = 1
+    result = Results(
+        boxes=Boxes(torch.zeros(3, 4), torch.ones(3), torch.zeros(3)),
+        orig_shape=(10, 10),
+        masks=Masks(masks, (10, 10)),
+    )
+
+    rows = result.summary(normalize=normalize)
+
+    assert len(traced) == 1
+    for i, row in enumerate(rows):
+        assert min(row["segments"]["x"]) == pytest.approx(i * scale)
+        assert max(row["segments"]["y"]) == pytest.approx((i + 2) * scale)
 
 
 def _detect_result(orig_img=None, path=None):

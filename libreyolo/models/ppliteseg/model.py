@@ -38,8 +38,9 @@ from ...tasks import normalize_task
 from ...training.callbacks import TrainCallbacks
 from ...training.ddp_spawn import ddp_aware
 from ...utils.image_loader import ImageInput, ImageLoader
-from ...utils.serialization import load_untrusted_torch_file
+from ...utils.serialization import load_untrusted_torch_file, wrap_libreyolo_checkpoint
 from ..base.model import BaseModel
+from ..base.semantic_canvas import SemanticCanvasMixin
 from .nn import SIZE_CONFIGS, STRIDE, LibrePPLiteSegNet
 
 logger = logging.getLogger(__name__)
@@ -100,7 +101,7 @@ def preprocess_numpy(
     return np.ascontiguousarray(chw, dtype=np.float32), 1.0
 
 
-class LibrePPLiteSeg(BaseModel):
+class LibrePPLiteSeg(SemanticCanvasMixin, BaseModel):
     """PP-LiteSeg t50/b50/t75/b75 for dense semantic segmentation."""
 
     FAMILY: ClassVar[str] = "ppliteseg"
@@ -266,15 +267,22 @@ class LibrePPLiteSeg(BaseModel):
     def semantic_scale_jitter(self) -> Tuple[float, float]:
         return tuple(SIZE_CONFIGS[self.size]["rescale_range"])
 
-    @property
-    def semantic_train_imgsz(self) -> Tuple[int, int]:
-        """Source train crop: 512x1024 for the 50 sizes, 768x768 for the 75s."""
+    def _recipe_train_crop(self) -> Tuple[int, int]:
         return tuple(SIZE_CONFIGS[self.size]["train_crop"])
 
-    @property
-    def semantic_val_imgsz(self) -> Tuple[int, int]:
-        """Validation runs on the native rectangle, not the train crop."""
-        return tuple(SIZE_CONFIGS[self.size]["imgsz"])
+    def _ddp_bootstrap_checkpoint(self, state_dict: dict) -> dict:
+        height, width = self.semantic_val_imgsz
+        return wrap_libreyolo_checkpoint(
+            state_dict,
+            model_family=self.FAMILY,
+            size=self.size,
+            task=self.task,
+            nc=self.nb_classes,
+            names=self.names,
+            imgsz=max(height, width),
+            imgsz_h=height,
+            imgsz_w=width,
+        )
 
     @property
     def semantic_photometric(self):
@@ -488,6 +496,7 @@ class LibrePPLiteSeg(BaseModel):
         elif self.nb_classes == len(CITYSCAPES_NAMES):
             self.names = dict(CITYSCAPES_NAMES)
         self.weight_license = loaded.get("weight_license")
+        self._restore_checkpoint_input_size(loaded)
         self.model.to(self.device).eval()
 
     # ------------------------------------------------------------------
@@ -517,10 +526,9 @@ class LibrePPLiteSeg(BaseModel):
     ) -> Dict:
         """Train PP-LiteSeg with the source recipe.
 
-        ``imgsz`` defaults to the size's *train crop* (512x1024 for t50/b50,
-        768x768 for t75/b75), not its validation canvas: the 75 recipe trains
-        on a square crop and validates on a rectangle on purpose. Validation
-        always runs at the native rectangle from ``semantic_val_imgsz``.
+        ``imgsz`` sets the size for training, validation and later inference.
+        Left out, the recipe applies: t50/b50 use 512x1024 for both, t75/b75
+        train on 768x768 crops and validate at 768x1536.
 
         The released recipe keeps mixed precision off; ``amp`` defaults to
         ``False`` to match it rather than silently changing the recipe.
@@ -559,6 +567,8 @@ class LibrePPLiteSeg(BaseModel):
                 f"PP-LiteSeg training imgsz={train_imgsz!r} must have both sides "
                 f"divisible by {STRIDE}."
             )
+        if imgsz is not None and not resume_path:
+            self.input_size = (train_h, train_w)
 
         train_kwargs = dict(
             data=data,
@@ -583,6 +593,7 @@ class LibrePPLiteSeg(BaseModel):
         trainer = PPLiteSegTrainer(
             model=self.model,
             wrapper_model=self,
+            resume_imgsz=imgsz,
             callbacks=callbacks,
             loggers=loggers,
             **train_kwargs,

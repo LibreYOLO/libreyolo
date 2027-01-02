@@ -4,12 +4,11 @@
 
 <br>
 
-LibreYOLO is an MIT licensed computer vision library to train, run, and export computer vision models.
-
 [![PyPI](https://img.shields.io/pypi/v/libreyolo)](https://pypi.org/project/libreyolo/)
 [![PyPI Downloads](https://static.pepy.tech/badge/libreyolo)](https://pepy.tech/projects/libreyolo)
 [![License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 [![DOI](https://img.shields.io/badge/DOI-10.5281%2Fzenodo.21534797-blue)](https://doi.org/10.5281/zenodo.21534797)
+<picture><img src="https://img.shields.io/badge/arXiv-coming%20soon-b31b1b?logo=arxiv&logoColor=white" alt="arXiv: coming soon"></picture>
 [![Documentation](https://img.shields.io/badge/docs-libreyolo.com-blue)](https://www.libreyolo.com/docs)
 [![Hugging Face](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-LibreYOLO-yellow)](https://huggingface.co/LibreYOLO)
 [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LibreYOLO/libreyolo/blob/release/notebooks/quickstart.ipynb)
@@ -19,9 +18,7 @@ LibreYOLO is an MIT licensed computer vision library to train, run, and export c
 
 </div>
 
-> ⭐ **Support LibreYOLO.** The best way to help is to **star the repo**. Feel free to [open an issue](https://github.com/LibreYOLO/libreyolo/issues/new) if you encounter problems or have suggestions, and code contributions are very welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). If you want to contribute economically, that is very welcome: see the [sponsorship program](SPONSORS.md).
-
-<p align="center"><img src="libreyolo/assets/guggenheim-bilbao_result.jpg" width="520" alt="LibreYOLO detection on the Guggenheim Bilbao image"></p>
+LibreYOLO is an MIT licensed computer vision library to train, run, and export computer vision models.
 
 ## Install
 
@@ -30,11 +27,11 @@ pip install libreyolo
 ```
 
 <details>
-<summary><b>Optional extras</b></summary>
+<summary><b>Optional extras and install from source</b></summary>
 
-<br>
+### Optional extras
 
-The base install covers YOLOv9 and the other core detectors, training, and
+The base install covers LibreYOLO26, YOLOv9 and the other core detectors, training, and
 inference. Add an extra when you need a heavier family or an export backend.
 Comma-separate to combine, for example `pip install "libreyolo[rfdetr,hub-kernels]"`.
 
@@ -55,12 +52,7 @@ the rest of the environment with them. `fast-eval` and `hub-kernels` are not in
 Full list and per-backend notes in the
 [install guide](https://www.libreyolo.com/docs/install).
 
-</details>
-
-<details>
-<summary><b>Install from source</b></summary>
-
-<br>
+### Install from source
 
 ```bash
 git clone https://github.com/LibreYOLO/libreyolo.git
@@ -72,6 +64,193 @@ A plain clone checks out `release`, the stable branch matching the published
 package. For unreleased work, `git checkout dev`.
 
 </details>
+
+## LibreYOLO26
+
+[LibreYOLO26](https://www.libreyolo.com/research/libreyolo26) is our own YOLO, and the model to start with. It does detection, segmentation, pose, oriented boxes and classification, in five sizes. Code and weights are Apache 2.0. Pick a task and a size to open its weights.
+
+<table>
+<tr>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m"><img src="docs/readme/task-detect.webp" alt="Detect" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-seg"><img src="docs/readme/task-segment.webp" alt="Segment" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-seg"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-seg"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-seg"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-seg"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-seg"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-pose"><img src="docs/readme/task-pose.webp" alt="Pose" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-pose"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-pose"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-pose"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-pose"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-pose"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-obb"><img src="docs/readme/task-orient.webp" alt="Orient" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-obb"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-obb"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-obb"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-obb"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-obb"><ins>xl</ins></a></td>
+<td align="center" width="20%"><a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-cls"><img src="docs/readme/task-classify.webp" alt="Classify" width="100%"></a><br><a href="https://huggingface.co/LibreYOLO/LibreYOLO26n-cls"><ins>n</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26s-cls"><ins>s</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26m-cls"><ins>m</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26l-cls"><ins>l</ins></a>&nbsp;&nbsp; <a href="https://huggingface.co/LibreYOLO/LibreYOLO26xl-cls"><ins>xl</ins></a></td>
+</tr>
+</table>
+
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/readme/libreyolo26-dark.png"><img src="docs/readme/libreyolo26.png" width="100%" alt="Accuracy on RF100-VL against time per image on an NVIDIA T4. LibreYOLO26 is above Ultralytics YOLO26 from the fastest to the largest model"></picture></p>
+
+[Docs](https://www.libreyolo.com/docs/models/libreyolo26) | [Compared with Ultralytics YOLO26](https://www.libreyolo.com/articles/libreyolo26-vs-yolo26) | [Paper repo](https://github.com/LibreYOLO/libreyolo26)
+
+<details>
+<summary><b>Benchmarks</b></summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-overview.png" width="100%" alt="Accuracy against time on an NVIDIA T4 for LibreYOLO26 and other YOLO families, in five tasks"></p>
+
+Every chart and the exact scores, by task:
+
+<details>
+<summary>Fine-tuning</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-rf100vl.png" width="100%" alt="Fine-tuning accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | mAP 50:95 | T4 (ms) |
+|:--|--:|--:|
+| LibreYOLO26n | 57.72 | 1.80 |
+| LibreYOLO26s | 59.71 | 3.78 |
+| LibreYOLO26m | 60.19 | 4.70 |
+| LibreYOLO26l | 60.91 | 8.54 |
+| LibreYOLO26xl | 61.33 | 14.00 |
+
+</details>
+
+<details>
+<summary>Detection</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-det.png" width="100%" alt="Detection accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | mAP 50:95 | Params (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|
+| LibreYOLO26n | 41.78 | 3.38 | 8.7 | 1.80 |
+| LibreYOLO26s | 50.69 | 9.18 | 27.5 | 3.78 |
+| LibreYOLO26m | 52.38 | 12.37 | 38.7 | 4.70 |
+| LibreYOLO26l | 55.97 | 31.39 | 95.1 | 8.54 |
+| LibreYOLO26xl | 57.71 | 55.18 | 173.8 | 14.00 |
+
+</details>
+
+<details>
+<summary>Segmentation</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-seg.png" width="100%" alt="Segmentation accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | Mask mAP 50:95 | Box mAP 50:95 | Params (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-seg | 36.32 | 41.32 | 3.61 | 9.8 | 2.34 |
+| LibreYOLO26s-seg | 43.48 | 50.08 | 9.74 | 31.6 | 4.84 |
+| LibreYOLO26m-seg | 45.40 | 52.16 | 13.41 | 45.7 | 6.08 |
+| LibreYOLO26l-seg | 47.99 | 55.67 | 33.13 | 106.1 | 10.52 |
+| LibreYOLO26xl-seg | 49.52 | 57.45 | 57.46 | 189.0 | 16.13 |
+
+</details>
+
+<details>
+<summary>Pose</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-pose.png" width="100%" alt="Pose accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | mAP 50:95 | mAP 50 | Params (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-pose | 56.94 | 82.58 | 4.39 | 9.7 | 2.05 |
+| LibreYOLO26s-pose | 66.33 | 87.72 | 11.72 | 30.0 | 4.03 |
+| LibreYOLO26m-pose | 69.00 | 88.97 | 16.69 | 43.4 | 4.98 |
+| LibreYOLO26l-pose | 71.10 | 90.00 | 36.28 | 99.2 | 8.82 |
+| LibreYOLO26xl-pose | 72.38 | 90.99 | 59.99 | 175.3 | 14.09 |
+
+</details>
+
+<details>
+<summary>Oriented boxes</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-obb.png" width="100%" alt="Oriented boxes accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | mAP 50:95 | Params (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|
+| LibreYOLO26n-obb | 37.22 | 3.50 | 23.6 | 4.14 |
+| LibreYOLO26s-obb | 40.14 | 9.49 | 73.8 | 9.20 |
+| LibreYOLO26m-obb | 41.16 | 12.74 | 103.4 | 11.29 |
+| LibreYOLO26l-obb | 41.99 | 32.13 | 251.7 | 19.86 |
+| LibreYOLO26xl-obb | 43.33 | 55.99 | 454.3 | 32.73 |
+
+</details>
+
+<details>
+<summary>Classification</summary>
+
+<br>
+
+<p align="center"><img src="https://raw.githubusercontent.com/LibreYOLO/libreyolo26/main/assets/readme/chart-cls.png" width="100%" alt="Classification accuracy of LibreYOLO26 and other YOLO families"></p>
+
+| Model | Top-1 | Top-5 | Params (M) | FLOPs (G) | T4 (ms) |
+|:--|--:|--:|--:|--:|--:|
+| LibreYOLO26n-cls | 73.36 | 91.47 | 2.87 | 0.6 | 0.34 |
+| LibreYOLO26s-cls | 75.38 | 92.67 | 3.21 | 1.0 | 0.39 |
+| LibreYOLO26m-cls | 79.88 | 94.97 | 7.55 | 2.3 | 0.63 |
+| LibreYOLO26l-cls | 82.41 | 96.58 | 15.58 | 5.5 | 1.02 |
+| LibreYOLO26xl-cls | 84.30 | 97.25 | 35.33 | 13.1 | 2.00 |
+
+</details>
+
+[How we measure](https://github.com/LibreYOLO/libreyolo26/tree/main/benchmarks)
+
+</details>
+
+## Train
+
+```python
+from libreyolo import LibreYOLO
+
+model = LibreYOLO("LibreYOLO26n.pt")
+model.train(data="dataset.yaml", epochs=100, imgsz=640)
+```
+
+```bash
+libreyolo train --model libreyolo26-n --data dataset.yaml --epochs 100
+```
+
+See the [training guide](https://www.libreyolo.com/docs/train) to read about
+multi-GPU, LoRA, layer freezing, distillation, from-scratch training,
+resume, mixed precision, early stopping and logging.
+
+## Inference
+
+```python
+from libreyolo import LibreYOLO, SAMPLE_IMAGE
+
+model = LibreYOLO("LibreYOLO26n.pt")
+result = model(SAMPLE_IMAGE, save=True)
+```
+
+Load any model straight from Hugging Face by its repo name: `LibreYOLO("LibreYOLO/LibreRFDETRn")`.
+
+Sources are not just files. Point it at a webcam, an RTSP stream, a video, a
+directory, a YouTube URL or your screen:
+
+```bash
+libreyolo predict --model libreyolo26-n --source 0 --show          # webcam
+libreyolo predict --model libreyolo26-n --source rtsp://camera/1   # network camera
+libreyolo predict --model libreyolo26-n --source screen            # screen capture
+```
+
+See the [inference guide](https://www.libreyolo.com/docs/predict) to read about
+sources, results, thresholds and performance.
+
+## Export
+
+Fourteen formats: ONNX, TorchScript, TensorRT, OpenVINO, CoreML, Core AI, TFLite
+(LiteRT), NCNN, MNN, RKNN, Paddle, ExecuTorch, Axelera Metis and Qualcomm QNN.
+Plus NVIDIA Triton serving and DeepStream config generation.
+
+```bash
+libreyolo export --model libreyolo26-n --format onnx
+```
+
+See the [export guide](https://www.libreyolo.com/docs/export) for each
+format. Support varies by family and task, see the
+[export matrix](https://www.libreyolo.com/docs/reference/export-matrix).
 
 <details>
 <summary><b>If huggingface.co is blocked (mainland China)</b></summary>
@@ -88,64 +267,10 @@ export HF_ENDPOINT=https://hf-mirror.com
 ```
 
 Or download the file manually, for example
-`https://hf-mirror.com/LibreYOLO/LibreYOLO9t/resolve/main/LibreYOLO9t.pt`,
-and pass its local path: `LibreYOLO("path/to/LibreYOLO9t.pt")`.
+`https://hf-mirror.com/LibreYOLO/LibreYOLO26n/resolve/main/LibreYOLO26n.pt`,
+and pass its local path: `LibreYOLO("path/to/LibreYOLO26n.pt")`.
 
 </details>
-
-## Train
-
-```python
-from libreyolo import LibreYOLO
-
-model = LibreYOLO("LibreYOLO9t.pt")
-model.train(data="dataset.yaml", epochs=100, imgsz=640)
-```
-
-```bash
-libreyolo train --model yolo9-t --data dataset.yaml --epochs 100
-```
-
-See the [training guide](https://www.libreyolo.com/docs/train) to read about
-multi-GPU, LoRA, layer freezing, distillation, from-scratch training,
-resume, mixed precision, early stopping and logging.
-
-## Inference
-
-```python
-from libreyolo import LibreYOLO, SAMPLE_IMAGE
-
-model = LibreYOLO("LibreYOLO9t.pt")
-result = model(SAMPLE_IMAGE, save=True)
-```
-
-Load any model straight from Hugging Face by its repo name: `LibreYOLO("LibreYOLO/LibreRFDETRn")`.
-
-Sources are not just files. Point it at a webcam, an RTSP stream, a video, a
-directory, a YouTube URL or your screen:
-
-```bash
-libreyolo predict --model yolo9-t --source 0 --show          # webcam
-libreyolo predict --model yolo9-t --source rtsp://camera/1   # network camera
-libreyolo predict --model yolo9-t --source screen            # screen capture
-```
-
-See the [inference guide](https://www.libreyolo.com/docs/predict) to read about
-sources, results, thresholds and performance.
-
-## Export
-
-Fourteen formats: ONNX, TorchScript, TensorRT, OpenVINO, CoreML, Core AI, TFLite
-(LiteRT), NCNN, MNN, RKNN, Paddle, ExecuTorch, Axelera Metis and Qualcomm QNN.
-Plus NVIDIA Triton serving and DeepStream config generation.
-
-```bash
-libreyolo export --model yolo9-t --format onnx
-```
-
-See the [export guide](https://www.libreyolo.com/docs/export) for each
-format. Support varies by family and task, see the
-[export matrix](https://www.libreyolo.com/docs/reference/export-matrix).
 
 ## Documentation
 
@@ -157,8 +282,8 @@ format. Support varies by family and task, see the
 
 LibreYOLO is organized by task, such as detection, segmentation or
 classification. Each task has several models, and each model comes in several
-variants. For example, `LibreYOLO9t` is task detection, model YOLO9 and
-variant `t`, which means tiny.
+variants. For example, `LibreYOLO26n` is task detection, model LibreYOLO26 and
+variant `n`, which means nano.
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": true, "wrappingWidth": 270, "nodeSpacing": 14, "rankSpacing": 10, "padding": 10, "diagramPadding": 6, "curve": "basis"}}}%%
@@ -283,6 +408,10 @@ flowchart TB
 Per-family sizes, checkpoints and parity evidence live in the
 [model reference](https://www.libreyolo.com/docs/models).
 
+## Support
+
+⭐ The best way to help is to **star the repo**. Feel free to [open an issue](https://github.com/LibreYOLO/libreyolo/issues/new) if you encounter problems or have suggestions, and code contributions are very welcome (see [CONTRIBUTING.md](CONTRIBUTING.md)). If you want to contribute economically, that is very welcome: see the [sponsorship program](SPONSORS.md).
+
 ## Follow us
 
 - [X (Twitter)](https://x.com/ehxuban11)
@@ -298,7 +427,7 @@ Per-family sizes, checkpoints and parity evidence live in the
 ## Sponsors
 
 LibreYOLO is built in free time. To take it to the next level, we want to
-train new models, such as LibreYOLO26 and MIT retrains of families with
+train new models, such as LibreYOLO27 and MIT retrains of families with
 restrictive weights. That costs rented GPU time, and to pay for it we created
 the LibreYOLO Sponsorship Program. You can read all the details in
 [this article](https://www.libreyolo.com/sponsors).

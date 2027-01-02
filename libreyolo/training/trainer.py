@@ -127,7 +127,7 @@ _DEFAULT_RECTANGULAR_TRAINING_TASKS = frozenset({"detect"})
 
 
 def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
-    """Fail loudly when a main-process mutation of ``target`` cannot reach workers.
+    """Make a main-process mutation of ``target`` reach the dataloader workers.
 
     ``close_mosaic`` / ``set_epoch`` style hooks mutate the dataset (or
     collate) object owned by the main process. Dataloader workers hold their
@@ -135,6 +135,8 @@ def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
     the mutated state, but persistent workers live for the whole run and
     never re-copy it, so the mutation silently never applies and epoch-gated
     augmentation scheduling (no-aug tail, stop_epoch gating) becomes a no-op.
+    A ``DataLoader`` therefore starts new workers for the next epoch, and any
+    other loader is refused.
 
     ``target`` is the object about to be mutated (usually
     ``loader.dataset``, or ``loader.collate_fn`` for collate-side epoch
@@ -149,6 +151,13 @@ def ensure_mutation_reaches_workers(loader, target, hook: str) -> None:
     if num_workers <= 0:
         return
     if not getattr(loader, "persistent_workers", False):
+        return
+    from torch.utils.data import DataLoader
+
+    if isinstance(loader, DataLoader):
+        if loader._iterator is not None:
+            loader._iterator._shutdown_workers()
+            loader._iterator = None
         return
     raise RuntimeError(
         f"{type(target).__name__}.{hook}() would have no effect: the train "
@@ -689,6 +698,11 @@ class BaseTrainer(ABC):
                 device = torch.device("mps")
             else:
                 device = torch.device("cpu")
+                hint = "" if torch.version.cuda or torch.version.hip or sys.platform == "darwin" else (
+                    " This PyTorch has no NVIDIA support, which is what pip installs on Windows."
+                    " Get the CUDA version from https://pytorch.org/get-started/locally"
+                )
+                logger.warning("No GPU found, so training runs on the CPU and is many times slower.%s", hint)
             logger.info(f"Using device: {device}")
             return device
         # YOLO-style "0" -> "cuda:0"
@@ -1342,6 +1356,8 @@ class BaseTrainer(ABC):
             pin_memory=self.device.type == "cuda",
             collate_fn=collate_fn,
             drop_last=visible_samples >= per_rank_batch,
+            persistent_workers=self.config.workers > 0
+            and bool(self._dataloader_options().get("persistent_workers")),
         )
 
         if is_main_process():
@@ -3501,7 +3517,6 @@ class BaseTrainer(ABC):
                 logger.error("Validation requires wrapper_model to be provided to trainer")
                 return None
 
-            logger.info(f"Running semantic validation for epoch {epoch + 1}")
             # A family whose reference recipe validates on a canvas different
             # from its train crop (PP-LiteSeg's 75 sizes train on 768x768 and
             # validate on 768x1536) declares it here; everyone else keeps
@@ -3521,6 +3536,12 @@ class BaseTrainer(ABC):
                 num_workers=self.config.workers,
                 split="val",
             )
+            logger.info(
+                "Running semantic validation for epoch %d (imgsz=%s, batch_size=%d)",
+                epoch + 1,
+                val_config.imgsz,
+                val_config.batch_size,
+            )
 
             eval_pytorch_model = (
                 self.ema_model.ema if self.ema_model else unwrap_model(self.model)
@@ -3531,6 +3552,7 @@ class BaseTrainer(ABC):
                 validator = SemanticValidator(
                     model=self.wrapper_model,
                     config=val_config,
+                    log_progress=True,
                     **self._validation_loss_kwargs(eval_pytorch_model),
                 )
                 results = validator.run()
