@@ -11,6 +11,7 @@ import torch
 from PIL import Image
 
 from libreyolo import LibreYOLO
+from libreyolo.utils.image_size import imgsz_to_hw
 
 from .conftest import (
     GENERAL_NIGHTLY_INFERENCE_PARAMS,
@@ -235,7 +236,9 @@ def test_native_inference_is_stable(family, size, weights, sample_image):
     "family,size,weights",
     GENERAL_NIGHTLY_INFERENCE_PARAMS,
 )
-def test_batched_list_predict_matches_sequential(family, size, weights, sample_image):
+def test_batched_list_predict_matches_sequential(
+    family, size, weights, sample_image, monkeypatch
+):
     """batch>1 over an in-memory list reproduces sequential results (issue #384).
 
     Real weights keep the check tied to production postprocess behavior. Score
@@ -254,14 +257,16 @@ def test_batched_list_predict_matches_sequential(family, size, weights, sample_i
         pil = ImageLoader.load(sample_image)
         images = [pil, pil.rotate(90, expand=True)]
 
-        # This test verifies batched routing, not confidence-threshold boundary
-        # behavior. A slightly higher threshold avoids TF32 nudging marginal
-        # detections across the default 0.25 cutoff on L4-class GPUs.
-        # DEIM-n scores one box at 0.305 on the sample image, which TF32 pushes
-        # under 0.30 in only one of the two passes; 0.40 clears it.
+        # LibreYOLO26 pads each orientation differently unless the canvas is fixed.
+        imgsz = imgsz_to_hw(model.input_size) if family == "libreyolo26" else None
+        if family == "deim" and device == "cuda":
+            # TF32 can produce a duplicate DEIM box only at batch size one.
+            monkeypatch.setattr(torch.backends.cudnn, "allow_tf32", False)
+
+        # Keep marginal detections away from the confidence cutoff.
         conf = 0.40 if family == "deim" else 0.30
-        sequential = model(images, conf=conf, batch=1)
-        batched = model(images, conf=conf, batch=2)
+        sequential = model(images, conf=conf, batch=1, imgsz=imgsz)
+        batched = model(images, conf=conf, batch=2, imgsz=imgsz)
 
         assert len(sequential) == len(batched) == 2
         if model.task == "classify":

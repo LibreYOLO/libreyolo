@@ -435,7 +435,7 @@ class LibreUNet(SemanticCanvasMixin, BaseModel):
         """
         from .trainer import UNetTrainer
 
-        train_imgsz = imgsz if imgsz is not None else self.semantic_train_imgsz
+        train_imgsz = imgsz if imgsz is not None else kwargs.pop("_resume_crop", self.semantic_train_imgsz)
         train_h, train_w = _input_size_hw(train_imgsz)
         if train_h % STRIDE or train_w % STRIDE:
             raise ValueError(
@@ -468,6 +468,7 @@ class LibreUNet(SemanticCanvasMixin, BaseModel):
         trainer = UNetTrainer(
             model=self.model,
             wrapper_model=self,
+            resume_imgsz=imgsz,
             callbacks=callbacks,
             loggers=loggers,
             **train_kwargs,

@@ -16,9 +16,10 @@ pose results.
 
 - **Semantic segmentation.** For U-Net, DDRNet and PP-LiteSeg, an explicit
   `train(imgsz=...)` now sets the training crop, validation resolution and default
-  prediction size saved in the checkpoint. Omit it to keep each model's original
-  training recipe on a fresh run. The CLI respects model defaults for omitted
-  U-Net and DDRNet training options. (#1148, #1158)
+  prediction size saved in the checkpoint. This also applies when resuming with
+  an explicit size that matches the saved crop. Omit it to keep each model's
+  original recipe on a fresh run. The CLI respects model defaults for omitted
+  U-Net and DDRNet training options. (#1148, #1158, #1167)
 - **Empty pose results.** When no objects are detected, the shared PyTorch and
   exported result builders return empty keypoints shaped `(0, K, 3)`. Use
   `len(result) == 0` to check for an empty frame. (#1146)
@@ -53,6 +54,8 @@ pose results.
 - The dev nightly workflow uses `pyproject.toml` for its uv cache. The PP-LiteSeg
   resume test loads its checkpoint, and LibreYOLO26 export tests compare images
   at matching input sizes. (#1162)
+- The nightly batch comparisons use matching input sizes for LibreYOLO26 and
+  disable cuDNN TF32 for the DEIM comparison. (#1166)
 - Updated the English and Chinese introductions and the package description. (#1160)
 
 ### Contributors
@@ -65,7 +68,7 @@ pose results.
 
 ### Stats
 
-Since v1.10.0, 50 commits changed 58 files, adding 1,808 lines, removing 367
+Since v1.10.0, 55 commits changed 59 files, adding 1,852 lines, removing 377
 and introducing two new unit test modules.
 
 ```bash
