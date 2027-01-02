@@ -18,6 +18,17 @@ before 1.4.0 are documented in the
 
 ### Fixed
 
+- **NCNN YOLO-NAS and PP-YOLOE models with 4 classes give correct results. (#1141)**
+  NCNN lists the scores before the boxes, and with 4 classes both have the same shape,
+  so the scores were read as boxes. This gave wrong boxes with confidences in the
+  hundreds, or no detections. The backend now follows the PNNX output names. Existing
+  NCNN exports work without a new export.
+- **YOLO9 and YOLO-NAS reset the class names when the class count changes. (#1144)**
+  They kept the old names. Training on a dataset YAML with `nc` but no `names` then
+  failed at the first checkpoint save with fewer classes, or labelled the classes
+  with the old names (such as `person`) with more. Loading a checkpoint without
+  `names` at another class count also kept the old names. The names now become
+  `class_0` to `class_{nc-1}`, as in the other families.
 - **The PicoSAM3 Axelera and ONNX export comparison is now deterministic.**
   Unseeded weights sometimes produced large outputs where float32 rounding
   exceeded the fixed absolute tolerance. The test now seeds the weights and
@@ -37,6 +48,7 @@ before 1.4.0 are documented in the
   a `ValueError` for PIL images and NumPy arrays, and `result.orig_img` was `None`.
 - **Semantic validation during training shows its progress. (#1148)** It logs the image
   size and batch size at the start, and the images done every 30 seconds.
+
 ### Changed
 
 - **`train(imgsz=...)` sets every size of U-Net, DDRNet and PP-LiteSeg. (#1148)** It only

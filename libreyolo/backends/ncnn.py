@@ -1,6 +1,7 @@
 """ncnn inference backend for LibreYOLO."""
 
 import logging
+import re
 from pathlib import Path
 from typing import Dict
 
@@ -17,6 +18,23 @@ from .base import (
 )
 
 logger = logging.getLogger(__name__)
+
+_PNNX_OUTPUT_NAME = re.compile(r"out(\d+)")
+
+
+def _order_by_pnnx_index(names, outputs):
+    """Sort outputs by the N of their PNNX ``outN`` names.
+
+    Returns None unless the names are exactly ``out0`` .. ``out{len-1}``.
+    """
+    matches = [_PNNX_OUTPUT_NAME.fullmatch(str(name)) for name in names]
+    if len(matches) != len(outputs) or not all(matches):
+        return None
+    indices = [int(match.group(1)) for match in matches]
+    if sorted(indices) != list(range(len(indices))):
+        return None
+    order = sorted(range(len(indices)), key=indices.__getitem__)
+    return [outputs[i] for i in order]
 
 
 class NcnnBackend(BaseBackend):
@@ -282,9 +300,20 @@ class NcnnBackend(BaseBackend):
                     )
             all_outputs.append(np.array(mat_out).reshape(1, *np.array(mat_out).shape))
 
-        # YOLO-NAS exports two outputs (scores, boxes) from pnnx as out1/out0.
-        # Reorder them to [boxes, scores] so the shared backend parser can stay
-        # aligned with the ONNX/TorchScript/OpenVINO conventions.
+        # PNNX names the outputs outN after their eager return position, but
+        # net.output_names() can list them out of order (YOLO-NAS detect/pose
+        # and PP-YOLOE give out1 before out0). Restore the eager order from the
+        # names: the shape checks (below for YOLO-NAS, in _parse_ppyoloe for
+        # PP-YOLOE) cannot tell boxes from scores when nc == 4.
+        if self.model_family in {"yolonas", "ppyoloe"}:
+            ordered = _order_by_pnnx_index(self._output_names, all_outputs)
+            if ordered is not None:
+                return ordered
+
+        # Fallback when the outputs are not named out0..outN: reorder YOLO-NAS
+        # detect and pose by shape (the ONNX/TorchScript/OpenVINO order);
+        # PP-YOLOE keeps the shape check in _parse_ppyoloe. Both stay
+        # ambiguous when nc == 4.
         if self.model_family == "yolonas" and len(all_outputs) == 2:
             first, second = all_outputs
             if first.shape[-1] != 4 and second.shape[-1] == 4:
