@@ -356,6 +356,9 @@ def export_coreml(
         wrapped = _ImageNetPreprocess(nn_model.eval()).eval()
     else:
         wrapped = _wrap_for_family(nn_model.eval(), model_family).eval()
+    if isinstance(wrapped, _ImageNetPreprocess):
+        # The normalization buffers were created after the model moved to its device.
+        wrapped.to(dummy.device)
     # Grayscale models (dataset ``channels: 1``) take a one-channel image. The
     # family wrapper expects canonical RGB, so the gray plane is expanded to
     # three equal channels in front of it; the model's grayscale input

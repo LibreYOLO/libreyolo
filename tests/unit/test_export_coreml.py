@@ -122,6 +122,29 @@ def _patch_ct(monkeypatch):
 
 class TestExportCoreML:
     @_REQUIRES_JIT_TRACE
+    @pytest.mark.parametrize("family,task", [("libreyolo26", "classify"), ("rfdetr", "detect")])
+    def test_normalization_buffers_follow_trace_input(self, tmp_path, monkeypatch, family, task):
+        from libreyolo.export.coreml import export_coreml
+
+        _patch_ct(monkeypatch)
+        # A non-CPU device catches misplaced buffers without requiring an accelerator.
+        dummy = torch.empty(1, 3, 8, 8, device="meta")
+
+        def check_trace(wrapper, example):
+            assert wrapper._mean.device == wrapper._std.device == example.device == dummy.device
+            assert wrapper(example).shape == example.shape
+            return wrapper
+
+        monkeypatch.setattr(torch.jit, "trace", check_trace)
+        export_coreml(
+            torch.nn.Identity(),
+            dummy,
+            output_path=str(tmp_path / "model.mlpackage"),
+            metadata={"task": task},
+            model_family=family,
+        )
+
+    @_REQUIRES_JIT_TRACE
     def test_fp32_basic_call(self, tmp_path, monkeypatch):
         fake, mlmodel = _patch_ct(monkeypatch)
         from libreyolo.export.coreml import export_coreml
