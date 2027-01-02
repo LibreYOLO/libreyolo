@@ -593,6 +593,7 @@ class LibrePPLiteSeg(SemanticCanvasMixin, BaseModel):
         trainer = PPLiteSegTrainer(
             model=self.model,
             wrapper_model=self,
+            resume_imgsz=imgsz,
             callbacks=callbacks,
             loggers=loggers,
             **train_kwargs,
