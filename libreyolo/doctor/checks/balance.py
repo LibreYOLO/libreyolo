@@ -17,10 +17,17 @@ def check_class_zero_instances(
     snap: DatasetSnapshot, cfg: DoctorConfig
 ) -> Iterator[Finding]:
     train = snap.split("train")
-    if train is None or not train.records or snap.nc is None:
+    # Without names there is nothing to list; config.missing_names (or
+    # config.names_not_contiguous) reports that.
+    if train is None or not train.records or snap.nc is None or not snap.names:
         return
     counts = train.class_counts()
-    missing = [cid for cid in range(snap.nc) if counts.get(cid, 0) == 0]
+    # Walk the names, not range(nc): a huge nc next to a few names would cost
+    # time and memory linear in nc. config.nc_names_mismatch and
+    # config.names_not_contiguous report ids without a name.
+    missing = sorted(
+        cid for cid in snap.names if 0 <= cid < snap.nc and counts.get(cid, 0) == 0
+    )
     if missing:
         listing = ", ".join(_name(snap, c) for c in missing[:10])
         suffix = "..." if len(missing) > 10 else ""

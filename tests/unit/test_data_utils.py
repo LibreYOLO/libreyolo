@@ -266,7 +266,7 @@ def test_load_data_config_rejects_an_nc_that_is_not_a_whole_number(tmp_path, nc)
         {"nc": 3, "names": "cat,dog"},
     ],
 )
-def test_load_data_config_skips_the_class_check_without_both_counts(tmp_path, fields):
+def test_load_data_config_accepts_a_valid_nc_or_names_alone(tmp_path, fields):
     yaml_path = _write_class_yaml(tmp_path, **fields)
 
     config = load_data_config(str(yaml_path), autodownload=False)
@@ -297,6 +297,15 @@ BAD_CLASS_FIELDS = [
     ),
     pytest.param(
         {"names": {0: "cat", 2: "bird"}}, "not the class ids 0..1;", id="names-keys"
+    ),
+    # Without names, nc is checked on its own (#1145).
+    pytest.param({"nc": 2.5}, "not a whole number of classes", id="nc-fraction"),
+    pytest.param({"nc": True}, "not a whole number of classes", id="nc-bool"),
+    pytest.param({"nc": 0}, "nc=0 and no 'names' list;", id="nc-zero"),
+    pytest.param(
+        {"nc": 0, "names": "cat"},
+        "nc=0 and no 'names' list;",
+        id="nc-zero-scalar-names",
     ),
 ]
 
