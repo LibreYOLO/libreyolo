@@ -322,6 +322,7 @@ def test_paddle_support_matches_measured_family_task_matrix():
         ("deimv2", "detect"),
         ("yolonas", "detect"),
         ("yolonas", "pose"),
+        ("yolox", "detect"),
     }
     for family, task in validated:
         entry = get_support(family, task, "paddle")
@@ -337,7 +338,6 @@ def test_paddle_support_matches_measured_family_task_matrix():
     dfine_segment = get_support("dfine", "segment", "paddle")
     assert dfine_segment.tier == "blocked"
     assert "0.582" in dfine_segment.reason
-    assert get_support("yolox", "detect", "paddle").tier == "blocked"
 
 
 def test_fcn_semantic_export_support_matches_trained_checkpoint_evidence():

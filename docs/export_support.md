@@ -215,7 +215,7 @@ in preflight.
 | yolonas | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | available | ✓ | ✓ | ✓ | ✓ |  | ✓ |
 | yolonas | pose | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  | ✓ | ✓ | ✓ |  |  |  |
 | yolonas | obb | ✓ | ✓ | available | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |  |  |
-| yolox | detect | ✓ | ✓ | ✓ | available | ✓ |  |  |  | ✓ | ✓ | ✓ | ✓ | available | ✓ |
+| yolox | detect | ✓ | ✓ | ✓ | available | ✓ | ✓ |  |  | ✓ | ✓ | ✓ | ✓ | available | ✓ |
 | zipdepth | depth | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ | ✓ |  |  | ✓ |
 
 ## Parity thresholds
@@ -735,6 +735,7 @@ A check mark applies only under any constraint listed here.
 - `yolonas` / `obb` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolox` / `detect` / `executorch`: ExecuTorch 1.2, XNNPACK, CPU, FP32, batch 1, fixed input shape
 - `yolox` / `detect` / `openvino`: fixed export canvas; YOLO1 requires 448x448
+- `yolox` / `detect` / `paddle`: X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, batch 1, fixed square input; measured on YOLOX-t at 416 and YOLOX-s at 640; YOLOX-n misses raw parity on near-black input, as ONNX Runtime does; native Windows 11
 - `yolox` / `detect` / `axelera`: validated sizes: t, s, m, l, x; n is supported with a measured drop (on-device results in docs/axelera.md). axelera-devkit / axelera-rt 1.9.0, Linux x86_64 compile, INT8, batch 1, fixed input size
 - `yolox` / `detect` / `qnn`: onnxruntime-qnn 2.8.0 / onnxruntime 1.32.0, static NHWC, batch 1, W8A16 (HTP v68+) and FP16 (HTP v69+)
 - `yolox` / `detect` / `ncnn`: PNNX/NCNN 20260526 CPU FP32 with permissively licensed trained checkpoints; two-input raw parity, factory reload, metadata, and public predict parity
@@ -3076,7 +3077,6 @@ These converter paths are callable with the recorded validation context.
 - `yolonas` / `obb` / `tflite`: This family and task have not been validated through the ONNX-to-TFLite path.
 - `yolonas` / `obb` / `coreml`: This family and task are not covered by the family-aware CoreML wrapper.
 - `yolonas` / `obb` / `coreai`: This family and task have not been validated for Core AI export.
-- `yolox` / `detect` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.
 - `yolox` / `detect` / `mnn`: MNN v1 has no implemented runtime contract for this family and task.
 - `yolox` / `detect` / `rknn`: RKNN v1 is limited to the exact simulator-tested detection variants: YOLO9-t, YOLO9-E2E-t, YOLO-NAS-s, and PicoDet-s on RK3588.
 - `zipdepth` / `depth` / `paddle`: This family and task have not been validated through the ONNX-to-Paddle conversion path.

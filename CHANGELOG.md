@@ -23,6 +23,12 @@ before 1.4.0 are documented in the
 
 ### Changed
 
+- **YOLOX detection Paddle export is validated. (#1143)**
+  The trained LibreYOLOXt (416) and LibreYOLOXs (640) checkpoints pass raw-output,
+  metadata, reload and public detection parity on PaddlePaddle 2.6.2 CPU, measured on
+  native Windows 11, so the tier moves from blocked to validated. YOLOX-n exports but
+  is not validated: its raw outputs miss the tolerance on near-black input, as ONNX
+  Runtime's do.
 - **ConvNeXt V2 NCNN, OpenVINO and ExecuTorch exports are validated. (#1140)** They were
   `available`: a random Atto classifier with nonzero GRN parameters now passes raw logit
   and public probability parity on each, on CPU in FP32 with batch 1 and a fixed input
