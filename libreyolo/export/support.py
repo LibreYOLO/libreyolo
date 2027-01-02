@@ -386,6 +386,23 @@ _add(
     ),
 )
 _add(
+    "validated",
+    ("yolox",),
+    ("detect",),
+    ("paddle",),
+    reason=(
+        "The trained LibreYOLOXt and LibreYOLOXs checkpoints have Paddle CPU "
+        "raw-output parity on a random probe and a real image, metadata, "
+        "factory reload, and public detection parity in tests/e2e/test_paddle.py."
+    ),
+    since="1.11",
+    constraint=(
+        "X2Paddle 1.6.0, PaddlePaddle 2.6.2 CPU on Python 3.11 or earlier, ONNX 1.17/opset 15, FP32, "
+        "batch 1, fixed square input; measured on YOLOX-t at 416 and YOLOX-s at 640; "
+        "YOLOX-n misses raw parity on near-black input, as ONNX Runtime does; native Windows 11"
+    ),
+)
+_add(
     "blocked",
     ("rtdetr", "rtdetrv2"),
     ("detect",),
