@@ -6,6 +6,7 @@ import pytest
 import torch
 
 from libreyolo import LibreYOLO
+from libreyolo.utils.image_size import imgsz_to_hw
 from tests.fixture_images import PARKOUR_FIXTURE
 
 from .conftest import (
@@ -43,8 +44,11 @@ def test_same_results_as_pytorch(format, task, tmp_path):
     path = model.export(format=format, half=fp16, output_path=str(tmp_path / f"model.{format}"))
     exported = LibreYOLO(path, device=device)
 
+    # Give PyTorch the fixed export canvas instead of its automatic rectangle.
+    size = None if task == "classify" else imgsz_to_hw(exported.input_size)
     for image in IMAGES:
-        a, b = (m(str(image), conf=0.3).cpu() for m in (model, exported))
+        a = model(str(image), imgsz=size, conf=0.3).cpu()
+        b = exported(str(image), conf=0.3).cpu()
         if task == "classify":
             assert a.probs.top1 == b.probs.top1
             torch.testing.assert_close(a.probs.data, b.probs.data, atol=0.02, rtol=0)
