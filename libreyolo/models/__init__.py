@@ -401,7 +401,7 @@ def LibreYOLO(
                        Ignored for non-CoreML formats.
 
     Returns:
-        Model instance (LibreYOLOX, LibreYOLO9, LibreRFDETR, or inference backend).
+        Model instance (LibreYOLO26, LibreYOLOX, LibreRFDETR, or inference backend).
     """
     ensure_default_logging()
 

@@ -61,7 +61,7 @@ class ExternalDetector:
 
     Example:
         >>> member = ExternalDetector(my_fn, names={0: "person"})
-        >>> ens = LibreEnsemble(["LibreYOLO9s.pt", member])
+        >>> ens = LibreEnsemble(["LibreYOLO26s.pt", member])
     """
 
     task = "detect"
@@ -140,7 +140,7 @@ class LibreEnsemble:
             Requires a WBF fusion.
 
     Example:
-        >>> ens = LibreEnsemble(["LibreYOLO9s.pt", "LibreRFDETRs.pt"], min_votes=2)
+        >>> ens = LibreEnsemble(["LibreYOLO26s.pt", "LibreRFDETRs.pt"], min_votes=2)
         >>> results = ens("image.jpg", conf=0.25)
     """
 

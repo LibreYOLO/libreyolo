@@ -30,7 +30,7 @@ from libreyolo import LibreYOLO
 from libreyolo.integrations.fiftyone import apply_model
 
 dataset = fo.load_dataset("my-dataset")
-model = LibreYOLO("LibreYOLO9s.pt")
+model = LibreYOLO("LibreYOLO26s.pt")
 apply_model(dataset, model, label_field="predictions", conf=0.25, batch_size=8)
 
 session = fo.launch_app(dataset)
@@ -48,7 +48,7 @@ directly:
 ```python
 from libreyolo.integrations.fiftyone import to_fiftyone_model
 
-fo_model = to_fiftyone_model("LibreYOLO9s.pt", conf=0.25)
+fo_model = to_fiftyone_model("LibreYOLO26s.pt", conf=0.25)
 dataset.apply_model(fo_model, label_field="predictions")
 ```
 
@@ -99,7 +99,7 @@ from libreyolo import LibreYOLO
 from libreyolo.integrations.fiftyone import apply_model, to_fiftyone
 
 dataset = to_fiftyone("coco128.yaml", split="val")
-apply_model(dataset, LibreYOLO("LibreYOLO9s.pt"), label_field="predictions")
+apply_model(dataset, LibreYOLO("LibreYOLO26s.pt"), label_field="predictions")
 
 results = dataset.evaluate_detections(
     "predictions", gt_field="ground_truth", eval_key="eval", compute_mAP=True
@@ -124,7 +124,7 @@ from libreyolo import LibreYOLO
 from libreyolo.integrations.fiftyone import apply_model, from_fiftyone, to_fiftyone
 
 dataset = to_fiftyone("my-dataset.yaml", split="train")
-apply_model(dataset, LibreYOLO("LibreYOLO9s.pt"), label_field="predictions")
+apply_model(dataset, LibreYOLO("LibreYOLO26s.pt"), label_field="predictions")
 
 fob.compute_mistakenness(dataset, "predictions", label_field="ground_truth")
 

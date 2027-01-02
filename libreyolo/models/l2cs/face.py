@@ -6,7 +6,7 @@ a small ``FaceDetector`` protocol and four adapters:
 
 * ``CallableFaceDetector`` — wraps any ``image -> list[FaceBox]`` callable.
 * ``LibreYOLOFaceDetector`` — adapts an existing LibreYOLO detector (e.g.
-  a YOLO9 model fine-tuned on faces) into the protocol.
+  a LibreYOLO26 model fine-tuned on faces) into the protocol.
 * ``HaarCascadeFaceDetector`` — OpenCV 4's bundled frontal-face Haar cascade;
   fully offline (``face_detector="haar"``). OpenCV 5 removed this API.
 * ``YuNetFaceDetector`` — OpenCV's ``FaceDetectorYN``; one-time ~230 KB model

@@ -28,7 +28,7 @@ Live sources are unbounded, so the Python API requires lazy consumption:
 ```python
 from libreyolo import LibreYOLO
 
-model = LibreYOLO("LibreYOLO9t.pt")
+model = LibreYOLO("LibreYOLO26n.pt")
 
 for result in model(0, stream=True):
     print(result.path, result.frame_idx, result.boxes)
@@ -107,9 +107,9 @@ The CLI enables lazy streaming automatically for live inputs. It emits one JSON
 object per frame in JSON mode.
 
 ```bash
-libreyolo predict source=0 model=LibreYOLO9t.pt show=true
+libreyolo predict source=0 model=LibreYOLO26n.pt show=true
 libreyolo predict source=rtsp://127.0.0.1:8554/camera model=LibreRFDETRn.pt
-libreyolo predict source=cameras.streams model=LibreYOLO9t.pt --json
+libreyolo predict source=cameras.streams model=LibreYOLO26n.pt --json
 ```
 
 Run `show=True` on the main thread with a desktop display. Previews use

@@ -138,7 +138,7 @@ LibreLLM("openrouter/qwen/qwen3-max")    # host + key from the prefix
 ```python
 from libreyolo import LibreLLM, LibreYOLO
 
-yolo = LibreYOLO("LibreYOLO9t.pt")
+yolo = LibreYOLO("LibreYOLO26n.pt")
 llm = LibreLLM("gpt-5.6-luna")
 image = "bus.jpg"
 

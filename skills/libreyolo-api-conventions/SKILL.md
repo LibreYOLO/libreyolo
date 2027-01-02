@@ -80,7 +80,7 @@ competitor-exported dataset must load unchanged); extensions (e.g.
 `masks_dir`, `input_dir`/`target_dir`) are additive keys documented in
 `docs/dataset_schema.md`.
 
-**Weights resolution**: a bare canonical filename (`LibreYOLO9t.pt`)
+**Weights resolution**: a bare canonical filename (`LibreYOLO26n.pt`)
 auto-downloads; a path is a path; extra-dependent families fail with the
 exact `pip install libreyolo[<extra>]` line in the error.
 

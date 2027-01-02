@@ -13,7 +13,7 @@ Typical use::
     from libreyolo.integrations.fiftyone import apply_model, to_fiftyone
 
     dataset = to_fiftyone("coco128.yaml", split="val")
-    apply_model(dataset, LibreYOLO("LibreYOLO9s.pt"), label_field="predictions")
+    apply_model(dataset, LibreYOLO("LibreYOLO26s.pt"), label_field="predictions")
 
     results = dataset.evaluate_detections("predictions", gt_field="ground_truth")
     session = fo.launch_app(dataset)

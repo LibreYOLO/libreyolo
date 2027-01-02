@@ -15,7 +15,7 @@ def gaussian_blur(image):
     return cv2.GaussianBlur(image, (5, 5), 0)
 
 
-model = LibreYOLO("LibreYOLO9t.pt")
+model = LibreYOLO("LibreYOLO26n.pt")
 model.train(
     data="coco8.yaml",
     augmentations=[Blur(blur_limit=(3, 7), p=0.1), gaussian_blur],

@@ -7,6 +7,13 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+### Changed
+
+- **LibreYOLO26 is the default model.** `libreyolo predict`, `track` and `train` use
+  `libreyolo26-n` when no model is given, instead of `yolox-s`. `libreyolo profile`,
+  `ui` and the suggested boxes of `libreyolo label` use it instead of `yolo9-t`.
+  Pass `model=yolox-s` or `--weights LibreYOLO9t.pt --size t` for the old behaviour.
+
 ### Fixed
 
 - **The PicoSAM3 Axelera and ONNX export comparison is now deterministic.**

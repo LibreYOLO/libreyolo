@@ -296,7 +296,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
       sel.appendChild(o);
     });
     syncClassesBox();
-  }).catch(function () { $("model").innerHTML = '<option>yolo9-t</option>'; });
+  }).catch(function () { $("model").innerHTML = '<option>libreyolo26-n</option>'; });
 
   function loadImage(url) {
     return new Promise(function (res) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { res(null); }; im.src = url; });
@@ -373,7 +373,7 @@ INDEX_HTML = r"""<!DOCTYPE html>
     btn.disabled = true;
     btn.innerHTML = '<span class="spin"></span> Running...';
 
-    var model = $("model").value || "yolo9-t";
+    var model = $("model").value || "libreyolo26-n";
     var conf = $("conf").value || "0.25";
     var classes = openvocab[model] ? $("classes").value.trim() : "";
     var bbox = boxPrompt[model] ? $("bbox").value.trim() : "";
