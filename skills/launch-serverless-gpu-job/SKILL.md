@@ -239,8 +239,8 @@ def train():
     import os, torch
     os.environ["HF_HOME"] = "/cache/hf"                # cache weights/datasets across runs
     assert torch.cuda.is_available()
-    from libreyolo import LibreYOLO9
-    m = LibreYOLO9(None, "t")
+    from libreyolo import LibreYOLO26
+    m = LibreYOLO26(None, "n")
     m.train(data="coco.yaml", epochs=100, project="/cache/runs")
     cache.commit()                                     # persist the volume
 
@@ -286,8 +286,8 @@ def train():
     import os, torch
     os.environ["HF_HOME"] = "./cache/hf"
     assert torch.cuda.is_available()
-    from libreyolo import LibreYOLO9
-    LibreYOLO9(None, "t").train(data="coco.yaml", epochs=100, project="./cache/runs")
+    from libreyolo import LibreYOLO26
+    LibreYOLO26(None, "n").train(data="coco.yaml", epochs=100, project="./cache/runs")
 
 if __name__ == "__main__":
     train.remote()                                     # runs on Beam's GPU

@@ -181,7 +181,7 @@ def weight_unavailable_reason(model: str) -> Optional[str]:
 
 
 def detect_family_from_name(model_name: str) -> Optional[str]:
-    """Detect model family from a CLI model name like 'yolox-s' or 'yolo9-m'."""
+    """Detect model family from a CLI model name like 'yolox-s' or 'libreyolo26-m'."""
     _build_name_map()
     lower = model_name.lower()
     resolved = _CLI_NAME_TO_WEIGHTS.get(lower)

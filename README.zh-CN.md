@@ -285,7 +285,7 @@ libreyolo export --model libreyolo26-n --format onnx
 ## 完整模型列表
 
 LibreYOLO 按任务组织，例如检测、分割或分类。每个任务包含多个模型，每个模型又有
-多个变体。例如 `LibreYOLO9t` 的任务是检测，模型是 YOLO9，变体是 `t`，即 tiny。
+多个变体。例如 `LibreYOLO26n` 的任务是检测，模型是 LibreYOLO26，变体是 `n`，即 nano。
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": true, "wrappingWidth": 270, "nodeSpacing": 14, "rankSpacing": 10, "padding": 10, "diagramPadding": 6, "curve": "basis"}}}%%

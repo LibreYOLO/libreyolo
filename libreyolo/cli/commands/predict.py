@@ -171,7 +171,7 @@ def _build_predict_kwargs(
 
 def predict_cmd(
     source: str = typer.Option(..., help="Image path, directory, or URL"),
-    model: str = typer.Option("yolox-s", help="Model name or path"),
+    model: str = typer.Option("libreyolo26-n", help="Model name or path"),
     conf: float = typer.Option(0.25, help="Confidence threshold"),
     iou: float = typer.Option(0.45, help="NMS IoU threshold"),
     imgsz: Optional[str] = typer.Option(

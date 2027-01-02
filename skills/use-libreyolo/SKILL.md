@@ -7,7 +7,7 @@ description: >-
   video. This is the
   guide for *using* the `libreyolo` pip package — not for contributing to or
   developing it. Use whenever someone wants to detect, segment, or track with a
-  YOLO9 or RF-DETR model, train on a YOLO-format dataset, measure mAP, run
+  LibreYOLO26, YOLO9 or RF-DETR model, train on a YOLO-format dataset, measure mAP, run
   inference on an exported model, or export to ONNX / TensorRT / OpenVINO /
   CoreML / NCNN / TFLite. Covers both the `libreyolo` CLI and the
   `from libreyolo import LibreYOLO` Python API.
@@ -24,8 +24,9 @@ standard**, which means two things you can rely on:
    *Exact options* below). This is also why this skill stays short: it teaches
    the shape, the tool supplies the details for the installed version.
 
-Flagship models: **YOLO9** (CNN) and **RF-DETR** (transformer). Weights
-auto-download on first use — pass a name like `LibreYOLO9t.pt` / `LibreRFDETRn.pt`,
+Start with **LibreYOLO26**, our own YOLO: detect, segment, pose, oriented boxes
+and classify, in sizes n s m l xl. **RF-DETR** is the transformer option. Weights
+auto-download on first use: pass a name like `LibreYOLO26n.pt` / `LibreRFDETRn.pt`,
 or a path to the user's own `.pt`.
 
 ## Setup
@@ -51,11 +52,11 @@ fastest way to eyeball results while experimenting.
 
 **Predict — run inference**
 ```bash
-libreyolo predict model=LibreYOLO9t.pt source=path/to/img_or_dir conf=0.25 save=true
+libreyolo predict model=LibreYOLO26n.pt source=path/to/img_or_dir conf=0.25 save=true
 ```
 ```python
 from libreyolo import LibreYOLO, SAMPLE_IMAGE
-model = LibreYOLO("LibreYOLO9t.pt")
+model = LibreYOLO("LibreYOLO26n.pt")
 results = model(SAMPLE_IMAGE, save=True)   # equivalently: model.predict(source=...)
 ```
 NumPy image arrays are read as BGR, the OpenCV order; pass
@@ -63,7 +64,7 @@ NumPy image arrays are read as BGR, the OpenCV order; pass
 
 **Train — needs a YOLO-format dataset YAML**
 ```bash
-libreyolo train model=LibreYOLO9t.pt data=coco8.yaml epochs=100 imgsz=640 batch=16 device=0
+libreyolo train model=LibreYOLO26n.pt data=coco8.yaml epochs=100 imgsz=640 batch=16 device=0
 ```
 ```python
 model.train(data="coco8.yaml", epochs=100, imgsz=640)
@@ -74,12 +75,12 @@ model.train(data="coco8.yaml", epochs=100, imgsz=640)
 
 **Validate — mAP on a split**
 ```bash
-libreyolo val model=runs/train/yolo9_exp/weights/best.pt data=coco8.yaml save_json=true save_plots=true
+libreyolo val model=runs/train/libreyolo26_exp/weights/best.pt data=coco8.yaml save_json=true save_plots=true
 ```
 
 **Export — onnx · torchscript · tensorrt · openvino · ncnn · tflite · coreml · axelera**
 ```bash
-libreyolo export model=runs/train/yolo9_exp/weights/best.pt format=onnx half=true
+libreyolo export model=runs/train/libreyolo26_exp/weights/best.pt format=onnx half=true
 ```
 Run `libreyolo formats` for each format's extension and FP16/INT8 support.
 `format=axelera` (INT8 for Axelera Metis AIPUs: 23 families across detect,
@@ -113,7 +114,7 @@ Every `train` run writes live monitoring files into its `save_dir`. To check
 on a run, read `status.json` (a few tokens) instead of tailing logs:
 
 ```bash
-cat runs/train/yolo9_exp/status.json   # state (running/completed/failed), epoch,
+cat runs/train/libreyolo26_exp/status.json   # state (running/completed/failed), epoch,
                                        # progress, eta_seconds, latest/best metrics,
                                        # and on failure the error message
 ```
@@ -172,9 +173,10 @@ for poly, text, conf in zip(r.ocr.polygons, r.ocr.texts, r.ocr.conf):
 `libreyolo models` lists every family with its sizes and exact names — treat it
 as the source of truth. By tier:
 
-- **Flagship:** YOLO9 (CNN), RF-DETR (transformer) — detection + segmentation
-  (RF-DETR also pose + OBB).
-- **Other detectors:** YOLOX, YOLO9-E2E, YOLO9-P2 (stride-4 small-object),
+- **Main:** LibreYOLO26 (CNN: detection, segmentation, pose, oriented boxes,
+  classification), RF-DETR (transformer: detection, segmentation, pose,
+  oriented boxes).
+- **Other detectors:** YOLO9, YOLOX, YOLO9-E2E, YOLO9-P2 (stride-4 small-object),
   YOLO-NAS, D-FINE, DEIM, DEIMv2, RT-DETR / v2 / v4, PicoDet, RTMDet, EC,
   and the classic lineage: YOLO1/2/3/4 (inference-only; YOLO1 is the original
   2016 VOC model, fixed 448) and YOLO7 (also trainable; SimOTA

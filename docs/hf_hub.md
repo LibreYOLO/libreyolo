@@ -41,7 +41,7 @@ Resolution rules:
   references; they auto-download from the LibreYOLO org as before.
 - Without an explicit filename, the single `*.pt` (or `*.safetensors`) file
   in the repo is used. When there are several, the one named after the repo
-  is chosen (`LibreYOLO/LibreYOLO9t` loads `LibreYOLO9t.pt`). Otherwise the
+  is chosen (`LibreYOLO/LibreYOLO26n` loads `LibreYOLO26n.pt`). Otherwise the
   load raises an error listing them; select one with
   `hf://owner/repo/<filename>`.
 - Some repos in the `LibreYOLO` org are not `LibreYOLO()` checkpoints:
@@ -73,7 +73,7 @@ Any loaded model can be published, together with an auto-generated model card
 derived from its checkpoint metadata (family, size, task, classes, metrics):
 
 ```python
-model = LibreYOLO("runs/train/yolo9_exp/weights/best.pt")
+model = LibreYOLO("runs/train/libreyolo26_exp/weights/best.pt")
 model.push_to_hub("someuser/my-finetune")                  # public
 model.push_to_hub("someuser/my-finetune", private=True)    # private
 model.push_to_hub("someuser/my-finetune", license="mit",

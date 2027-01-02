@@ -1,6 +1,6 @@
 """Model-assisted auto-labelling for LibreLabel (the AI wedge).
 
-Runs the user's *own* in-package detector (YOLO9 / RF-DETR, etc.) over images and
+Runs the user's *own* in-package detector (LibreYOLO26 / RF-DETR, etc.) over images and
 **suggests** boxes the human reviews and accepts -- fully local, offline, MIT, no
 cloud and no account. Reuses the exact predict path ``libreyolo ui`` already uses
 (lazy cached model + a lock); adds **no** new runtime dependency.
@@ -27,7 +27,7 @@ from typing import Callable, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "yolo9-t"
+DEFAULT_MODEL = "libreyolo26-n"
 
 # Common cross-dataset aliases (PASCAL/COCO spellings, etc.). Resolved on both
 # the model side and the dataset side so direction doesn't matter.

@@ -61,7 +61,7 @@ def track_cmd(
     source: str = typer.Option(
         ..., help="Video file, image directory, image path, or a,b,c image list"
     ),
-    model: str = typer.Option("yolox-s", help="Model name or path"),
+    model: str = typer.Option("libreyolo26-n", help="Model name or path"),
     tracker: str = typer.Option(
         "bytetrack", help="Tracker: bytetrack, botsort, ocsort, deepocsort"
     ),
