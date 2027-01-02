@@ -51,6 +51,11 @@ before 1.4.0 are documented in the
 
 ### Changed
 
+- **An `nc` in a dataset YAML without `names` must be a class count. (#1145)**
+  `load_data_config()` checked `nc` only next to `names`, so `nc: 2.5` or `nc: true`
+  reached `train()`: some families cast it with `int()` and saved a checkpoint, others
+  crashed. It now raises `ValueError` for an `nc` that is not a whole number, also
+  without `names`, and for `nc: 0` without `names`.
 - **`train(imgsz=...)` sets every size of U-Net, DDRNet and PP-LiteSeg. (#1148)** It only
   changed the training crop: validation and `predict()` stayed at the Cityscapes size
   (1024x2048 for U-Net and DDRNet). Without `imgsz` nothing changes.
