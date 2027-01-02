@@ -18,6 +18,9 @@ before 1.4.0 are documented in the
 
 ### Fixed
 
+- **ONNX exports of `quantize()`d INT8 models report INT8 instead of FP32. (#1168)**
+  The export log, the ONNX `precision` metadata and the DeepStream config
+  (`network-mode`) all said FP32. The exported graph itself was already INT8.
 - **NCNN YOLO-NAS and PP-YOLOE models with 4 classes give correct results. (#1141)**
   NCNN lists the scores before the boxes, and with 4 classes both have the same shape,
   so the scores were read as boxes. This gave wrong boxes with confidences in the

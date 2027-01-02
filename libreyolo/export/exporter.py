@@ -2089,6 +2089,9 @@ class BaseExporter(ABC):
         # (reconstructing fp32 masters, enabling export mode) also wait for
         # every request rejection.
         pre_trace_hook = kwargs.pop("_pre_trace_hook", None)
+        # A model that is already quantized exports with int8=False, so that it is
+        # not quantized again, and names its precision here.
+        model_precision = kwargs.pop("_model_precision", None)
         self._fraction_from_recipe = False
         if fraction is None:
             fraction = self._default_calibration_fraction()
@@ -2249,7 +2252,7 @@ class BaseExporter(ABC):
 
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
 
-        precision = _resolve_precision(half, int8)
+        precision = model_precision or _resolve_precision(half, int8)
         onnx_path = None
 
         try:
@@ -3452,6 +3455,7 @@ class OnnxExporter(BaseExporter):
         dynamic,
         opset,
         simplify,
+        precision=None,
         nms=False,
         deepstream=False,
         iou=0.45,
@@ -3462,6 +3466,7 @@ class OnnxExporter(BaseExporter):
         **kwargs,
     ):
         imgsz = (dummy.shape[-2], dummy.shape[-1])
+        precision = precision or _resolve_precision(half, int8)
 
         if deepstream:
             from .deepstream import wrap_for_deepstream
@@ -3502,6 +3507,7 @@ class OnnxExporter(BaseExporter):
                 half=precision_half,
                 imgsz=imgsz,
             )
+            meta["precision"] = precision
             if nms:
                 meta["nms"] = "true"
                 meta["nms_conf"] = str(conf)
@@ -3527,7 +3533,7 @@ class OnnxExporter(BaseExporter):
                 class_names=class_names,
                 imgsz=imgsz,
                 batch=dummy.shape[0],
-                precision="int8" if int8 else ("fp16" if half else "fp32"),
+                precision=precision,
                 conf=conf,
                 iou=iou,
                 task=ds_task,
@@ -3540,7 +3546,6 @@ class OnnxExporter(BaseExporter):
 
             output = Path(output_path)
             int8_metadata = _onnx_metadata(precision_half=False)
-            int8_metadata["precision"] = "int8"
             with tempfile.TemporaryDirectory(
                 prefix=f"{output.stem}_", dir=str(output.parent)
             ) as tmpdir:
