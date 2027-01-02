@@ -3698,6 +3698,11 @@ class Results:
         segments = None
         if self.masks is not None:
             segments = self.masks.xyn if normalize else self.masks.xy
+        kpts_xy = kpts_conf = None
+        if self.keypoints is not None:
+            kpts_np = self.keypoints.numpy()
+            kpts_xy = kpts_np.xyn if normalize else kpts_np.xy
+            kpts_conf = kpts_np.conf
         rows = []
         for i in range(len(boxes_np)):
             cls_id = int(boxes_np.cls[i])
@@ -3752,6 +3757,15 @@ class Results:
                     "x": [round(float(x), decimals) for x in segment[:, 0]],
                     "y": [round(float(y), decimals) for y in segment[:, 1]],
                 }
+            if kpts_xy is not None and i < len(kpts_xy):
+                row["keypoints"] = {
+                    "x": [round(float(x), decimals) for x in kpts_xy[i, :, 0]],
+                    "y": [round(float(y), decimals) for y in kpts_xy[i, :, 1]],
+                }
+                if kpts_conf is not None:
+                    row["keypoints"]["visible"] = [
+                        round(float(c), decimals) for c in kpts_conf[i]
+                    ]
             if self.gaze is not None and i < len(self.gaze):
                 gaze_np = (
                     self.gaze.numpy()

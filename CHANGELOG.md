@@ -7,6 +7,13 @@ before 1.4.0 are documented in the
 
 ## [Unreleased]
 
+### Added
+
+- **`Results.summary()` and `to_json()` include the keypoints of pose models. (#1135)**
+  Each row has `"keypoints": {"x": [...], "y": [...], "visible": [...]}`. `visible` is
+  the confidence of each keypoint, left out when the model gives none. `libreyolo
+  predict --stream --json` prints them too.
+
 ### Changed
 
 - **LibreYOLO26 is the default model.** `libreyolo predict`, `track` and `train` use
