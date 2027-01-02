@@ -1018,7 +1018,10 @@ def test_quantized_onnx_export_emits_qdq(tmp_path, yolo9t):
         output_path=str(tmp_path / "yolo9t-int8.onnx"),
         simplify=False,
     )
-    graph = onnx.load(path).graph
+    exported = onnx.load(path)
+    metadata = {p.key: p.value for p in exported.metadata_props}
+    assert metadata["precision"] == "int8"
+    graph = exported.graph
     n_q = sum(1 for n in graph.node if n.op_type == "QuantizeLinear")
     n_dq = sum(1 for n in graph.node if n.op_type == "DequantizeLinear")
     assert n_q > 100, f"expected weight QDQ pairs, got {n_q}"
