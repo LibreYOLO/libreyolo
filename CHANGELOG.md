@@ -37,6 +37,12 @@ comparing mIoU across runs.
 
 ### Fixed
 
+- **NCNN detection.** YOLO-NAS and PP-YOLOE now use PNNX output names to
+  distinguish boxes from scores when there are four classes. Existing exports
+  with standard PNNX names work without re-exporting. (#1141, #1165)
+- **Class names.** When the class count changes without new names, YOLO9 and
+  YOLO-NAS use `class_0`, `class_1`, etc. Keeping the old names could break
+  checkpoint saving or attach the wrong labels. (#1144, #1169)
 - **Profiler.** `profile run` and `profile infer` read the model size from the
   weights when you omit `--size`. (#1171)
 - **TensorRT inference.** Wait for the new image to finish copying to the GPU
@@ -71,12 +77,13 @@ comparing mIoU across runs.
 - Beehtrix improved PyTorch test compatibility.
 - datell1357 added semantic validation progress.
 - Panyapat Wongdee improved mask summaries, pose tracking and ensemble plotting.
+- picjul fixed NCNN output order and class names after a class count change.
 - Rohit Rao fixed invalid box handling and stabilized the PicoSAM3 export comparison.
 - Xuban Ceccon improved training, prediction, semantic image sizing, CI and documentation.
 
 ### Stats
 
-Since v1.10.0, 57 commits changed 61 files, adding 1,881 lines, removing 377
+Since v1.10.0, 64 commits changed 101 files, adding 2,171 lines, removing 492
 and introducing two new unit test modules.
 
 ```bash

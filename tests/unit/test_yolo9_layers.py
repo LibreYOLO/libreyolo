@@ -602,7 +602,8 @@ def test_wrapper_keeps_legacy_checkpoint_class_width(tmp_path):
 
 def test_rebuild_for_new_classes_keeps_widths_and_rebuilds_aux():
     """A class-count change swaps the final class convs, keeps hidden widths,
-    and (as LibreYOLO always has) re-applies the bias init to both towers."""
+    resets the names, and (as LibreYOLO always has) re-applies the bias init to
+    both towers."""
     from libreyolo.models.yolo9.model import LibreYOLO9
 
     wrapper = LibreYOLO9(None, size="t", nb_classes=80, device="cpu")
@@ -610,6 +611,8 @@ def test_rebuild_for_new_classes_keeps_widths_and_rebuilds_aux():
     with torch.no_grad():
         wrapper.model.head.anchor_convs[0][2].bias.fill_(0.5)
     wrapper._rebuild_for_new_classes(4)
+    # The 80 COCO names must not outlive the rebuild (#1144).
+    assert wrapper.names == {i: f"class_{i}" for i in range(4)}
     for head in (wrapper.model.head, wrapper.model.aux_head):
         assert head.num_classes == 4 and head._loss_fn is None
         assert all(t[2].out_channels == 4 for t in head.class_convs)

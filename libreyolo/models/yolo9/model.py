@@ -325,6 +325,7 @@ class LibreYOLO9(BaseModel):
     def _rebuild_for_new_classes(self, new_nc: int):
         """Replace only the final classification layers for a new class count."""
         self.nb_classes = new_nc
+        self.names = {i: f"class_{i}" for i in range(new_nc)}
         self.model.nc = new_nc
         self._rebuild_detect_class_layers(self.model.head, new_nc)
         aux_head = getattr(self.model, "aux_head", None)

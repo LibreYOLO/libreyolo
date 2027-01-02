@@ -204,6 +204,18 @@ class TestYOLONASNativeModel:
         assert model.model.heads.head2.cls_pred.weight.shape[0] == 5
         assert model.model.heads.head3.cls_pred.weight.shape[0] == 5
 
+    @pytest.mark.parametrize(
+        ("task", "size"), [("detect", "s"), ("pose", "n"), ("obb", "s")]
+    )
+    def test_rebuild_for_new_classes_resets_names(self, task, size):
+        """The old names must not outlive the rebuild (#1144)."""
+        model = LibreYOLONAS(model_path=None, size=size, task=task, device="cpu")
+        assert model.names[0] == "person"
+
+        model._rebuild_for_new_classes(2)
+
+        assert model.names == {0: "class_0", 1: "class_1"}
+
     def test_train_applies_dataset_class_names_before_trainer(
         self, monkeypatch, tmp_path
     ):

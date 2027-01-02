@@ -11,41 +11,52 @@ import torch
 pytestmark = pytest.mark.unit
 
 _TASKS = (("detect", "s"), ("pose", "n"))
-_CASES = tuple(
-    (task, size, format)
-    for format in ("onnx", "torchscript", "openvino", "ncnn")
-    for task, size in _TASKS
-) + (("detect", "s", "tflite"),)
+_CASES = (
+    tuple(
+        (task, size, format, None)
+        for format in ("onnx", "torchscript", "openvino", "ncnn")
+        for task, size in _TASKS
+    )
+    + (("detect", "s", "tflite", None),)
+    # With 4 classes boxes and scores share a shape, so only the output order
+    # tells them apart (#1141).
+    + tuple((task, size, "ncnn", 4) for task, size in _TASKS)
+)
+
+
+def _build_case(task, size, tensor, rebuild_nc=None):
+    from libreyolo import LibreYOLONAS
+
+    torch.manual_seed(0)
+    model = LibreYOLONAS(
+        None,
+        size=size,
+        nb_classes=3,
+        task=task,
+        device="cpu",
+    )
+    if rebuild_nc is not None:
+        model._rebuild_for_new_classes(rebuild_nc)
+    model.model.eval()
+    traced = torch.jit.trace(model.model, tensor)
+    with torch.no_grad():
+        native = traced(tensor)
+    if isinstance(native, torch.Tensor):
+        native = (native,)
+    native_np = tuple(t.detach().cpu().numpy() for t in native)
+    return model, tensor, native_np
 
 
 @pytest.fixture(scope="module")
 def _yolonas_cache():
-    from libreyolo import LibreYOLONAS
-
-    cache = {}
     tensor = torch.rand(1, 3, 64, 64)
-    for task, size in _TASKS:
-        torch.manual_seed(0)
-        model = LibreYOLONAS(
-            None,
-            size=size,
-            nb_classes=3,
-            task=task,
-            device="cpu",
-        )
-        model.model.eval()
-        traced = torch.jit.trace(model.model, tensor)
-        with torch.no_grad():
-            native = traced(tensor)
-        if isinstance(native, torch.Tensor):
-            native = (native,)
-        native_np = tuple(t.detach().cpu().numpy() for t in native)
-        cache[(task, size)] = (model, tensor, native_np)
-    return cache
+    return {
+        (task, size, None): _build_case(task, size, tensor) for task, size in _TASKS
+    }
 
 
-@pytest.mark.parametrize(("task", "size", "format"), _CASES)
-def test_yolonas_raw_parity(tmp_path, _yolonas_cache, task, size, format):
+@pytest.mark.parametrize(("task", "size", "format", "rebuild_nc"), _CASES)
+def test_yolonas_raw_parity(tmp_path, _yolonas_cache, task, size, format, rebuild_nc):
     if format == "onnx":
         pytest.importorskip("onnx")
         pytest.importorskip("onnxruntime")
@@ -62,7 +73,14 @@ def test_yolonas_raw_parity(tmp_path, _yolonas_cache, task, size, format):
 
     from libreyolo import LibreYOLO
 
-    model, tensor, native_np = _yolonas_cache[(task, size)]
+    key = (task, size, rebuild_nc)
+    if key not in _yolonas_cache:
+        # Built only here, after the skips: just the NCNN cases need them.
+        tensor = _yolonas_cache[(task, size, None)][1]
+        _yolonas_cache[key] = _build_case(task, size, tensor, rebuild_nc)
+    model, tensor, native_np = _yolonas_cache[key]
+    if rebuild_nc is not None:
+        assert [out.shape[-1] for out in native_np[:2]] == [4, rebuild_nc]
 
     artifact = model.export(
         format=format,
