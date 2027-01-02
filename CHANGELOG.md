@@ -5,6 +5,8 @@ based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Releases
 before 1.4.0 are documented in the
 [GitHub Releases](https://github.com/LibreYOLO/libreyolo/releases) only.
 
+## [Unreleased]
+
 ## [1.10.1] - 2027-01-02
 
 This patch makes LibreYOLO26n the default for CLI prediction, tracking and
