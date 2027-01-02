@@ -145,7 +145,7 @@ def test_resume_restores_epoch_optimizer_groups_and_scheduler_state(tmp_path):
         before = torch.load(last, map_location="cpu", weights_only=False)
         assert before["epoch"] >= 1
 
-        resumed = LibrePPLiteSeg(size="t50", nb_classes=NC, device="cpu")
+        resumed = LibrePPLiteSeg(model_path=str(last), device="cpu")
         _train(resumed, data, tmp_path, name="resumable", epochs=4, resume=True)
         after = torch.load(last, map_location="cpu", weights_only=False)
         assert after["epoch"] > before["epoch"], "resume did not advance the epoch"
