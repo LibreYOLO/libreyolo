@@ -12,6 +12,9 @@ before 1.4.0 are documented in the
 - **LibreYOLO26 exports to TFLite (LiteRT), ExecuTorch and MNN for all five
   tasks.** Paddle supports detection, segmentation and classification. These
   exports use FP32 and a fixed input size.
+- **LibreYOLO26 exports to Core ML.** Use `model.export(format="coreml")` to
+  create a fixed-size `.mlpackage` at the model's default resolution. Detection
+  returns boxes and class scores before NMS.
 
 - **`Results.summary()` and `to_json()` include the keypoints of pose models. (#1135)**
   Each row has `"keypoints": {"x": [...], "y": [...], "visible": [...]}`. `visible` is

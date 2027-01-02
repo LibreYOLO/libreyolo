@@ -93,11 +93,11 @@ in preflight.
 | libremodus | depth |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | libremodus | normal |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | libremodus | edge |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
-| libreyolo26 | detect | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  |
-| libreyolo26 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ |  |  |
-| libreyolo26 | pose | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  | ✓ |  |  |
-| libreyolo26 | obb | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  | ✓ |  |  |
-| libreyolo26 | classify | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ |  |  |
+| libreyolo26 | detect | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |
+| libreyolo26 | segment | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  |  | ✓ | available |  |
+| libreyolo26 | pose | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  | ✓ | available |  |
+| libreyolo26 | obb | ✓ | ✓ | ✓ | ✓ | ✓ |  | ✓ |  |  |  |  | ✓ | available |  |
+| libreyolo26 | classify | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |  |  |  | ✓ | ✓ | available |  |
 | lingbotvision | semantic | ✓ | ✓ | ✓ | available | ✓ |  |  |  |  | ✓ |  |  |  | ✓ |
 | locateanything | detect |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | locateanything | point |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
@@ -821,6 +821,11 @@ These converter paths are callable with the recorded validation context.
 - `levjepa` / `embed` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `levjepa` / `embed` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
 - `levjepa` / `embed` / `openvino`: The converter path is available, but the project has not yet recorded OpenVINO runtime parity for this family and task.
+- `libreyolo26` / `detect` / `coreml`: ML Program conversion tested on Linux. Apple runtime parity unverified. Constraint: Fixed RGB image, batch 1, nms=False
+- `libreyolo26` / `segment` / `coreml`: ML Program conversion tested on Linux. Apple runtime parity unverified. Constraint: Fixed RGB image, batch 1, nms=False
+- `libreyolo26` / `pose` / `coreml`: ML Program conversion tested on Linux. Apple runtime parity unverified. Constraint: Fixed RGB image, batch 1, nms=False
+- `libreyolo26` / `obb` / `coreml`: ML Program conversion tested on Linux. Apple runtime parity unverified. Constraint: Fixed RGB image, batch 1, nms=False
+- `libreyolo26` / `classify` / `coreml`: ML Program conversion tested on Linux. Apple runtime parity unverified. Constraint: Fixed RGB image, batch 1, nms=False
 - `lingbotvision` / `semantic` / `tensorrt`: TensorRT 10.16 FP32 exports, reloads, and predicts, but repeated builds produced raw-logit cosine as low as 0.9842, below the 0.999 promotion gate.
 - `lwdetr` / `detect` / `executorch`: Conversion is implemented; numeric runtime parity has not been recorded for this combination.
 - `lwdetr` / `detect` / `tensorrt`: The converter path is available, but the project has not yet recorded TensorRT runtime parity for this family and task.
@@ -1822,32 +1827,27 @@ These converter paths are callable with the recorded validation context.
 - `libreyolo26` / `detect` / `rknn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `detect` / `axelera`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `detect` / `qnn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
-- `libreyolo26` / `detect` / `coreml`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `detect` / `coreai`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `segment` / `rknn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `segment` / `axelera`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `segment` / `qnn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `segment` / `ncnn`: The heads of these tasks use operations that PNNX does not convert. Use ONNX or OpenVINO.
-- `libreyolo26` / `segment` / `coreml`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `segment` / `coreai`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `pose` / `paddle`: X2Paddle produces incompatible batch and candidate axes at the pose concatenation.
 - `libreyolo26` / `pose` / `rknn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `pose` / `axelera`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `pose` / `qnn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `pose` / `ncnn`: The heads of these tasks use operations that PNNX does not convert. Use ONNX or OpenVINO.
-- `libreyolo26` / `pose` / `coreml`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `pose` / `coreai`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `obb` / `paddle`: X2Paddle 1.6.0 does not support Atan in the oriented box decoder.
 - `libreyolo26` / `obb` / `rknn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `obb` / `axelera`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `obb` / `qnn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `obb` / `ncnn`: The heads of these tasks use operations that PNNX does not convert. Use ONNX or OpenVINO.
-- `libreyolo26` / `obb` / `coreml`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `obb` / `coreai`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `classify` / `rknn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `classify` / `axelera`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `classify` / `qnn`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
-- `libreyolo26` / `classify` / `coreml`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `libreyolo26` / `classify` / `coreai`: Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.
 - `lingbotvision` / `semantic` / `paddle`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.
 - `lingbotvision` / `semantic` / `mnn`: This family is not wired to the shared dense-logits and backend argmax semantic export contract.

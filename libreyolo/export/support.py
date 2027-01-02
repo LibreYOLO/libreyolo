@@ -179,6 +179,14 @@ _add(
     constraint="CPU, batch 1, fixed input size",
 )
 _add(
+    "available",
+    ("libreyolo26",),
+    _LIBREYOLO26_TASKS,
+    ("coreml",),
+    reason="ML Program conversion tested on Linux. Apple runtime parity unverified.",
+    constraint="Fixed RGB image, batch 1, nms=False",
+)
+_add(
     "blocked",
     ("libreyolo26",),
     ("segment", "pose", "obb"),
@@ -189,7 +197,7 @@ _add(
     "blocked",
     ("libreyolo26",),
     _LIBREYOLO26_TASKS,
-    ("rknn", "axelera", "qnn", "coreml", "coreai"),
+    ("rknn", "axelera", "qnn", "coreai"),
     reason="Not tested yet for LibreYOLO26. Use ONNX, OpenVINO, TorchScript, TensorRT or TFLite.",
 )
 _add(

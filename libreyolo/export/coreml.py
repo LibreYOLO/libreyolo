@@ -33,7 +33,7 @@ _IMAGENET_STD = (0.229, 0.224, 0.225)
 # class scores) and letterbox preprocessing; only the number of scales (P2)
 # or the head branch kept at inference (E2E one-to-one) differ.
 _YOLO9_FAMILIES = frozenset({"yolo9", "yolo9_p2", "yolo9_e2e"})
-_SUPPORTED_FAMILIES = {"yolox", "rtdetr", "rfdetr"} | _YOLO9_FAMILIES
+_SUPPORTED_FAMILIES = {"libreyolo26", "yolox", "rtdetr", "rfdetr"} | _YOLO9_FAMILIES
 
 # Families that cannot use Apple's NonMaximumSuppression layer: they are
 # NMS-free by design (DETR set-prediction or a one-to-one head; top-k over
@@ -62,8 +62,8 @@ class _YoloxPreprocess(nn.Module):
         return self.model(x)
 
 
-class _RfdetrPreprocess(nn.Module):
-    """Map canonical RGB[0,1] input → ImageNet-normalized RGB expected by RF-DETR."""
+class _ImageNetPreprocess(nn.Module):
+    """Map canonical RGB[0,1] input → ImageNet-normalized RGB for RGB classifiers and RF-DETR."""
 
     def __init__(self, model: nn.Module):
         super().__init__()
@@ -108,7 +108,7 @@ def _wrap_for_family(nn_model: nn.Module, model_family: str | None) -> nn.Module
     if family == "yolox":
         return _YoloxPreprocess(nn_model)
     if family == "rfdetr":
-        return _RfdetrPreprocess(nn_model)
+        return _ImageNetPreprocess(nn_model)
     if family == "rtdetr":
         return _RtdetrOutputAdapter(nn_model)
     # yolo9 and any others use canonical input directly.
@@ -314,7 +314,7 @@ def export_coreml(
         conf: Confidence threshold for embedded NMS (default 0.25). Ignored when nms=False.
         metadata: Dict of metadata to embed under user_defined_metadata.
         model_family: Family string (yolox | yolo9 | yolo9_p2 | yolo9_e2e |
-            rtdetr | rfdetr) — selects the preprocess wrapper.
+            rtdetr | rfdetr | libreyolo26) — selects the preprocess wrapper.
 
     Returns:
         ``output_path`` on success.
@@ -351,7 +351,11 @@ def export_coreml(
     elif family in _YOLO9_FAMILIES:
         yolo9_restore = _prepare_yolo9_static_eval(nn_model, dummy)
 
-    wrapped = _wrap_for_family(nn_model.eval(), model_family).eval()
+    task = (metadata or {}).get("task", "detect")
+    if family == "libreyolo26" and task == "classify":
+        wrapped = _ImageNetPreprocess(nn_model.eval()).eval()
+    else:
+        wrapped = _wrap_for_family(nn_model.eval(), model_family).eval()
     # Grayscale models (dataset ``channels: 1``) take a one-channel image. The
     # family wrapper expects canonical RGB, so the gray plane is expanded to
     # three equal channels in front of it; the model's grayscale input
@@ -396,6 +400,12 @@ def export_coreml(
         convert_kwargs["outputs"] = [
             ct.TensorType(name="confidence"),
             ct.TensorType(name="coordinates"),
+        ]
+
+    if family == "libreyolo26" and task == "detect":
+        convert_kwargs["outputs"] = [
+            ct.TensorType(name="boxes"),
+            ct.TensorType(name="scores"),
         ]
 
     mlmodel = ct.convert(traced, **convert_kwargs)

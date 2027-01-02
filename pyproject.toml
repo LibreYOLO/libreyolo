@@ -383,6 +383,8 @@ siglip2-convert = [
     "transformers>=5.1.0",
 ]
 coreml = [
+    # coremltools 9 casts traced shape arrays to scalars, rejected by NumPy 2.4+.
+    "numpy<2.4; python_version < '3.14' and (sys_platform == 'darwin' or (sys_platform == 'linux' and platform_machine == 'x86_64'))",
     # coremltools ships wheels for macOS and Linux x86_64 only (no Windows
     # support); CoreML models run on macOS. No release publishes Python 3.14
     # wheels yet, and its C++ source build fails without the right toolchain.
