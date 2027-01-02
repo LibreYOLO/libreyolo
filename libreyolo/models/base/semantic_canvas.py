@@ -15,6 +15,13 @@ class SemanticCanvasMixin:
     def _recipe_train_crop(self) -> tuple[int, int]:
         raise NotImplementedError
 
+    def _resume_train_args(self, resume, given):
+        restored = super()._resume_train_args(resume, given)
+        # Only an explicit imgsz should replace the saved validation size.
+        if "imgsz" in restored:
+            restored["_resume_crop"] = restored.pop("imgsz")
+        return restored
+
     @property
     def semantic_train_imgsz(self) -> tuple[int, int]:
         """Default training crop: the recipe's, or the size the model was fine-tuned at."""
@@ -35,6 +42,10 @@ class SemanticCanvasMixin:
 class SemanticCanvasTrainerMixin:
     """Keeps the whole-frame size in checkpoints and restores it on resume."""
 
+    def __init__(self, *args, resume_imgsz=None, **kwargs):
+        self._resume_imgsz = resume_imgsz
+        super().__init__(*args, **kwargs)
+
     def _checkpoint_extra_metadata(self) -> dict:
         height, width = self.wrapper_model.semantic_val_imgsz
         train_h, train_w = imgsz_to_hw(self.config.imgsz)
@@ -49,7 +60,6 @@ class SemanticCanvasTrainerMixin:
 
     def upgrade_resume_checkpoint(self, checkpoint):
         self.wrapper_model._restore_checkpoint_input_size(checkpoint)
-        size = imgsz_to_hw(self.config.imgsz)
-        if size != (checkpoint.get("train_imgsz_h", size[0]), checkpoint.get("train_imgsz_w", size[1])):
-            self.wrapper_model.input_size = size  # resumed with another imgsz
+        if self._resume_imgsz is not None:
+            self.wrapper_model.input_size = imgsz_to_hw(self._resume_imgsz)
         return super().upgrade_resume_checkpoint(checkpoint)

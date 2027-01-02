@@ -76,6 +76,19 @@ def test_unet_trains_validates_and_reloads_at_imgsz(
     assert validated_at[-1] == (48, 48)
 
 
+@pytest.mark.parametrize("legacy,requested", [(False, CROP), (True, (48, 48))])
+def test_resume_honors_explicit_imgsz(tiny_unet, train_options, validated_at, legacy, requested):
+    last = LibreUNet(nb_classes=2, device="cpu").train(epochs=1, **train_options)["last_checkpoint"]
+    if legacy:
+        checkpoint = torch.load(last, weights_only=True)
+        del checkpoint["train_imgsz_h"], checkpoint["train_imgsz_w"]
+        torch.save(checkpoint, last)
+
+    result = LibreUNet(last, device="cpu").train(epochs=2, resume=True, imgsz=requested, **train_options)
+    assert validated_at == [NATIVE, requested]
+    assert LibreUNet(result["last_checkpoint"], device="cpu").input_size == requested
+
+
 @pytest.mark.parametrize(
     "cls,size,module,crop",
     [
