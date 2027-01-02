@@ -9,6 +9,10 @@ before 1.4.0 are documented in the
 
 ### Changed
 
+- **ConvNeXt V2 NCNN, OpenVINO and ExecuTorch exports are validated. (#1140)** They were
+  `available`: a random Atto classifier with nonzero GRN parameters now passes raw logit
+  and public probability parity on each, on CPU in FP32 with batch 1 and a fixed input
+  (PNNX/NCNN 20261020, OpenVINO 2026.5, ExecuTorch 1.2 XNNPACK).
 - **LibreYOLO26 is the default model.** `libreyolo predict`, `track` and `train` use
   `libreyolo26-n` when no model is given, instead of `yolox-s`. `libreyolo profile`,
   `ui` and the suggested boxes of `libreyolo label` use it instead of `yolo9-t`.

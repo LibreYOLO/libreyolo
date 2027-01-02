@@ -160,6 +160,7 @@ def test_executorch_realtime_support_is_evidence_backed():
     validated = {
         ("clip", "embed"),
         ("convnext", "classify"),
+        ("convnextv2", "classify"),
         ("depth_anything", "depth"),
         ("depth_anything3", "depth"),
         ("dexined", "edge"),
@@ -424,6 +425,8 @@ def test_round16_promotes_rtdetrv2_and_rtdetrv4_onnx():
 
 
 def test_round17_records_ten_ncnn_cpu_fp32_parity_cells():
+    # The later ConvNeXt V2 case is checked in
+    # test_convnextv2_edge_exports_are_validated.
     cases = (
         ("mobilenetv4", "classify"),
         ("convnext", "classify"),
@@ -441,6 +444,20 @@ def test_round17_records_ten_ncnn_cpu_fp32_parity_cells():
         assert entry.tier == "validated"
         assert "PNNX/NCNN 20260526 CPU FP32" in entry.constraint
         assert "public predict parity" in entry.constraint
+
+
+def test_convnextv2_edge_exports_are_validated():
+    for fmt, runtime in (
+        ("ncnn", "PNNX/NCNN 20261020"),
+        ("openvino", "OpenVINO 2026.5"),
+        ("executorch", "ExecuTorch 1.2"),
+    ):
+        entry = get_support("convnextv2", "classify", fmt)
+        assert entry.tier == "validated"
+        assert entry.since == "1.11"
+        assert runtime in entry.constraint
+        assert "CPU" in entry.constraint and "FP32" in entry.constraint
+        assert "batch 1" in entry.constraint
 
 
 def test_round18_records_nine_ncnn_parity_cells_and_two_holds():
@@ -717,6 +734,7 @@ def test_openvino_validated_tier_has_runtime_parity_coverage():
         ("clip", "classify"),
         ("clip", "embed"),
         ("convnext", "classify"),
+        ("convnextv2", "classify"),
         ("deeplabv3", "semantic"),
         ("dekr", "pose"),
         ("deit", "classify"),

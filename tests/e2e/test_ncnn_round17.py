@@ -1,6 +1,6 @@
 """Round 17 NCNN export, reload, raw-output, and public-predict parity.
 
-The ten cases span classification, point detection, semantic segmentation,
+The cases span classification, point detection, semantic segmentation,
 restoration, depth, and the MIT-licensed YOLO9 flagship. The YOLO9 checkpoint
 is runtime evidence only and is not committed.
 """
@@ -44,6 +44,10 @@ class NCNNRound17Case:
 ROUND17_CASES = (
     NCNNRound17Case("LibreMobileNetV4", "mobilenetv4", "s", "classify", 224, 5),
     NCNNRound17Case("LibreConvNeXt", "convnext", "t", "classify", 224, 5),
+    pytest.param(
+        NCNNRound17Case("LibreConvNeXtV2", "convnextv2", "atto", "classify", 224, 5),
+        marks=pytest.mark.convnextv2,
+    ),
     NCNNRound17Case(
         "LibreEfficientNetV2",
         "efficientnetv2",
@@ -87,6 +91,13 @@ def _build_model(case: NCNNRound17Case):
             nb_classes=case.nb_classes,
             device="cpu",
         )
+    if case.family == "convnextv2":
+        # GRN starts at zero, which makes it an identity; perturb it so the
+        # exported graph runs the GRN math.
+        with torch.no_grad():
+            for name, parameter in model.model.named_parameters():
+                if name.endswith(("grn.gamma", "grn.beta")):
+                    parameter.normal_(std=0.1)
     model.model.eval()
     assert model.FAMILY == case.family
     return model
@@ -196,6 +207,10 @@ def _assert_raw_parity(
             )
             assert float(cosine) > 0.999
             assert int(expected_tensor.argmax()) == int(actual_tensor.argmax())
+            # The input-sensitive head makes the cosine check only the sign of
+            # the two large logits; bound the error against the logit scale too.
+            scale = float(np.max(np.abs(expected)))
+            assert float(np.max(np.abs(actual - expected))) <= 1e-3 * scale
         elif case.task == "semantic":
             expected_tensor = torch.from_numpy(expected).flatten()
             actual_tensor = torch.from_numpy(actual).flatten()

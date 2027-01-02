@@ -22,16 +22,20 @@ def _convnextv2_model():
     return model
 
 
-@pytest.mark.parametrize("fmt", ["onnx", "torchscript"])
+@pytest.mark.parametrize("fmt", ["onnx", "torchscript", "openvino"])
 def test_export_roundtrip(tmp_path, fmt, _convnextv2_model):
     if fmt == "onnx":
         pytest.importorskip("onnx")
         pytest.importorskip("onnxruntime")
+    if fmt == "openvino":
+        pytest.importorskip("onnx")
+        pytest.importorskip("openvino")
     model = _convnextv2_model
     imgsz = 64
+    suffix = "_openvino" if fmt == "openvino" else f".{fmt}"
     path = model.export(
         format=fmt,
-        output_path=str(tmp_path / f"model.{fmt}"),
+        output_path=str(tmp_path / f"model{suffix}"),
         imgsz=imgsz,
         dynamic=False,
         simplify=False,
@@ -54,6 +58,8 @@ def test_export_roundtrip(tmp_path, fmt, _convnextv2_model):
             exported_logits = session.run(
                 None, {session.get_inputs()[0].name: tensor.numpy()}
             )[0]
+        elif fmt == "openvino":
+            exported_logits = np.asarray(backend._run_inference(tensor.numpy())[0])
         else:
             exported_logits = torch.jit.load(str(path), map_location="cpu")(
                 tensor
