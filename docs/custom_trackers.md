@@ -21,7 +21,7 @@ class MyTracker:
         return self.delegate.update(results, image=image)
 
 
-model = LibreYOLO("LibreYOLO9s.pt")
+model = LibreYOLO("LibreYOLO26s.pt")
 for result in model.track("video.mp4", tracker=MyTracker(), track_conf=0.1):
     print(result.boxes.id)
 ```

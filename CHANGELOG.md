@@ -7,13 +7,17 @@ before 1.4.0 are documented in the
 
 ## [1.10.1] - 2027-01-02
 
-This patch reduces training overhead in LibreYOLO26 and fixes how three semantic
-segmentation models use `imgsz`. When upgrading, check the validation resolution
-before comparing mIoU across runs and use the detection count to identify empty
-pose results.
+This patch makes LibreYOLO26n the default for CLI prediction, tracking and
+training. It also speeds up LibreYOLO26 training and fixes how three semantic
+segmentation models use `imgsz`. Check the validation resolution before
+comparing mIoU across runs.
 
 ### Changed
 
+- **Default model.** Without a model argument, `libreyolo predict`, `track` and
+  `train` now use `libreyolo26-n`. Pass `model=yolox-s` to keep the previous
+  default. The profiler, web UI and suggested boxes in `libreyolo label` also
+  default to LibreYOLO26n. (#1171)
 - **Semantic segmentation.** For U-Net, DDRNet and PP-LiteSeg, an explicit
   `train(imgsz=...)` now sets the training crop, validation resolution and default
   prediction size saved in the checkpoint. This also applies when resuming with
@@ -33,6 +37,8 @@ pose results.
 
 ### Fixed
 
+- **Profiler.** `profile run` and `profile infer` read the model size from the
+  weights when you omit `--size`. (#1171)
 - **TensorRT inference.** Wait for the new image to finish copying to the GPU
   before running inference. A delayed copy could return detections from the previous frame. (#1170)
 - **LibreYOLO26 prediction.** `predict()` works on a model created without a

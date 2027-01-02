@@ -282,8 +282,8 @@ and pass its local path: `LibreYOLO("path/to/LibreYOLO26n.pt")`.
 
 LibreYOLO is organized by task, such as detection, segmentation or
 classification. Each task has several models, and each model comes in several
-variants. For example, `LibreYOLO9t` is task detection, model YOLO9 and
-variant `t`, which means tiny.
+variants. For example, `LibreYOLO26n` is task detection, model LibreYOLO26 and
+variant `n`, which means nano.
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": true, "wrappingWidth": 270, "nodeSpacing": 14, "rankSpacing": 10, "padding": 10, "diagramPadding": 6, "curve": "basis"}}}%%

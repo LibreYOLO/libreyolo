@@ -39,7 +39,7 @@ Both `run` (training) and `infer` (inference) emit the same `profile.json`, so
 ## A. Training throughput — `profile run`
 
 ```bash
-libreyolo profile run <data> --weights LibreYOLO9t.pt --size t --repeat 3 --json
+libreyolo profile run <data> --weights LibreYOLO26n.pt --repeat 3 --json
 ```
 
 - `<data>` is a dataset yaml/name (e.g. `coco128`). `--batch -1` auto-fits ~70% VRAM.
@@ -67,7 +67,7 @@ Highest-value, lowest-effort win: **host/launch-bound → raise the micro-batch.
 ## B. Inference latency — `profile infer`
 
 ```bash
-libreyolo profile infer <image-or-dir> --weights LibreYOLO9t.pt --size t --batch 1 --json
+libreyolo profile infer <image-or-dir> --weights LibreYOLO26n.pt --batch 1 --json
 ```
 
 - Source defaults to a bundled sample image, so `libreyolo profile infer --weights X`

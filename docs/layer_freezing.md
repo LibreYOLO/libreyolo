@@ -22,8 +22,8 @@ Accepted values:
 Examples:
 
 ```bash
-libreyolo train --model LibreYOLO9t.pt --data data.yaml --freeze 10
-libreyolo train --model LibreYOLO9t.pt --data data.yaml --freeze backbone
+libreyolo train --model LibreYOLO26n.pt --data data.yaml --freeze 1
+libreyolo train --model LibreYOLO26n.pt --data data.yaml --freeze backbone
 libreyolo train --model LibreRFDETRn.pt --data data.yaml --freeze backbone
 ```
 

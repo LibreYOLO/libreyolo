@@ -314,7 +314,7 @@ class LibreLWDETR(BaseModel):
             "training recipe (group_detr=13 query groups, IoU-aware "
             "classification loss, two-stage encoder losses) is not implemented. "
             "Use LibreRFDETR — LW-DETR's descendant — for a trainable model of "
-            "the same lineage, or LibreYOLO9 / LibreDFINE."
+            "the same lineage, or LibreYOLO26 / LibreDFINE."
         )
 
     def _strict_loading(self) -> bool:

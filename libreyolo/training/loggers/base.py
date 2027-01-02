@@ -45,7 +45,7 @@ def epoch_metrics(event: TrainEpochEvent) -> dict[str, float]:
 
 
 def run_name_for(event: Any) -> str:
-    """Default run name derived from the model identity, e.g. ``yolo9s-detect``.
+    """Default run name derived from the model identity, e.g. ``libreyolo26s-detect``.
 
     Works with any train event (they all carry model_family/model_size/task).
     """

@@ -116,7 +116,7 @@ tell the user so and let them decide what to include.
 For a **defect**, compose the issue with this shape:
 
 ```
-Title: <symptom in one line, e.g. "ValueError in NMS when predicting with LibreYOLO9t on 4-channel TIFF">
+Title: <symptom in one line, e.g. "ValueError in NMS when predicting with LibreYOLO26n on 4-channel TIFF">
 
 ## What happened
 <2-4 sentences: what was attempted, what went wrong>

@@ -430,7 +430,7 @@ def train_cmd(
     data: str = typer.Option(
         ..., help="Path to dataset YAML (YOLO format, e.g. coco8.yaml)"
     ),
-    model: str = typer.Option("yolox-s", help="Model name or path to weights"),
+    model: str = typer.Option("libreyolo26-n", help="Model name or path to weights"),
     task: Optional[str] = typer.Option(
         None,
         help=(

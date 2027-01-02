@@ -88,7 +88,7 @@ divide by 255 take `gray / 255`. Families with per-channel mean and std take
 the average of the three normalized planes, which is one mean and std: for
 ImageNet statistics, `(gray / 255 - 0.4488) / 0.2260`.
 
-Supported on YOLO9 (and YOLO9-E2E, YOLO9-P2), YOLO7, YOLOX, YOLO-NAS,
+Supported on LibreYOLO26, YOLO9 (and YOLO9-E2E, YOLO9-P2), YOLO7, YOLOX, YOLO-NAS,
 RTMDet, PP-YOLOE, PicoDet, D-FINE, DEIM, DEIMv2, RT-DETR, RT-DETRv2,
 RT-DETRv4, RF-DETR, EC and FOMO, for every task, training mode and export
 format each family already supports.

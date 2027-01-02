@@ -9,6 +9,13 @@ you to edit code or re-check numbers.
 
 ## v1.10.0 to v1.10.1
 
+- **LibreYOLO26n is the new default (#1171).** Scripts that omit the model in
+  `libreyolo predict`, `track` or `train` now use `libreyolo26-n`. To reproduce
+  earlier runs, pass `model=yolox-s`. For `profile run` and `profile infer`,
+  pass `--weights LibreYOLO9t.pt` to keep the previous model. Both commands
+  read the size from the weights unless you specify `--size`. In the web UI
+  and label suggestions, select `yolo9-t` to keep the previous model.
+
 - **`train(imgsz=...)` also sets the validation and prediction size of U-Net, DDRNet and
   PP-LiteSeg (#1148).** These models kept validating and predicting at their Cityscapes
   size. If your script or config file passes `imgsz`, new runs measure mIoU at that

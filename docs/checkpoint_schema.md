@@ -14,8 +14,8 @@ Every official LibreYOLO `.pt` checkpoint must contain:
     "model": state_dict,
     "schema_version": "1.0",
     "libreyolo_version": "0.x.y",
-    "model_family": "yolo9",
-    "size": "t",
+    "model_family": "libreyolo26",
+    "size": "n",
     "task": "detect",
     "nc": 80,
     "names": {0: "cat", 1: "dog"},
@@ -28,7 +28,7 @@ Required field meanings:
 - `model`: PyTorch state dict for the model weights.
 - `schema_version`: metadata contract version. v1.0 uses the string `"1.0"`.
 - `libreyolo_version`: LibreYOLO version that produced the checkpoint.
-- `model_family`: registered LibreYOLO family, such as `yolo9`, `rfdetr`,
+- `model_family`: registered LibreYOLO family, such as `libreyolo26`, `rfdetr`,
   `dfine`, or `ec`.
 - `size`: model variant within the family, such as `t`, `s`, `r18`, or `atto`.
 - `task`: canonical task, one of `detect`, `segment`, `semantic`, `panoptic`,

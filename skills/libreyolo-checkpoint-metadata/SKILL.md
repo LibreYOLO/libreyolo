@@ -26,8 +26,8 @@ key list, including this skill's examples.**
 ## Inspect (first move for any load problem)
 
 ```bash
-libreyolo metadata path=weights/LibreYOLO9t.pt      # raw embedded metadata
-libreyolo info model=LibreYOLO9t.pt                 # resolved family/size/task/nc/device
+libreyolo metadata path=weights/LibreYOLO26n.pt      # raw embedded metadata
+libreyolo info model=LibreYOLO26n.pt                 # resolved family/size/task/nc/device
 ```
 
 Python, when you need it programmatic:
